@@ -45,7 +45,13 @@ definition = AgentDefinition[AppDependencies, str](
 | `grep` | 30 seconds | `read`, `safe` | Search UTF-8 file content with literal, Rust regex, or PCRE2 matching |
 
 `SearchCapability(workspace='default')` selects the named binding. Its constructor does not accept a root or provider.
-`SearchCapability(defer_loading=True)` hides both tools until the model calls `load_capability` with the ID `native_search`.
+`SearchCapability(defer_loading=True)` hides both tools until the model calls `load_capability` with the ID `ovid_native.search`.
+
+The table shows the default wire names.
+The tool IDs are `ovid_native.search.glob` and `ovid_native.search.grep`.
+The `wire_names` and `descriptions` keys are `glob` and `grep`.
+The default instructions name the default wire names, so set `instructions` when you rename a tool.
+Refer to [Tool identity and tool text](index.md#tool-identity-and-tool-text).
 
 Both tools use normal read approval metadata. Omitting `SearchCapability` contributes neither tool.
 The Effect column shows the `ToolEffect` of each tool.
@@ -180,10 +186,16 @@ Search and AST operations share these rules:
 - Explicit file symlinks must resolve inside the workspace.
 - The scanner respects `.ignore`, `.gitignore`, and repository excludes by default.
 - The scanner disables global Git ignores for deterministic behavior.
-- The scanner excludes hidden files, `.git`, and `node_modules` by default.
+- The scanner always excludes `.git`.
+- The scanner excludes hidden files and the directory names in `exclude_directories` by default.
+- The default of `exclude_directories` is `('node_modules',)`.
+- Each `exclude_directories` entry is one path component, for example `vendor`.
+- A selected path that contains an excluded name keeps that name in the scan, for example `node_modules/pkg`.
 - Engine limits bound files, bytes, matches, context, line width, and time.
 
-Set the corresponding request flags to include hidden files, ignore repository rules, or include `node_modules`.
+Set the corresponding request fields to include hidden files, ignore repository rules, or change `exclude_directories`.
+`GlobRequest` has the field `exclude_directories`. `GrepRequest` has it in `scan`.
+Set `exclude_directories=()` to search `node_modules`.
 
 ## Engine ceilings
 

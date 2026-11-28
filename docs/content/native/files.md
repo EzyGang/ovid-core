@@ -5,7 +5,7 @@ Files use the same `NativeWorkspaceSession` as native search, FFF, and AST opera
 
 Installation does not activate file access.
 Applications must bind a workspace service and add `WorkspaceFilesCapability` explicitly.
-`WorkspaceFilesCapability(defer_loading=True)` hides the file tools until the model calls `load_capability` with the ID `native_files`.
+`WorkspaceFilesCapability(defer_loading=True)` hides the file tools until the model calls `load_capability` with the ID `ovid_native.files`.
 
 ## Activate the files capability
 
@@ -44,10 +44,16 @@ The capability contributes:
 | `edit` | Required | `workspace_write`, `unsafe` | Apply the current edit mode |
 
 The Effect column shows the `ToolEffect` of each tool.
-The four built-in `edit` tools (`native_files_replace`, `native_files_patch`, `native_files_apply_patch`, and `native_files_hashline`) all declare `workspace_write` and `unsafe`.
+The four built-in `edit` tools (`ovid_native.files.edit.replace`, `ovid_native.files.edit.patch`, `ovid_native.files.edit.apply_patch`, and `ovid_native.files.edit.hashline`) all declare `workspace_write` and `unsafe`.
 [Declaring tool effects](../api/extensions.md#declaring-tool-effects) explains the values.
-The `edit` tool comes from the dynamic toolset `native_files_edit_mode`.
+The `edit` tool comes from the dynamic toolset `ovid_native.files.edit_mode`.
 Its `AgentToolsetDescriptor.approval` declares the same approval as the `edit` tools, so an application can show it before the run starts.
+
+The table shows the default wire names.
+The `read` and `write` tool IDs are `ovid_native.files.read` and `ovid_native.files.write`.
+The `wire_names` and `descriptions` keys are `read`, `write`, `edit.hashline`, `edit.replace`, `edit.patch`, and `edit.apply_patch`.
+The default instructions name the default wire names, so set `instructions` when you rename a tool.
+Refer to [Tool identity and tool text](index.md#tool-identity-and-tool-text).
 
 Approval is an application tool-call policy.
 The example overrides the tool defaults.
@@ -58,7 +64,8 @@ The application approves or denies each call in a resume run, as [Deferred runs]
 An approved call runs once, with `ToolExecutionContext.approved=True`.
 Path policy, observation checks, validation, timeouts, and cancellation always apply.
 
-All built-in and custom modes use the wire name `edit`.
+All built-in and custom modes use the wire name `edit` by default.
+The `wire_names` field of `WorkspaceFilesCapability` can rename a built-in mode.
 Hashline and apply-patch take their patch as text input.
 They always accept the JSON `{ "input": "..." }` form.
 The `edit` tool description states the Hashline or patch syntax.
