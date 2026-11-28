@@ -75,7 +75,7 @@ definition = AgentDefinition[AppDependencies, str](
     capabilities=(
         SearchCapability(),
         AstCapability(),
-        FffCapability(include_grep=False),
+        FffCapability(wire_names={'grep': 'fff_grep'}),
     ),
 )
 ```
@@ -90,7 +90,7 @@ Each capability contributes a bounded set of tools:
 
 `WorkspaceFilesCapability` and `SearchCapability` tools are in the tool list from the first model request.
 `AstCapability` and `FffCapability` are deferred capabilities.
-The model must call `load_capability` with the ID `native_ast` or `native_fff` before it can see or call their tools.
+The model must call `load_capability` with the ID `ovid_native.ast` or `ovid_native.fff` before it can see or call their tools.
 
 By default, a native tool failure does not stop the run.
 Ovid Core returns the failure to the model as a tool result.
@@ -100,14 +100,66 @@ Refer to [Tool failure results](../api/extensions.md#tool-failure-results).
 It needs no native-specific configuration.
 
 All capabilities resolve the same root, native handle, session identity, revision domain, and lifecycle.
-FFF disables its `grep` tool here because search already owns that wire name.
-FFF still contributes `find_files` and `multi_grep` after the model loads `native_fff`.
+Search already uses the wire name `grep`, so FFF renames its `grep` tool to `fff_grep` here.
+FFF contributes `find_files`, `fff_grep`, and `multi_grep` after the model loads `ovid_native.fff`.
 Use distinct binding names only for deliberate multi-workspace agents.
 
 Missing services or operations stop agent construction.
 Call `await workspace.close()` when the agent lifetime ends.
 Close is idempotent.
 It stops the lazily started FFF provider before it closes the shared native handle.
+
+## Tool identity and tool text
+
+Each native capability, toolset, and tool has a stable ID in the `ovid_native` namespace.
+The model does not see the tool ID.
+It sees the wire name of the tool.
+
+| Capability | Capability ID | Tool IDs | Default wire names |
+| --- | --- | --- | --- |
+| `WorkspaceFilesCapability` | `ovid_native.files` | `ovid_native.files.read`, `ovid_native.files.write`, `ovid_native.files.edit.hashline`, `ovid_native.files.edit.replace`, `ovid_native.files.edit.patch`, `ovid_native.files.edit.apply_patch` | `read`, `write`, `edit` |
+| `SearchCapability` | `ovid_native.search` | `ovid_native.search.glob`, `ovid_native.search.grep` | `glob`, `grep` |
+| `FffCapability` | `ovid_native.fff` | `ovid_native.fff.glob`, `ovid_native.fff.find_files`, `ovid_native.fff.grep`, `ovid_native.fff.multi_grep` | `glob`, `find_files`, `grep`, `multi_grep` |
+| `AstCapability` | `ovid_native.ast` | `ovid_native.ast.grep`, `ovid_native.ast.edit_preview`, `ovid_native.ast.edit_apply` | `ast_grep`, `ast_edit_preview`, `ast_edit_apply` |
+
+The dynamic toolset IDs are `ovid_native.files.edit_mode`, `ovid_native.search.source`, `ovid_native.fff.source`, and `ovid_native.ast.source`.
+
+Each of these capabilities has three fields for the model-facing text:
+
+- `wire_names` changes the wire name of a tool.
+- `descriptions` changes the description of a tool.
+- `instructions` replaces the instructions of the capability.
+
+A key of `wire_names` or `descriptions` is the tool ID without the capability ID prefix.
+For example, the key for `ovid_native.files.edit.hashline` is `edit.hashline`.
+The key for `ovid_native.fff.grep` is `grep`.
+
+```python
+FffCapability(
+    include_glob=True,
+    wire_names={'grep': 'fff_grep', 'glob': 'fff_glob'},
+    descriptions={'grep': 'Search the indexed notes.'},
+)
+```
+
+A new wire name keeps the input format and the grammar of the tool.
+The four edit tools can share one wire name because the model sees only one edit tool in a step.
+
+The capability raises `WorkspaceConfigurationError` at construction in these conditions:
+
+- A key does not name an enabled tool of the capability.
+- A wire name does not match `^[A-Za-z0-9_-]{1,64}$`.
+- Two tools that the model can see in one step have the same wire name.
+- A description or the instructions are empty.
+
+The default FFF instructions use the current wire names.
+The default instructions of the other capabilities name the default wire names.
+When you rename their tools, also set `instructions`.
+
+The default texts are public constants of each domain.
+For example, `ovid_native.files.tools` has `READ_DESCRIPTION`, `WRITE_DESCRIPTION`, and `FILES_TOOL_INSTRUCTIONS`.
+`ovid_native.files.edit_tools` has `HASHLINE_DESCRIPTION`, `REPLACE_DESCRIPTION`, `PATCH_DESCRIPTION`, and `APPLY_PATCH_DESCRIPTION`.
+Use `HASHLINE_EXAMPLES` from `ovid_native.files.hashline` to put the Hashline syntax examples in your own `edit.hashline` description.
 
 ## Build and override a workspace
 

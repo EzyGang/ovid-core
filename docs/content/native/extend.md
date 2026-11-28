@@ -8,8 +8,8 @@ Import only from these modules. A module or a name with a leading underscore is 
 
 | Module | Contents |
 | --- | --- |
-| `ovid_native.workspace.capability` | `WorkspaceCapability`, the base class for a capability that uses a workspace session |
-| `ovid_native.workspace.toolsets` | `WorkspaceResultTool`, `WorkspaceSourceTool`, `WorkspaceSourceToolset`, `WorkspaceStepToolset`, `BoundWorkspaceToolset` and `file_page_notices` |
+| `ovid_native.workspace.capability` | `WorkspaceCapability`, the base class for a capability that uses a workspace session, and `WorkspaceToolCapability`, the base class that adds `wire_names`, `descriptions`, and `instructions` |
+| `ovid_native.workspace.toolsets` | `WorkspaceTool`, `WorkspaceResultTool`, `WorkspaceSourceTool`, `WorkspaceSourceToolset`, `WorkspaceStepToolset`, `BoundWorkspaceToolset`, `ToolText` and `file_page_notices` |
 | `ovid_native.execution` | `run_native`, `run_native_translated`, `NativeErrorTranslator` and `NativeCancellation` |
 | `ovid_native.workspace.models` | The `WorkspaceSession` protocol and the provider protocols |
 | `ovid_native.workspace.operations` | `WorkspaceOperation`, `WORKSPACE_SERVICE_KEY` and `workspace_ref` |

@@ -37,9 +37,9 @@ definition = AgentDefinition[AppDependencies, str](
 )
 ```
 
-By default, `FffCapability` is a deferred capability with the ID `native_fff`.
+By default, `FffCapability` is a deferred capability with the ID `ovid_native.fff`.
 The model cannot see or call the FFF tools at the start of a run.
-The model must first call the `load_capability` tool with the ID `native_fff`.
+The model must first call the `load_capability` tool with the ID `ovid_native.fff`.
 Pydantic AI refuses an earlier call and tells the model to load the capability.
 `FffCapability(defer_loading=False)` makes the FFF tools ready at the start of a run.
 Use it when FFF is the primary search, so that the model does not spend a request on `load_capability`.
@@ -51,6 +51,12 @@ After the load, `FffCapability` contributes these essential-read tools:
 | `find_files` | 10 seconds | `read`, `safe` | Rank indexed files or directories by approximate path |
 | `grep` | 10 seconds | `read`, `safe` | Search indexed content with plain, regex, fuzzy, or automatic matching |
 | `multi_grep` | 10 seconds | `read`, `safe` | Search several literal naming variants with OR semantics |
+
+The table shows the default wire names.
+The tool IDs are `ovid_native.fff.find_files`, `ovid_native.fff.grep`, and `ovid_native.fff.multi_grep`.
+Use `wire_names`, `descriptions`, and `instructions` to change the model-facing text.
+Refer to [Tool identity and tool text](index.md#tool-identity-and-tool-text).
+The default FFF instructions name the current wire names of the enabled tools.
 
 The Effect column shows the `ToolEffect` of each tool.
 [Declaring tool effects](../api/extensions.md#declaring-tool-effects) explains the values.
@@ -239,12 +245,26 @@ capability = FffCapability(include_glob=True)
 ```
 
 The resulting tool set contains `glob`, `find_files`, `grep`, and `multi_grep`.
+The FFF `glob` tool has the ID `ovid_native.fff.glob`.
 This `glob` tool belongs to the deferred capability.
-Thus the model must load `native_fff` before it can see or call `glob`.
+Thus the model must load `ovid_native.fff` before it can see or call `glob`.
 The `glob` tool declares `ToolEffect(kind='read', replay='safe')`.
-Do not add a separate `SearchCapability` while FFF `grep` remains enabled.
-Both capabilities use the `grep` wire name.
-To keep native grep, combine `FffCapability(include_grep=False)` with `SearchCapability()`.
+
+`SearchCapability` also uses the wire names `glob` and `grep`.
+To use both capabilities in one agent, give the FFF tools other wire names:
+
+```python
+from ovid_native.fff import FffCapability
+from ovid_native.search import SearchCapability
+
+
+capabilities = (
+    SearchCapability(),
+    FffCapability(include_glob=True, wire_names={'grep': 'fff_grep', 'glob': 'fff_glob'}),
+)
+```
+
+The FFF instructions then tell the model to use `fff_grep` and `fff_glob`.
 Both capabilities resolve the same named workspace.
 
 ## Select a startup fallback
@@ -259,7 +279,7 @@ capability = await select_fff_search_backend(workspace=workspace)
 ```
 
 Successful startup returns `FffCapability` with native `glob`.
-All tools of this capability, `glob` included, stay hidden until the model loads `native_fff`.
+All tools of this capability, `glob` included, stay hidden until the model loads `ovid_native.fff`.
 An FFF startup failure or readiness timeout returns `SearchCapability`.
 The selection remains fixed for the agent lifetime.
 The workspace retains lifecycle ownership.

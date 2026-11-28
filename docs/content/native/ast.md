@@ -4,9 +4,9 @@
 
 ## Agent tools
 
-By default, `AstCapability` is a deferred capability with the ID `native_ast`.
+By default, `AstCapability` is a deferred capability with the ID `ovid_native.ast`.
 The model cannot see or call the AST tools at the start of a run.
-The model must first call the `load_capability` tool with the ID `native_ast`.
+The model must first call the `load_capability` tool with the ID `ovid_native.ast`.
 Pydantic AI refuses an earlier call and tells the model to load the capability.
 `AstCapability(defer_loading=False)` makes the three tools ready at the start of a run.
 
@@ -17,6 +17,12 @@ After the load, `AstCapability` contributes three tools:
 | `ast_grep` | Read | `read`, `safe` | Search syntax trees and return typed matches, captures, counts, and issues |
 | `ast_edit_preview` | Read | `read`, `safe` | Compute exact changes and store an expiring proposal without writing files |
 | `ast_edit_apply` | Approval required | `workspace_write`, `unsafe` | Apply one stored proposal after content-hash validation |
+
+The table shows the default wire names.
+The tool IDs are `ovid_native.ast.grep`, `ovid_native.ast.edit_preview`, and `ovid_native.ast.edit_apply`.
+The `wire_names` and `descriptions` keys are `grep`, `edit_preview`, and `edit_apply`.
+The default instructions name the default wire names, so set `instructions` when you rename a tool.
+Refer to [Tool identity and tool text](index.md#tool-identity-and-tool-text).
 
 The Effect column shows the `ToolEffect` of each tool.
 [Declaring tool effects](../api/extensions.md#declaring-tool-effects) explains the values.
@@ -106,13 +112,17 @@ scan = AstScanOptions(
     paths=('src/**/*.py', 'tests'),
     include_hidden=False,
     respect_gitignore=True,
-    include_node_modules=False,
+    exclude_directories=('node_modules',),
 )
 ```
 
 Paths and globs are relative to the configured root.
 Scanning rejects absolute paths, parent traversal, and symlink targets outside the root.
-It skips `.git`, hidden files, and `node_modules` by default.
+It always skips `.git`.
+It skips hidden files and the directory names in `exclude_directories`.
+The default of `exclude_directories` is `('node_modules',)`.
+Each entry is one path component, for example `vendor`.
+A selected path that contains an excluded name keeps that name in the scan, for example `node_modules/pkg`.
 It never follows directory symlinks.
 
 The scanner removes duplicate candidates and sorts them by root-relative POSIX path.
