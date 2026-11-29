@@ -136,7 +136,16 @@ class ExtensionCollisionError(AgentConstructionError):
 
 
 class PluginError(OvidCoreError):
-    pass
+    def __init__(
+        self,
+        message: str = 'Plugin operation failed',
+        *,
+        plugin_id: str | None = None,
+        phase: Literal['discover', 'load'] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.plugin_id = plugin_id
+        self.phase: Literal['discover', 'load'] | None = phase
 
 
 class TransportError(OvidCoreError):

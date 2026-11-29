@@ -145,6 +145,9 @@ PluginRegistrar.register_service_configurator_factory
 PluginRegistrar.register_capability_factory
 PluginRegistrar.select_service_factories
 PluginRegistrar.select_capability_factories
+requires_ovid_core
+config_model
+registrar
 parameters_json_schema
 dynamic
 dynamic_instructions

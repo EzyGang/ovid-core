@@ -713,8 +713,9 @@ The registry preserves requested order.
 Applications can start selected providers deterministically.
 They close owned services in reverse order.
 
-Plugin code is trusted executable code. Installing or discovering it does not register a provider, configure a
-service, contribute a capability, or change an agent.
+Plugin code is trusted executable code. Installing, discovering, or loading it does not register a provider, configure
+a service, contribute a capability, or change an agent.
+To find installed plugins through entry points, see [Plugins](plugins.md).
 
 ## Relay
 

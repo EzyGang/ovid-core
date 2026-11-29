@@ -86,6 +86,7 @@ Capabilities advertise bound contributions only after requirement validation. Mo
 selection compile from the same bound definition and never recreate services or bind capabilities again.
 
 Plugin installation is inert.
+Discovery reads entry-point metadata and checks the `ovid-core` version requirement without an import.
 Applications register trusted provider, configurator, and capability factories.
 They select the namespaced IDs and assemble service bindings before `AgentFactory` runs.
 
@@ -163,7 +164,7 @@ Application code uses Ovid domain values. It does not require upstream runtime o
 | `messages`, `runtime` | Messages, events, identities, contexts, and results |
 | `usage`, `policy` | Usage data and execution policy |
 | `tools`, `hooks`, `capabilities` | Application extension interfaces and dynamic tool presentation |
-| `services`, `plugins` | Named service bindings, capability requirements, and explicit plugin service factories |
+| `services`, `plugins` | Named service bindings, capability requirements, plugin discovery, and explicit plugin service factories |
 | `mcp`, `skills` | MCP and Agent Skills capability configuration |
 | `relay` | Explicit agent-to-agent messaging contracts and the process-local in-memory implementation |
 | `todo` | Phased todo state, pure reduction, replaceable persistence, and the opt-in capability |
