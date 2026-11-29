@@ -109,6 +109,50 @@ Call `await workspace.close()` when the agent lifetime ends.
 Close is idempotent.
 It stops the lazily started FFF provider before it closes the shared native handle.
 
+## Add native capabilities from configuration
+
+Each native capability has a serialization name.
+The name is the same as the capability ID:
+
+| Capability | Serialization name |
+| --- | --- |
+| `WorkspaceFilesCapability` | `ovid_native.files` |
+| `SearchCapability` | `ovid_native.search` |
+| `FffCapability` | `ovid_native.fff` |
+| `AstCapability` | `ovid_native.ast` |
+
+Give the types to `AgentFactory` in the `capability_types` argument.
+Then `OvidConfig.capabilities` can add them.
+The spec `args` are the constructor arguments, for example `workspace`, `defer_loading`, `wire_names`, `descriptions`, and `instructions`.
+All of these arguments are JSON values.
+
+```python
+from ovid_core import AgentFactory
+from ovid_core.config.models import OvidConfig
+from ovid_native.ast import AstCapability
+from ovid_native.fff import FffCapability
+from ovid_native.files import WorkspaceFilesCapability
+from ovid_native.search import SearchCapability
+
+config = OvidConfig(
+    models=models,
+    capabilities=(
+        {'type': 'ovid_native.search'},
+        {'type': 'ovid_native.fff', 'args': {'wire_names': {'grep': 'fff_grep'}}},
+    ),
+)
+factory = AgentFactory(
+    config=config,
+    capability_types=(WorkspaceFilesCapability, SearchCapability, FffCapability, AstCapability),
+)
+```
+
+The agent definition must still bind the workspace service with `workspace_binding(workspace)`.
+The agent diagnostics show each of these capabilities with the source `configuration`.
+An argument that is not valid stops agent construction with `ConfigurationError`.
+The error message names the capability type.
+Refer to [Capabilities from configuration](../api/extensions.md#capabilities-from-configuration).
+
 ## Tool identity and tool text
 
 Each native capability, toolset, and tool has a stable ID in the `ovid_native` namespace.
