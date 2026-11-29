@@ -20,7 +20,7 @@ Import only from these modules. A module or a name with a leading underscore is 
 
 ## Write a capability
 
-Subclass `WorkspaceCapability`. Implement two methods:
+Subclass `WorkspaceCapability`. It is a [`ServiceCapability`](../api/plugins.md#service-capabilities) for the workspace service key. `bind` resolves the session that the `workspace` field names. Implement two methods:
 
 - `_required_operations` returns the workspace operations that your tools use. Agent construction fails when the session does not have one of them.
 - `_contribute` receives the bound session and returns the tools and the instructions.
@@ -83,7 +83,7 @@ A workspace extension adds a domain that uses the same workspace session. Exampl
 Use this rule to select an approach:
 
 - When a domain must share the workspace session, write a workspace extension.
-- When a domain is independent, give it its own service key and use the ovid-core `ServiceCapability` base (CORE-16).
+- When a domain is independent, give it its own service key and subclass [`ServiceCapability`](../api/plugins.md#service-capabilities) from `ovid_core.plugins`.
 
 An extension implements the `WorkspaceExtension` protocol:
 
