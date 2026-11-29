@@ -13,8 +13,10 @@ Import only from these modules. A module or a name with a leading underscore is 
 | `ovid_native.execution` | `run_native`, `run_native_translated`, `NativeErrorTranslator` and `NativeCancellation` |
 | `ovid_native.workspace.models` | The `WorkspaceSession` protocol and the provider protocols |
 | `ovid_native.workspace.operations` | `WorkspaceOperation`, `WORKSPACE_SERVICE_KEY` and `workspace_ref` |
+| `ovid_native.workspace.extensions` | `WorkspaceExtension`, the protocol for a domain that shares the workspace session, and `WorkspaceExtensionFactory` |
 | `ovid_native.workspace.evidence` | Source presentation and observation metadata |
 | `ovid_native.workspace.service` | `NativeWorkspaceSession` and `workspace_binding` |
+| `ovid_native.workspace.builder` | `WorkspaceSessionBuilder` |
 
 ## Write a capability
 
@@ -22,6 +24,8 @@ Subclass `WorkspaceCapability`. Implement two methods:
 
 - `_required_operations` returns the workspace operations that your tools use. Agent construction fails when the session does not have one of them.
 - `_contribute` receives the bound session and returns the tools and the instructions.
+
+Override `_required_features` to also require extension IDs. The default returns the values of `_required_operations`.
 
 `session.root` is the canonical workspace root. It is `None` for a rootless session.
 
@@ -71,6 +75,63 @@ class LineCountCapability(WorkspaceCapability[None]):
 ```
 
 Add `LineCountCapability()` to `AgentDefinition.capabilities`, next to the binding from `workspace_binding(workspace)`.
+
+## Add a workspace extension
+
+A workspace extension adds a domain that uses the same workspace session. Examples are git, language servers and data catalogs. The extension shares the root, the native handle and the lifecycle of the session.
+
+Use this rule to select an approach:
+
+- When a domain must share the workspace session, write a workspace extension.
+- When a domain is independent, give it its own service key and use the ovid-core `ServiceCapability` base (CORE-16).
+
+An extension implements the `WorkspaceExtension` protocol:
+
+- `id` is a globally namespaced ID, for example `acme.git`. It must contain a dot, and it cannot start or end with a dot.
+- `close()` releases the resources of the extension.
+
+A `WorkspaceExtensionFactory` receives the session and returns the extension. Register the factory with `WorkspaceSessionBuilder.with_extension(factory)` or with the `extensions` argument of `NativeWorkspaceSession`.
+
+```python
+from pathlib import Path
+
+from ovid_native.workspace.builder import WorkspaceSessionBuilder
+from ovid_native.workspace.models import WorkspaceSession
+
+
+class GitService:
+    id = 'acme.git'
+
+    def __init__(self, session: WorkspaceSession) -> None:
+        self.session = session
+
+    async def close(self) -> None:
+        pass
+
+
+workspace = WorkspaceSessionBuilder.native(root=Path('/workspace/project')).with_extension(GitService).build()
+git = workspace.extension('acme.git', GitService)
+```
+
+The session creates the extensions after the native services, in registration order. Session construction fails when:
+
+- an extension ID has no namespace (`WorkspaceConfigurationError`)
+- two extensions have the same ID (`WorkspaceConfigurationError`)
+- an edit mode provider requires a feature that the session does not have (`WorkspaceConfigurationError`)
+- a factory raises an error
+
+When construction fails, the session closes all extensions that it created, in reverse order. This includes the rejected extension. Then it closes the native services and the native handle, and raises the original error. A failure during this cleanup is added to the original error as a note. This cleanup runs `close()` in a separate event loop on a worker thread, because the constructor is synchronous.
+
+`session.features` contains the operation values and the extension IDs. `workspace_binding` publishes these features. A capability that requires `acme.git` binds only when the session has that extension. Otherwise, agent construction fails with `AgentServiceCompatibilityError`.
+
+`session.extension(id, type_)` returns the extension with that ID:
+
+- An unknown ID raises `WorkspaceOperationUnavailableError`.
+- An extension that is not an instance of `type_` raises `WorkspaceConfigurationError`.
+
+An edit mode provider can name extension IDs in `required_operations`, next to `WorkspaceOperation` members.
+
+`close()` closes the extensions in reverse registration order. Then it closes the native services and the native handle. When the `close()` of an extension fails, the session still closes the other extensions and the native handle. Then it raises the first error.
 
 ## Run blocking work
 
