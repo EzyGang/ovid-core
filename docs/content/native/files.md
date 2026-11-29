@@ -339,6 +339,10 @@ Every successful mutation:
 - renders bounded final source in `post_edit_sources`
 - authorizes only those final lines actually returned
 
+A file mutation publishes the `create`, `update`, `delete`, or `move` operation.
+A command publishes the `invalidate` operation for its working directory.
+Refer to [Report workspace changes](command.md#report-workspace-changes).
+
 ## Recover interrupted edits
 
 A Hashline or patch edit can change several files.
