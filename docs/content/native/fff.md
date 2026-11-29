@@ -206,6 +206,8 @@ fff = FffEngine(
         enable_mmap_cache=False,
         initial_scan_timeout_seconds=30.0,
         search_timeout_seconds=5.0,
+        refresh='watch',
+        command_settle_seconds=0.3,
     ),
     limits=FffLimits(
         max_results=200,
@@ -231,6 +233,31 @@ FFF uses the canonical workspace root and relative model-facing paths.
 It applies repository ignore rules.
 It does not traverse symlinks outside the root.
 It excludes ignored, binary, and oversized content from the searchable universe.
+
+### Keep the index current
+
+A session FFF engine compares the workspace revision before each query.
+`FffConfig.refresh` selects how the engine reacts to a changed revision:
+
+- `watch` is the default. The engine does not rescan the workspace.
+- `rescan` starts one full rescan for each changed revision and waits for it. `watch=False` always uses `rescan`.
+
+In `watch` mode, the session FFF engine subscribes to the session change events:
+
+- The engine applies the paths of `create`, `update`, `delete`, and `move` events to the index before the next query.
+- A query after a native edit therefore finds the edit without a rescan.
+- When the index rejects a path, for example because it is full, the engine starts one full rescan.
+- A new path joins the index only when the scan rules admit it. In a directory without Git, the index does not apply the built-in directory exclusions of the scan, for example `node_modules`.
+
+A command does not report the files that it changed.
+After an `invalidate` event or a revision change without an event, the next query waits for the file watcher:
+
+1. It waits until `command_settle_seconds` have passed since the change.
+2. It then waits until the index is not scanning.
+
+`search_timeout_seconds` limits the complete wait.
+A change outside Ovid can stay invisible for the watcher delay.
+The watcher collects events in windows of 100 ms.
 
 ## Keep exact glob with FFF
 

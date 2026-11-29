@@ -33,7 +33,7 @@ A request has these limits:
 - `max_output_bytes` limits the output that the result keeps.
 - `owner_tag` is an optional opaque text of 1 to 128 characters. The process records keep it. See [Reap orphaned processes](#reap-orphaned-processes).
 
-The result keeps the first `max_head_bytes` as `head` and the last bytes as `tail`. `omitted_bytes` counts the bytes between them. A cut never splits a UTF-8 character.
+The result keeps the first `max_head_bytes` as `head` and the last bytes as `tail`. `omitted_bytes` counts the bytes between them. A cut never splits a UTF-8 character. `workspace_revision` holds the workspace revision after the run. See [Report workspace changes](#report-workspace-changes).
 
 Each command owns a process scope. The scope is a Job Object on Windows and one process group on Unix. When the command completes, times out, or is cancelled, Ovid Native stops every process in the scope. A later session can stop the processes that a lost host left. See [Reap orphaned processes](#reap-orphaned-processes).
 
@@ -106,6 +106,19 @@ The snapshot `status` is one of these values:
 - `failed`: the shell could not run the command. The output holds the reason.
 - `timed_out`: the job reached `timeout_seconds`.
 - `killed`: a `terminate` or `kill` signal stopped the job.
+
+## Report workspace changes
+
+A command can write files, but Ovid Native does not know which files changed. Each command therefore reports a change to its complete working directory:
+
+- Each foreground run increases the workspace revision. This also occurs when the command fails, times out, or is cancelled.
+- `WorkspaceCommandResult.workspace_revision` holds the new revision.
+- The session publishes one `WorkspaceChangeEvent` with `operation='invalidate'`. Its `path` is the working directory relative to the workspace root. The root is `.`.
+- The end of a command job also increases the revision. The first `start`, `poll`, `wait`, or `list` call that reports the end publishes the `invalidate` event.
+
+An `invalidate` event means that any file under `path` can have changed. Its `generation` is always `1`, because no single file generation applies. Do not compare file generations for `invalidate` events. A subscriber can do more work than necessary for an `invalidate` event, for example reload a complete directory.
+
+Commands do not use the workspace write coordinator. A command and a file edit can change the same file at the same time.
 
 ## Run a job on a pseudoterminal
 
