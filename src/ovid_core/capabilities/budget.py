@@ -30,3 +30,7 @@ class RequestBudgetCapability[Deps](BaseCapability[Deps]):
             raise ValueError('request budget warning_threshold must be greater than 0 and at most 1')
         if not self.wrap_up_prompt.strip():
             raise ValueError('request budget wrap_up_prompt must not be blank')
+
+    @classmethod
+    def serialization_name(cls) -> str:
+        return 'request_budget'

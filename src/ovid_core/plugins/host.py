@@ -22,6 +22,7 @@ from ovid_core.services import AgentServices
 class PluginHost:
     registrar: PluginRegistrar
     capability_ids: tuple[str, ...]
+    capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
 
     @classmethod
@@ -38,6 +39,7 @@ class PluginHost:
             yield cls(
                 registrar=registrar,
                 capability_ids=tuple(identifier for item in activations for identifier in item.capability_ids),
+                capability_types=tuple(entry for item in activations for entry in item.capability_types),
                 skill_directories=tuple(path for item in activations for path in item.skill_directories),
             )
 

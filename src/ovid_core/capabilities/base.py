@@ -1,8 +1,8 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, cast
 
-from pydantic import Field, JsonValue, NonNegativeInt
+from pydantic import Field, JsonValue, NonNegativeInt, SecretStr
 
 from ovid_core.hooks.base import BaseToolHook
 from ovid_core.models import BaseModel
@@ -66,3 +66,13 @@ class BaseCapability[Deps]:
             services.validate(requirement, consumer=self.id)
 
         return self
+
+    @classmethod
+    def serialization_name(cls) -> str | None:
+        """Return the configuration type name, or `None` to keep the type out of configuration."""
+        return None
+
+    @classmethod
+    def from_spec(cls, **args: JsonValue | SecretStr) -> Self:
+        # The constructor checks the configuration arguments at run time.
+        return cast(Callable[..., Self], cls)(**args)

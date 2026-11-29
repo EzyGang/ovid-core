@@ -626,6 +626,97 @@ A tool with `defer_loading=True` that no deferred capability owns stays hidden u
 All capability IDs, toolset IDs, and effective tool wire names must be unique. Collisions raise
 `ExtensionCollisionError`.
 
+## Capabilities from configuration
+
+`OvidConfig.capabilities` holds `CapabilitySpecConfig` values.
+`AgentFactory` builds one capability from each spec.
+For the spec format and credential references, see [Configuration](configuration.md#capabilityspecconfig).
+
+### Opt-in contract
+
+A `BaseCapability` subclass opts in to configuration with two class methods:
+
+| Method | Default | Meaning |
+| --- | --- | --- |
+| `serialization_name() -> str \| None` | `None` | The name that `CapabilitySpecConfig.type` uses. `None` keeps the type out of configuration. |
+| `from_spec(**args: JsonValue \| SecretStr) -> Self` | Calls the constructor with `args` | Builds one capability from the spec arguments. |
+
+Override `from_spec` only when the constructor needs values that JSON cannot express directly.
+The constructor or `from_spec` must reject argument values that are not valid.
+
+```python
+from dataclasses import dataclass, field
+
+from pydantic import SecretStr
+
+from ovid_core.capabilities import BaseCapability
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TicketCapability[Deps](BaseCapability[Deps]):
+    id: str = field(default='jira.tickets', init=False)
+    project: str
+    token: SecretStr | None = None
+
+    @classmethod
+    def serialization_name(cls) -> str:
+        return 'jira.tickets'
+```
+
+Only a type whose constructor arguments are JSON values can opt in.
+A type that needs a runtime object, such as a service, a connection, or a callable, stays code-only.
+A `ServiceCapability` subclass gets its service from the agent services during `bind`, so it can opt in.
+
+### Type registry
+
+`AgentFactory` keeps a `CapabilityTypeRegistry` from `ovid_core.capabilities.specs`.
+The registry maps each serialization name to one type.
+It contains these types:
+
+- The built-in Ovid Core type `RequestBudgetCapability` with the name `request_budget`.
+- The types in the `capability_types` argument of `AgentFactory`.
+
+Give the plugin types from `PluginHost.capability_types` and the application types in `capability_types`.
+An application type can come from another package, for example `ovid-native`.
+
+```python
+from ovid_core import AgentFactory
+from ovid_core.plugins import PluginHost, discover_plugins
+
+async with PluginHost.activate(config, discover_plugins()) as plugins:
+    factory = AgentFactory(
+        config=config,
+        credential_resolver=credential_resolver,
+        capability_types=(*plugins.capability_types, TicketCapability),
+    )
+    agent = await factory.build(definition)
+```
+
+### Build rules
+
+`prepare` builds the spec capabilities once for each factory, together with the MCP capabilities.
+The agent gets the MCP capabilities, then the spec capabilities in configuration order, then the caller capabilities.
+The diagnostics show each spec capability with the source `configuration`.
+The collision checks of all capabilities also apply to spec capabilities.
+
+The secret of a credential reference stays in a `SecretStr`.
+Ovid Core does not put the secret value in an error, a representation, or the diagnostics.
+
+These conditions raise an error:
+
+| Condition | Error | When |
+| --- | --- | --- |
+| A type has no serialization name. | `ConfigurationError` | `AgentFactory` construction |
+| Two types share a serialization name. The message names both types. | `ConfigurationError` | `AgentFactory` construction |
+| A spec names an unknown type. The message names the type and the sorted known names. | `ConfigurationError` | `prepare` |
+| A credential reference names a credential that is not in `OvidConfig.credentials`. | `ConfigurationError` | `prepare` |
+| A credential reference is present and the factory has no `credential_resolver`. | `CredentialError` | `prepare` |
+| The resolver cannot resolve the credential. | `CredentialError` | `prepare` |
+| `from_spec` raises an exception. The message names the type, and the error keeps the cause. | `ConfigurationError` | `prepare` |
+
+Ovid Core does not load Pydantic AI capabilities from configuration.
+Wrap a Pydantic AI capability with `pydantic_ai_capability()` in code.
+
 ## Pydantic AI capability passthrough
 
 `pydantic_ai_capability` is the supported path for Pydantic AI and Pydantic AI Harness capabilities.
@@ -922,6 +1013,10 @@ The default prompt tells the model not to call tools and to report what is done,
 The capability does not set the request limit of the run.
 `AgentRunPolicy.limits.requests` sets the limit that stops the run.
 Set `requests` to the same value.
+
+The serialization name of the capability is `request_budget`.
+Thus configuration can add it with the spec `{'type': 'request_budget', 'args': {'requests': 40}}`.
+For the spec rules, see [Capabilities from configuration](#capabilities-from-configuration).
 
 The Pydantic AI adapter maps the capability to two `pydantic-ai-harness` capabilities:
 
