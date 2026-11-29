@@ -121,7 +121,7 @@ class _HookedCall[Deps]:
             source='ovid' if ovid_tool is not None else 'mcp' if mcp else 'external',
         )
 
-        return cls(hooks, tool_context_from_pydantic(ctx), tool_call, tool, ovid_tool, retries)
+        return cls(hooks, tool_context_from_pydantic(ctx, events=None), tool_call, tool, ovid_tool, retries)
 
     async def before(
         self,

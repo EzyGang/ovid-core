@@ -4,14 +4,18 @@ from pydantic_ai import RunContext as PydanticRunContext
 from ovid_core.errors import ToolExecutionError
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.identifiers import ConversationId, RunId
-from ovid_core.tools.base import ToolExecutionContext
+from ovid_core.tools.base import ToolEventSink, ToolExecutionContext
 from ovid_core.usage.models import Usage
 
 
 _JSON_VALUE_ADAPTER = TypeAdapter(JsonValue)
 
 
-def tool_context_from_pydantic[Deps](ctx: PydanticRunContext[Deps]) -> ToolExecutionContext[Deps]:
+def tool_context_from_pydantic[Deps](
+    ctx: PydanticRunContext[Deps],
+    *,
+    events: ToolEventSink | None,
+) -> ToolExecutionContext[Deps]:
     if ctx.tool_call_id is None:
         raise ToolExecutionError('Pydantic AI did not supply a tool call ID')
 
@@ -25,6 +29,7 @@ def tool_context_from_pydantic[Deps](ctx: PydanticRunContext[Deps]) -> ToolExecu
         tool_call_id=ctx.tool_call_id,
         approved=ctx.tool_call_approved,
         approval_metadata=metadata,
+        events=events,
     )
 
 

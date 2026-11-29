@@ -140,5 +140,9 @@ Import `ObservabilityConfig` from `ovid_core.observability`.
 | --- | --- | --- |
 | `enabled` | `False` | Enable Pydantic AI instrumentation for the agent. |
 | `include_content` | `False` | Include prompt, completion, binary, and model request parameter content. |
+| `stream_thinking` | `True` | Emit a `ThinkingDeltaEvent` for model thinking text in agent streams. |
 
 When enabled, Ovid Core maps this value to Pydantic AI `InstrumentationSettings`. Exporters, resources, processors, Logfire, and other OpenTelemetry application setup remain outside core. Content remains excluded unless explicitly enabled.
+`stream_thinking` does not depend on `enabled`.
+Set it to `False` when clients must not receive the thinking text of the model.
+The run result keeps the thinking parts with both values.

@@ -110,6 +110,10 @@ def _provider_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
     if not isinstance(value, PydanticNativeToolReturnPart):
         return opaque_response_part(value)
 
+    return native_tool_return_from_pydantic(value)
+
+
+def native_tool_return_from_pydantic(value: PydanticNativeToolReturnPart) -> NativeToolReturnPart:
     payload = _RESPONSE_PART_ADAPTER.dump_python(value, mode='json')
 
     return NativeToolReturnPart(

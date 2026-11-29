@@ -157,10 +157,36 @@ Frozen dataclass with:
 - `tool_call_id: str`
 - `approved: bool = False`
 - `approval_metadata: JsonValue = None`
+- `events: ToolEventSink | None = None`
 
 `approved` is `True` when the application approved this call with `ToolCallApproved` or a Pydantic AI capability approved it.
 `approval_metadata` holds the metadata that a Pydantic AI capability supplies with an approval.
 An Ovid resume supplies no approval metadata, so the value is `None`.
+
+The context has two async methods that send events into the stream of the run:
+
+- `await context.progress(message, *, progress=None, data=None)` sends a `ToolProgressEvent`.
+- `await context.emit(event, payload)` sends a `CapabilityEvent` with the `event` name and the JSON `payload`.
+
+Both methods call the same method of `events`.
+When `events` is `None`, both methods do nothing, because no stream can receive the event.
+A context that a test or the application builds without `events` thus runs the tool without changes.
+The Pydantic AI adapter supplies `events` for each Ovid tool call.
+A run without a stream accepts the events and does not show them.
+Sync code cannot send events, because both methods are async.
+[Events](runtime.md#tool-progress-and-capability-events) describes the stream events.
+
+### `ToolEventSink`
+
+A protocol with two async methods:
+
+- `progress(message: str, *, progress: float | None = None, data: JsonValue = None) -> None`
+- `emit(event: str, payload: JsonValue) -> None`
+
+The Pydantic AI adapter implements it with Pydantic AI `RunContext.emit`.
+Pydantic AI accepts only a capability event from a tool of a deferred capability.
+The adapter therefore sends a capability event for such a tool and a custom event for all other tools.
+The stream gives the same Ovid event for both.
 
 ### `BaseTool[Deps, Args, Result]`
 
@@ -409,6 +435,7 @@ The capability wraps the execution of each tool with `wrap_tool_execute`.
 `context` is the `ToolExecutionContext` of the call.
 The adapter builds it for every tool source.
 `context.approved` is `True` when the application approved the call.
+`context.events` is `None` in a hook, so `progress` and `emit` do nothing there.
 
 `call` is a `ToolCall` with these fields:
 

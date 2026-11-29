@@ -1,0 +1,220 @@
+from dataclasses import fields
+
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    ModelResponsePart,
+    ModelResponsePartDelta,
+    NativeToolCallPart,
+    NativeToolReturnPart,
+    PartDeltaEvent,
+    PartEndEvent,
+    TextPart,
+    TextPartDelta,
+    ThinkingPart,
+    ThinkingPartDelta,
+    UnknownCapabilityEvent,
+)
+from pydantic_ai.messages import CapabilityEvent as PydanticCapabilityEvent
+from pydantic_core import to_jsonable_python
+
+from ovid_core.adapters.pydantic_ai._events import (
+    OvidCapabilityToolEvent,
+    OvidCapabilityToolProgress,
+    OvidProviderRetry,
+    OvidToolEvent,
+    OvidToolProgress,
+)
+from ovid_core.adapters.pydantic_ai._response_parts import native_tool_return_from_pydantic
+from ovid_core.runtime.events import (
+    AgentEvent,
+    CapabilityEvent,
+    ProviderRetryEvent,
+    TextDeltaEvent,
+    ThinkingDeltaEvent,
+    ToolCallEvent,
+    ToolProgressEvent,
+    ToolResultEvent,
+)
+from ovid_core.runtime.identifiers import ConversationId, RunId
+
+
+class StreamEventTranslator:
+    """Translate the stream events that need no run state, and number every event of the stream."""
+
+    def __init__(self, *, run_id: RunId, conversation_id: ConversationId, stream_thinking: bool) -> None:
+        self._run_id = run_id
+        self._conversation_id = conversation_id
+        self._stream_thinking = stream_thinking
+        self._sequence = 1
+        self._native: set[tuple[str, str]] = set()
+
+    def next_sequence(self) -> int:
+        sequence = self._sequence
+        self._sequence += 1
+
+        return sequence
+
+    def part_start(self, part: ModelResponsePart) -> tuple[AgentEvent, ...]:
+        if isinstance(part, TextPart):
+            return self._text(part.content)
+        if isinstance(part, ThinkingPart):
+            return self._thinking(part.content)
+        if isinstance(part, NativeToolReturnPart):
+            return self._native_result(part)
+
+        return ()
+
+    def translate(self, event: AgentStreamEvent) -> tuple[AgentEvent, ...]:
+        if isinstance(event, PartDeltaEvent):
+            return self._delta(event.delta)
+        if isinstance(event, PartEndEvent) and isinstance(event.part, NativeToolCallPart):
+            return self._native_call(event.part)
+        if isinstance(event, OvidToolProgress | OvidCapabilityToolProgress):
+            return self._progress(event)
+        if isinstance(event, OvidToolEvent | OvidCapabilityToolEvent):
+            return (self._tool_event(event),)
+        if isinstance(event, OvidProviderRetry):
+            return (self._provider_retry(event),)
+        if isinstance(event, PydanticCapabilityEvent):
+            return (self._capability_event(event),)
+
+        return ()
+
+    def _delta(self, delta: ModelResponsePartDelta) -> tuple[AgentEvent, ...]:
+        if isinstance(delta, TextPartDelta):
+            return self._text(delta.content_delta)
+        if isinstance(delta, ThinkingPartDelta):
+            return self._thinking(delta.content_delta)
+
+        return ()
+
+    def _text(self, content: str) -> tuple[AgentEvent, ...]:
+        if not content:
+            return ()
+
+        return (
+            TextDeltaEvent(
+                run_id=self._run_id,
+                conversation_id=self._conversation_id,
+                sequence=self.next_sequence(),
+                content=content,
+            ),
+        )
+
+    def _thinking(self, content: str | None) -> tuple[AgentEvent, ...]:
+        if not (content and self._stream_thinking):
+            return ()
+
+        return (
+            ThinkingDeltaEvent(
+                run_id=self._run_id,
+                conversation_id=self._conversation_id,
+                sequence=self.next_sequence(),
+                content=content,
+            ),
+        )
+
+    def _native_call(self, part: NativeToolCallPart) -> tuple[AgentEvent, ...]:
+        if not self._first_native(part):
+            return ()
+
+        return (
+            ToolCallEvent(
+                run_id=self._run_id,
+                conversation_id=self._conversation_id,
+                sequence=self.next_sequence(),
+                tool_name=part.tool_name,
+                arguments=part.args,
+                tool_call_id=part.tool_call_id,
+                native=True,
+            ),
+        )
+
+    def _native_result(self, part: NativeToolReturnPart) -> tuple[AgentEvent, ...]:
+        if not self._first_native(part):
+            return ()
+
+        value = native_tool_return_from_pydantic(part)
+        return (
+            ToolResultEvent(
+                run_id=self._run_id,
+                conversation_id=self._conversation_id,
+                sequence=self.next_sequence(),
+                tool_name=value.tool_name,
+                content=value.content,
+                tool_call_id=value.tool_call_id,
+                outcome=value.outcome,
+                metadata=value.metadata,
+                native=True,
+            ),
+        )
+
+    def _first_native(self, part: NativeToolCallPart | NativeToolReturnPart) -> bool:
+        """Return `False` for a part without a name or call ID, and for a part that the stream already sent.
+
+        A provider can send a part again at the same index to replace it, and then the part ends twice.
+        """
+        key = (part.part_kind, part.tool_call_id)
+        if not (part.tool_name and part.tool_call_id) or key in self._native:
+            return False
+
+        self._native.add(key)
+        return True
+
+    def _progress(self, event: OvidToolProgress | OvidCapabilityToolProgress) -> tuple[AgentEvent, ...]:
+        if not (event.tool_call_id and event.tool_name):
+            return ()
+
+        return (
+            ToolProgressEvent(
+                run_id=self._run_id,
+                conversation_id=self._conversation_id,
+                sequence=self.next_sequence(),
+                tool_call_id=event.tool_call_id,
+                tool_name=event.tool_name,
+                message=event.message,
+                progress=event.progress,
+                data=event.detail,
+            ),
+        )
+
+    def _tool_event(self, event: OvidToolEvent | OvidCapabilityToolEvent) -> CapabilityEvent:
+        return CapabilityEvent(
+            run_id=self._run_id,
+            conversation_id=self._conversation_id,
+            sequence=self.next_sequence(),
+            capability_id=event.owner_capability_id,
+            event=event.event,
+            payload=event.payload,
+            tool_call_id=event.tool_call_id,
+            tool_name=event.tool_name,
+        )
+
+    def _provider_retry(self, event: OvidProviderRetry) -> ProviderRetryEvent:
+        return ProviderRetryEvent(
+            run_id=self._run_id,
+            conversation_id=self._conversation_id,
+            sequence=self.next_sequence(),
+            attempt=event.attempt,
+            delay_seconds=event.delay_seconds,
+            failure_kind=event.failure_kind,
+        )
+
+    def _capability_event(self, event: PydanticCapabilityEvent) -> CapabilityEvent:
+        attribution = {'kind', 'capability_id', 'tool_call_id', 'tool_name', 'event_kind'}
+        value = (
+            event.data
+            if isinstance(event, UnknownCapabilityEvent)
+            else {field.name: getattr(event, field.name) for field in fields(event) if field.name not in attribution}
+        )
+
+        return CapabilityEvent(
+            run_id=self._run_id,
+            conversation_id=self._conversation_id,
+            sequence=self.next_sequence(),
+            capability_id=event.capability_id,
+            event=event.kind,
+            payload=to_jsonable_python(value, bytes_mode='base64', fallback=lambda _: None),
+            tool_call_id=event.tool_call_id,
+            tool_name=event.tool_name,
+        )

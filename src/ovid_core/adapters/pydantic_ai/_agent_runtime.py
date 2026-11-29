@@ -51,9 +51,10 @@ class _RunInput[Deps]:
 
 
 class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
-    def __init__(self, *, agent: Agent[Deps, Output], policy: AgentRunPolicy) -> None:
+    def __init__(self, *, agent: Agent[Deps, Output], policy: AgentRunPolicy, stream_thinking: bool) -> None:
         self._agent = agent
         self._policy = policy
+        self._stream_thinking = stream_thinking
 
     @property
     def upstream_agent(self) -> Agent[Deps, Output]:
@@ -155,6 +156,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         conversation_id=run.conversation_id,
                         approvals=run.approvals.approvals,
                         interrupted=run.interrupted,
+                        stream_thinking=self._stream_thinking,
                     )
                     yield stream
             except (Exception, asyncio.CancelledError) as error:

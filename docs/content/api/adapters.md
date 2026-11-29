@@ -84,13 +84,19 @@ Compilation maps:
 
 Invalid runtime values or construction failures raise `AgentConstructionError`.
 
-The compiler adds the Pydantic AI `RetryOnModelErrors` capability to each agent.
+The compiler adds a subclass of the Pydantic AI `RetryOnModelErrors` capability to each agent.
 The capability uses the values of `AgentDefinition.policy.provider_retry` and the default Pydantic AI transient error types.
 It sets the provider SDK retry count to `0` for each request, so that only one retry layer runs.
 The Codex subscription client also has an SDK retry count of `0`.
 For a route, the compiler gives the first candidate to the agent and adds the Pydantic AI `ModelFallback` capability with the other candidates.
 Each candidate gets `max_attempts` attempts of its own.
 The request moves to the next candidate only after the retries of the current candidate end, or at once after an eligible failure that is not transient.
+
+The subclass emits a `ProviderRetryEvent` before each wait.
+Pydantic AI keeps the attempt number and the wait in private members, and it waits in the private `_retry_later` method.
+The subclass reads `_attempt` and replaces `_retry_later`.
+A test checks the exact events, so a change to these private members fails the test suite.
+`RetryOnModelErrors.for_run` copies the capability for each run, so concurrent runs do not share the attempt count or the stored hook context.
 
 ## Extension adaptation
 
@@ -112,6 +118,9 @@ Import from `ovid_core.adapters.pydantic_ai.tools`:
 - `PydanticAIToolsetAdapter(source=..., tool_approval=None, capability_id=None, deferred_capability_id=None, retries=AgentRetryPolicy())` adapts a `BaseToolset` to Pydantic AI lifecycle and execution.
   `capability_id` names the capability that owns the tools.
   `deferred_capability_id` names the deferred capability that owns the tools.
+  For each tool call, the adapter gives the tool a `ToolEventSink` that emits through Pydantic AI `RunContext.emit`.
+  The sink emits a Pydantic AI `CapabilityEvent` when `ctx.capabilities` contains `deferred_capability_id`, and a `CustomEvent` in all other cases.
+  A tool event has `capability_id` as its `capability_id`, so a tool from `AgentDefinition.toolsets` has `None`.
   `listed_tool(name)` returns the Ovid tool of the latest listing with that wire name, or `None`.
 - `PydanticAICapabilityAdapter(source)` adapts the instructions and model settings of an Ovid capability.
   It keeps static instruction strings and wraps each dynamic source in a Pydantic AI instruction function or model-settings callable that receives the Ovid `RunContext`.

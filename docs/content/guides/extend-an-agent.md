@@ -56,6 +56,7 @@ The Pydantic AI adapter:
 1. The adapter publishes the argument schema to the model.
 2. The adapter validates model arguments as `ReadTextArgs`.
 3. The adapter sends run dependencies and identities through `ToolExecutionContext`.
+   The tool can send progress to the stream with `await context.progress(...)` and its own events with `await context.emit(...)`.
 4. The adapter applies approval and timeout policy.
 5. The tool hooks run before and after the call.
 6. The adapter validates the returned `ToolResult`.
@@ -489,6 +490,7 @@ For an application tool, test:
 - Capability composition and collision behavior.
 
 A direct tool test can construct `ToolExecutionContext` with an Ovid `RunContext`. This test does not need a provider.
+Without `events`, `context.progress` and `context.emit` do nothing, so the test can run a tool that sends events.
 
 Add one agent integration test when the contract depends on adapter execution or schema publication.
 

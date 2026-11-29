@@ -36,6 +36,7 @@ request_index
 is_final
 error_type
 deferral_kind
+native
 AgentEvent
 _.new
 _.reject_secret_keys

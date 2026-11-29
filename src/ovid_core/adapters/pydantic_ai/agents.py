@@ -1,10 +1,11 @@
 from pydantic_ai import Agent, InstrumentationSettings
 from pydantic_ai.agent import AgentRetries
-from pydantic_ai.capabilities import RetryOnModelErrors, SelectModel
+from pydantic_ai.capabilities import SelectModel
 from pydantic_ai.models import Model, ModelSelectionContext
 
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime
 from ovid_core.adapters.pydantic_ai._instruction_sources import pydantic_instructions
+from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryEvents
 from ovid_core.adapters.pydantic_ai._tool_collisions import OvidToolCollisionsCapability
 from ovid_core.adapters.pydantic_ai._tool_hooks import OvidToolHooksCapability
 from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
@@ -40,7 +41,7 @@ class DefaultAgentCompiler:
             capabilities = (
                 *extensions.capabilities,
                 tool_hooks,
-                RetryOnModelErrors[Deps](
+                ProviderRetryEvents[Deps](
                     max_attempts=provider_retry.max_attempts,
                     initial_delay=provider_retry.initial_delay_seconds,
                     max_delay=provider_retry.max_delay_seconds,
@@ -79,4 +80,6 @@ class DefaultAgentCompiler:
         except Exception as error:
             raise AgentConstructionError('Pydantic AI agent construction failed') from error
 
-        return PydanticAIAgentRuntime(agent=agent, policy=policy)
+        return PydanticAIAgentRuntime(
+            agent=agent, policy=policy, stream_thinking=definition.observability.stream_thinking
+        )
