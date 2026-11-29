@@ -74,7 +74,7 @@ OvidCoreError
 | `ToolTimeoutError` | Tool timeout. Catch this error as `ToolExecutionError` or built-in `TimeoutError`. |
 | `ToolApprovalRequired` | A tool raises this signal to pause the run until the application approves the call. It is not a failure. |
 | `ToolDeferred` | A tool raises this signal to give the call to the application, which supplies the result. It is not a failure. |
-| `PluginError` | Plugin-boundary failure for consumers implementing plugin support. |
+| `PluginError` | Plugin-boundary failure. Discovery and loading set `plugin_id` and `phase` (`'discover'` or `'load'`). Other plugin failures leave both as `None`. |
 | `TodoError` | Base for Todo reduction and optimistic-concurrency failures. |
 | `TodoOperationError` | Invalid operation for the current state or target status. |
 | `TodoTargetNotFoundError` | Exact task or phase target is absent. |

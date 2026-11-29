@@ -69,7 +69,8 @@ This configuration value is distinct from the richer runtime `AgentRunPolicy` us
 | `enabled` | `bool` | `True` |
 | `config` | `dict[str, JsonValue]` | `{}` |
 
-Ovid Core validates and carries plugin configuration. It does not discover or load plugins.
+Ovid Core validates and carries plugin configuration. It does not read it to enable or activate plugins.
+To find installed plugins, use `discover_plugins()` from [Plugins](plugins.md).
 
 ### `OvidConfig`
 
