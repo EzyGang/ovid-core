@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, NonNegativeInt
+from pydantic import Field, JsonValue, NonNegativeFloat, NonNegativeInt, PositiveInt
 
 from ovid_core.messages.models import ToolCallData, ToolReturnData
 from ovid_core.models import BaseModel
@@ -29,12 +29,44 @@ class TextDeltaEvent(EventIdentity):
     content: str
 
 
+class ThinkingDeltaEvent(EventIdentity):
+    kind: Literal['thinking_delta'] = 'thinking_delta'
+    content: str
+
+
 class ToolCallEvent(ToolCallData, EventIdentity):
     kind: Literal['tool_call'] = 'tool_call'
+    native: bool = False
 
 
 class ToolResultEvent(ToolReturnData, EventIdentity):
     kind: Literal['tool_result'] = 'tool_result'
+    native: bool = False
+
+
+class ToolProgressEvent(EventIdentity):
+    kind: Literal['tool_progress'] = 'tool_progress'
+    tool_call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    message: str
+    progress: float | None = None
+    data: JsonValue = None
+
+
+class CapabilityEvent(EventIdentity):
+    kind: Literal['capability_event'] = 'capability_event'
+    capability_id: str | None = None
+    event: str
+    payload: JsonValue = None
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+
+
+class ProviderRetryEvent(EventIdentity):
+    kind: Literal['provider_retry'] = 'provider_retry'
+    attempt: PositiveInt
+    delay_seconds: NonNegativeFloat
+    failure_kind: str = Field(min_length=1)
 
 
 class ToolDeferredEvent(EventIdentity):
@@ -75,9 +107,13 @@ AgentEvent = Annotated[
     RunStartedEvent
     | ModelRequestStartedEvent
     | TextDeltaEvent
+    | ThinkingDeltaEvent
     | ToolCallEvent
     | ToolResultEvent
+    | ToolProgressEvent
     | ToolDeferredEvent
+    | CapabilityEvent
+    | ProviderRetryEvent
     | UsageUpdateEvent
     | RunCompletedEvent
     | RunDeferredEvent

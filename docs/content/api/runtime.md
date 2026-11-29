@@ -250,15 +250,19 @@ Import from `ovid_core.runtime.events`. Every event extends `EventIdentity` and 
 | `RunStartedEvent` | `run_started` | none |
 | `ModelRequestStartedEvent` | `model_request_started` | non-negative `request_index` |
 | `TextDeltaEvent` | `text_delta` | `content` |
-| `ToolCallEvent` | `tool_call` | `tool_name`, `arguments`, `tool_call_id` |
-| `ToolResultEvent` | `tool_result` | `tool_name`, JSON `content`, `tool_call_id`, `outcome`, JSON `metadata=None` |
+| `ThinkingDeltaEvent` | `thinking_delta` | `content` |
+| `ToolCallEvent` | `tool_call` | `tool_name`, `arguments`, `tool_call_id`, `native=False` |
+| `ToolResultEvent` | `tool_result` | `tool_name`, JSON `content`, `tool_call_id`, `outcome`, JSON `metadata=None`, `native=False` |
+| `ToolProgressEvent` | `tool_progress` | non-empty `tool_call_id`, non-empty `tool_name`, `message`, optional `progress`, JSON `data=None` |
 | `ToolDeferredEvent` | `tool_deferred` | `tool_call_id`, `tool_name`, JSON object `arguments`, `deferral_kind`, optional `reason`, optional JSON object `metadata` |
+| `CapabilityEvent` | `capability_event` | optional `capability_id`, `event`, JSON `payload=None`, optional `tool_call_id`, optional `tool_name` |
+| `ProviderRetryEvent` | `provider_retry` | positive `attempt`, non-negative `delay_seconds`, non-empty `failure_kind` |
 | `UsageUpdateEvent` | `usage_update` | aggregate `usage`, optional latest `request_usage`, `is_final=False` |
 | `RunCompletedEvent` | `run_completed` | final `usage` |
 | `RunDeferredEvent` | `run_deferred` | final `usage` |
 | `RunFailedEvent` | `run_failed` | non-empty `error_type`, non-empty `message`, `persisted=False` |
 
-`AgentEvent` is the discriminated union of these ten event models.
+`AgentEvent` is the discriminated union of these fourteen event models.
 
 A server sets `RunFailedEvent.persisted` to `true` when the commit of the partial transcript finished before the server sent the event.
 The value is `false` when the commit failed or did not finish in time, when the server has no store, or when the run added no message.
@@ -270,6 +274,11 @@ A stream emits no tool event for a tool call with an empty `tool_name` or an emp
 `ToolResultEvent.metadata` is the `metadata` of the `ToolReturnPart`.
 The model does not receive it.
 An event from an earlier release has no `metadata` key and decodes with `metadata=None`.
+
+A client must ignore an event with a `kind` that it does not know.
+Later releases add event kinds without a change to the protocol version.
+This rule applies to all kinds, also to `tool_deferred` and `run_deferred`.
+A client that ignores an unknown event must continue to read the stream.
 
 A paused run ends with these events:
 
@@ -284,6 +293,59 @@ A paused run ends with these events:
 A resumed run emits `ToolCallEvent` again for each answered call, before the `ToolResultEvent` of that call.
 No `ModelRequestStartedEvent` comes before these events, because the model did not make the calls in this run.
 Thus the events of each run contain each call that the run completes.
+
+### Thinking and native tools
+
+A stream emits a `ThinkingDeltaEvent` for each part of the model thinking text, in the order that the model sends it.
+Set `ObservabilityConfig.stream_thinking=False` to stop these events.
+The run result keeps each `ThinkingPart` with both values.
+
+A stream emits a `ToolCallEvent` with `native=True` for each native tool call of the provider.
+The stream emits it when the model sends the complete arguments.
+A stream emits a `ToolResultEvent` with `native=True` for each native tool return.
+Its `metadata` is the `metadata` of the `NativeToolReturnPart`.
+A stream emits each native call and each native return one time, also when the provider sends the part again.
+An event from an earlier release has no `native` key and decodes with `native=False`.
+
+### Tool progress and capability events
+
+An Ovid tool sends progress with `await context.progress(message, progress=None, data=None)`.
+The stream emits a `ToolProgressEvent` between the `ToolCallEvent` and the `ToolResultEvent` of the same call.
+A stream emits no `ToolProgressEvent` without a tool call ID and a tool name.
+
+An Ovid tool sends its own event with `await context.emit(event, payload)`.
+The stream emits a `CapabilityEvent` with the `event` name, the JSON `payload`, and the `tool_call_id` and `tool_name` of the call.
+For a tool from a capability, `capability_id` is the ID of that capability.
+For a tool from `AgentDefinition.toolsets`, `capability_id` is `None`, because no capability owns the tool.
+
+A Pydantic AI capability emits an instance of a Pydantic AI `CapabilityEvent` subclass with `await ctx.emit(...)`.
+Ovid Core adds no helper for this step.
+The stream changes each Pydantic AI `CapabilityEvent` into an Ovid `CapabilityEvent`:
+
+- `capability_id` is the run ID of the capability that emitted the event.
+- `event` is the namespaced Pydantic AI `kind`, for example `audit.tool_checked`.
+- `payload` is the JSON form of the dataclass fields without `kind`, `capability_id`, `tool_call_id`, `tool_name`, and `event_kind`.
+- For an `UnknownCapabilityEvent`, `payload` is the JSON form of its `data`.
+- `tool_call_id` and `tool_name` identify the tool call when the capability emitted the event during a tool call.
+
+Bytes become base64 text in `payload`.
+A value without a JSON form becomes `null`.
+The stream does not emit a Pydantic AI `CustomEvent` that the application defines.
+
+### Provider retries
+
+A stream emits a `ProviderRetryEvent` before each wait of the provider retry.
+`attempt` is the number of the attempt that failed, and the first attempt is `1`.
+`delay_seconds` is the wait before the next attempt.
+`failure_kind` is the type name of the provider exception, for example `ModelUnavailableError`.
+The value is `rejected` when a retry rule rejected a response.
+When all attempts fail, the stream emits one event for each retry and then a `RunFailedEvent`.
+
+### Event volume
+
+A stream emits one event for each text delta, thinking delta, and progress call.
+Ovid Core does not merge these events.
+A client can merge the deltas before it shows them.
 
 ## Results
 

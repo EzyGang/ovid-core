@@ -14,6 +14,7 @@ from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
+from ovid_core.adapters.pydantic_ai._events import PydanticAIToolEvents
 from ovid_core.adapters.pydantic_ai._instruction_sources import PydanticInstruction, pydantic_instructions
 from ovid_core.adapters.pydantic_ai._tool_context import run_context_from_pydantic
 from ovid_core.adapters.pydantic_ai._tool_execution import execute_tool, tool_result_to_pydantic
@@ -97,7 +98,10 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
         if not isinstance(tool, _BoundToolsetTool) or tool.toolset is not self:
             raise ToolExecutionError(f'Tool {name!r} is not available for this model step')
 
-        return tool_result_to_pydantic(await execute_tool(name, tool.source_tool, tool_args, ctx, self.retries))
+        events = PydanticAIToolEvents(
+            ctx=ctx, capability_id=self.capability_id, deferred_capability_id=self.deferred_capability_id
+        )
+        return tool_result_to_pydantic(await execute_tool(name, tool.source_tool, tool_args, ctx, self.retries, events))
 
     def listed_tool(self, name: str) -> BaseTool[Deps, Any, Any] | None:
         """Return the tool of the latest listing with the given wire name."""

@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal, Self, cast
+from typing import Any, Literal, Protocol, Self, cast
 
 from pydantic import JsonValue
 
@@ -22,12 +22,29 @@ class ToolPresentation(BaseModel):
     grammar: ToolGrammar | None = None
 
 
+class ToolEventSink(Protocol):
+    @abstractmethod
+    async def progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None: ...
+
+    @abstractmethod
+    async def emit(self, event: str, payload: JsonValue) -> None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ToolExecutionContext[Deps]:
     run: RunContext[Deps]
     tool_call_id: str
     approved: bool = False
     approval_metadata: JsonValue = None
+    events: ToolEventSink | None = None
+
+    async def progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
+        if self.events is not None:
+            await self.events.progress(message, progress=progress, data=data)
+
+    async def emit(self, event: str, payload: JsonValue) -> None:
+        if self.events is not None:
+            await self.events.emit(event, payload)
 
 
 class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):

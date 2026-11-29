@@ -18,7 +18,7 @@ from ovid_core.errors import (
 )
 from ovid_core.models import BaseModel
 from ovid_core.policy import AgentRetryPolicy
-from ovid_core.tools.base import BaseTool
+from ovid_core.tools.base import BaseTool, ToolEventSink
 from ovid_core.tools.models import ToolResult
 
 
@@ -28,8 +28,9 @@ async def execute_tool[Deps](
     raw_arguments: dict[str, Any],
     ctx: PydanticRunContext[Deps],
     retries: AgentRetryPolicy,
+    events: ToolEventSink,
 ) -> ToolResult:
-    context = tool_context_from_pydantic(ctx)
+    context = tool_context_from_pydantic(ctx, events=events)
     arguments = _validated_arguments(name, tool, raw_arguments, retries)
     returning = retries.tool_failures == 'return'
     deadline = asyncio.timeout(tool.timeout_seconds)

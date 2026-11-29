@@ -31,6 +31,7 @@ from ovid_core.runtime import (
     ToolResultEvent,
     UsageUpdateEvent,
 )
+from ovid_core.runtime.events import CapabilityEvent, ProviderRetryEvent, ThinkingDeltaEvent, ToolProgressEvent
 from ovid_core.usage import Usage
 from tests.support.helpers import CONVERSATION_ID, RUN_ID, make_request_usage
 
@@ -119,6 +120,42 @@ def test_all_normalized_events_serialize_through_discriminated_union() -> None:
             error_type='provider_error',
             message='request failed',
             persisted=True,
+        ),
+        ThinkingDeltaEvent(run_id=RUN_ID, conversation_id=CONVERSATION_ID, sequence=10, content='plan'),
+        ToolProgressEvent(
+            run_id=RUN_ID,
+            conversation_id=CONVERSATION_ID,
+            sequence=11,
+            tool_call_id='call-1',
+            tool_name='lookup',
+            message='50%',
+            progress=0.5,
+            data={'step': 1},
+        ),
+        CapabilityEvent(
+            run_id=RUN_ID,
+            conversation_id=CONVERSATION_ID,
+            sequence=12,
+            capability_id='audit',
+            event='audit.checked',
+            payload={'verdict': 'clean'},
+        ),
+        ProviderRetryEvent(
+            run_id=RUN_ID,
+            conversation_id=CONVERSATION_ID,
+            sequence=13,
+            attempt=1,
+            delay_seconds=0.5,
+            failure_kind='ModelUnavailableError',
+        ),
+        ToolCallEvent(
+            run_id=RUN_ID,
+            conversation_id=CONVERSATION_ID,
+            sequence=14,
+            tool_name='web_search',
+            arguments={'query': 'ovid'},
+            tool_call_id='native-1',
+            native=True,
         ),
     )
     adapter = TypeAdapter(AgentEvent)

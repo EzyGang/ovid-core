@@ -122,7 +122,11 @@ async def test_web_search_run_keeps_native_parts_and_a_second_run_continues_from
     assert replace(continued_return, timestamp=_NATIVE_RETURN.timestamp) == _NATIVE_RETURN
     assert stream.result.output == 'Found.'
     assert stream.result.messages[-1].parts == native_parts
-    assert [event for event in events if isinstance(event, ToolCallEvent | ToolResultEvent)] == []
+    assert [
+        (event.kind, event.tool_call_id, event.native)
+        for event in events
+        if isinstance(event, ToolCallEvent | ToolResultEvent)
+    ] == [('tool_call', 'native-1', True), ('tool_result', 'native-1', True)]
     assert events[-1].kind == 'run_completed'
 
 
