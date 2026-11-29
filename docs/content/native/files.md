@@ -157,7 +157,7 @@ replaced = await workspace.files.replace_file(
 
 Creation rejects an existing path.
 Parent creation requires `create_parents=True`.
-It also requires `WorkspacePolicy.create_parent_directories=True`.
+It also requires `EditPolicy.create_parent_directories=True`.
 Replacement requires a current and complete observation of the regular text file.
 File replacement uses a temporary file in the same directory.
 It makes an atomic commit for that file.
@@ -297,7 +297,7 @@ Ovid Core never sends `metadata` to the model.
 
 ```python
 workspace.edit_mode.set(EditMode.REPLACE)
-workspace.policy.update(
+workspace.edit_policy.update(
     allow_fuzzy_replace=True,
     fuzzy_replace_threshold=0.95,
 )
@@ -305,13 +305,24 @@ workspace.policy.update(
 
 The next model step receives the new edit schema and description.
 The application does not need to rebuild the agent.
-An advertised call retains its captured edit-mode and policy generations.
-Each result reports those generations.
+An advertised call keeps these captured values:
 
-`WorkspacePolicy` also bounds read bytes and observation file bytes.
-It bounds retained observation entries and retained store bytes.
+- the edit mode and its generation
+- the `EditPolicy` and its generation
+- the `WorkspacePolicy` and its generation
+
+Each result reports the edit-mode generation and the `WorkspacePolicy` generation.
+
+`EditPolicy` controls fuzzy replace and parent directory creation.
+Give an initial value with the `edit_policy` argument of `NativeWorkspaceSession` or `WorkspaceSessionBuilder`.
+`WorkspacePolicy` bounds read bytes and observation file bytes.
+It also bounds retained observation entries and retained store bytes.
+Give an initial value with the `policy` argument.
+
 Policy and mode state belong to the shared workspace session.
 Therefore, every bound consumer sees the same current generation.
+A session without the `files` operation has no edit mode and no edit policy.
+In that session, `edit_mode` and `edit_policy` raise `WorkspaceOperationUnavailableError`.
 
 ## Mutation safety and results
 
