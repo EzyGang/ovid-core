@@ -74,6 +74,44 @@ This configuration value is distinct from the richer runtime `AgentRunPolicy` us
 A plugin without a `PluginConfig` entry is not enabled.
 For the enable rules and the activation steps, see [Plugins](plugins.md#enable-plugins).
 
+### `CapabilitySpecConfig`
+
+A capability spec tells `AgentFactory` to build one capability from configuration.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `ConfigName` | required | The serialization name of the capability type. |
+| `args` | `dict[str, JsonValue]` | `{}` | The keyword arguments of the `from_spec` constructor of the type. |
+
+A plain string is the short form of a spec without arguments.
+Thus `'acme.tools.notebook'` and `{'type': 'acme.tools.notebook'}` are the same spec.
+
+An argument value `{'credential': '<name>'}` is a credential reference.
+The name is a key of `OvidConfig.credentials`.
+`AgentFactory` resolves the reference to a `SecretStr` before it calls `from_spec`.
+The resolution applies only to a top-level argument value with the single key `credential` and a string value.
+Other values go to `from_spec` without a change.
+
+```python
+from ovid_core.config import OvidConfig
+
+config = OvidConfig.model_validate(
+    {
+        'credentials': {'jira': {'kind': 'environment', 'variable': 'JIRA_TOKEN'}},
+        'capabilities': [
+            {'type': 'request_budget', 'args': {'requests': 40}},
+            {'type': 'jira.tickets', 'args': {'project': 'OPS', 'token': {'credential': 'jira'}}},
+            'acme.tools.notebook',
+        ],
+    }
+)
+```
+
+Configuration arguments are trusted input.
+Ovid Core does not check them against a schema.
+The capability type must reject argument values that are not valid.
+For the type registry, the build rules, and the errors, see [Capabilities from configuration](extensions.md#capabilities-from-configuration).
+
 ### `OvidConfig`
 
 The final configuration accepted by core.
@@ -85,6 +123,7 @@ The final configuration accepted by core.
 | `routes` | `dict[ConfigName, RouteConfig]` | `{}` |
 | `credentials` | `dict[ConfigName, CredentialRef]` | `{}` |
 | `mcp_servers` | `tuple[MCPServerConfig, ...]` | `()` |
+| `capabilities` | `tuple[CapabilitySpecConfig, ...]` | `()` |
 | `run_policy` | `RunPolicyConfig` | `RunPolicyConfig()` |
 | `plugins` | `dict[ConfigName, PluginConfig]` | `{}` |
 | `plugin_allowlist` | `tuple[str, ...] \| None` | `None` |

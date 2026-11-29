@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, StringConstraints
+from pydantic import Field, JsonValue, StringConstraints, model_validator
 
 from ovid_core.credentials.models import CredentialRef
 from ovid_core.mcp.models import MCPServerConfig
@@ -34,12 +34,23 @@ class PluginConfig(BaseModel):
     contributions: tuple[str, ...] | None = None
 
 
+class CapabilitySpecConfig(BaseModel):
+    type: ConfigName
+    args: dict[str, JsonValue] = Field(default_factory=dict)
+
+    @model_validator(mode='before')
+    @classmethod
+    def expand_type_name(cls, value: JsonValue) -> JsonValue:
+        return {'type': value} if isinstance(value, str) else value
+
+
 class OvidConfig(BaseModel):
     schema_version: Literal[1] = 1
     models: dict[ConfigName, ModelConfig] = Field(default_factory=dict)
     routes: dict[ConfigName, RouteConfig] = Field(default_factory=dict)
     credentials: dict[ConfigName, CredentialRef] = Field(default_factory=dict)
     mcp_servers: tuple[MCPServerConfig, ...] = ()
+    capabilities: tuple[CapabilitySpecConfig, ...] = ()
     run_policy: RunPolicyConfig = Field(default_factory=RunPolicyConfig)
     plugins: dict[ConfigName, PluginConfig] = Field(default_factory=dict)
     plugin_allowlist: tuple[str, ...] | None = None

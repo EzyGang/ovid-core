@@ -24,6 +24,7 @@ type PluginCallback = Callable[[], Awaitable[None]]
 class PluginActivation:
     plugin_id: str
     capability_ids: tuple[str, ...]
+    capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
     startup: tuple[PluginCallback, ...]
     shutdown: tuple[PluginCallback, ...]
@@ -52,6 +53,7 @@ class ScopedPluginRegistrar:
         self._staged = PluginRegistrar()
         self._pending: list[Callable[[PluginRegistrar], None]] = []
         self._capability_ids: list[str] = []
+        self._capability_types: list[type[BaseCapability[Any]]] = []
         self._skill_directories: list[Path] = []
         self._startup: list[PluginCallback] = []
         self._shutdown: list[PluginCallback] = []
@@ -66,6 +68,17 @@ class ScopedPluginRegistrar:
             )
         )
         self._capability_ids.append(identifier)
+
+    def capability_type(self, capability_type: type[BaseCapability[Any]]) -> None:
+        name = capability_type.serialization_name()
+        if name is None:
+            message = (
+                f'Plugin {self._plugin_id!r} capability type {capability_type.__qualname__!r} has no serialization name'
+            )
+            raise PluginError(message, plugin_id=self._plugin_id, phase='register')
+
+        self._namespaced(name, kind='capability type')
+        self._capability_types.append(capability_type)
 
     def skills(self, path: Path) -> None:
         self._skill_directories.append(path)
@@ -104,6 +117,7 @@ class ScopedPluginRegistrar:
         return PluginActivation(
             plugin_id=self._plugin_id,
             capability_ids=tuple(self._capability_ids),
+            capability_types=tuple(self._capability_types),
             skill_directories=tuple(self._skill_directories),
             startup=tuple(self._startup),
             shutdown=tuple(self._shutdown),

@@ -402,6 +402,7 @@ factory = AgentFactory(
     compiler=None,
     provider_api_key=None,
     credential_resolver=None,
+    capability_types=(),
 )
 agent = await factory.build(definition, model=None)
 ```
@@ -412,8 +413,10 @@ The factory supplies these defaults when their arguments are absent:
 - `ModelRouter`
 - `DefaultAgentCompiler`
 
-The factory converts `config.mcp_servers` to capabilities.
-`credential_resolver` resolves credential references inside MCP environment variables and headers.
+The factory converts `config.mcp_servers` and `config.capabilities` to capabilities.
+`credential_resolver` resolves credential references inside MCP environment variables, MCP headers, and capability spec arguments.
+`capability_types` adds plugin and application capability types to the spec type registry.
+For the spec rules, see [Capabilities from configuration](extensions.md#capabilities-from-configuration).
 
 The optional `model` argument overrides the definition model for the constructed agent.
 

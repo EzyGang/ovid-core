@@ -1,6 +1,7 @@
 from ovid_core.config.migration import CURRENT_CONFIG_SCHEMA_VERSION as CURRENT_CONFIG_SCHEMA_VERSION
 from ovid_core.config.migration import ConfigMigration as ConfigMigration
 from ovid_core.config.migration import migrate_config as migrate_config
+from ovid_core.config.models import CapabilitySpecConfig as CapabilitySpecConfig
 from ovid_core.config.models import ConfigName as ConfigName
 from ovid_core.config.models import ModelConfig as ModelConfig
 from ovid_core.config.models import OvidConfig as OvidConfig

@@ -130,6 +130,7 @@ The registrar has these methods:
 | Method | Contribution |
 | --- | --- |
 | `capability(capability)` | A `BaseCapability` instance, or a `CapabilityFactory` that builds one capability from a `PluginActivationContext`. |
+| `capability_type(capability_type)` | A `BaseCapability` subclass that configuration can build from a `CapabilitySpecConfig`. |
 | `skills(path)` | A trusted skill directory. |
 | `service_provider(id=..., factory=...)` | A service provider factory. |
 | `service_configurator(id=..., provider_id=..., factory=...)` | A service configurator factory for one provider. |
@@ -140,6 +141,12 @@ Every capability, service provider, and service configurator ID must start with 
 For example, the `jira` plugin can register `jira.search`, but not `search` or `confluence.search`.
 The registrar raises `PluginError` with `phase='register'` for an ID outside that namespace.
 A capability factory must build a capability with its own registered ID.
+
+A capability type must declare a serialization name, and the name must start with `<plugin_id>.`.
+For example, the `jira` plugin can register a type with the name `jira.tickets`.
+The registrar raises `PluginError` with `phase='register'` for a type without a name or with a name outside that namespace.
+A `ServiceCapability` subclass opts in the same way.
+For the opt-in contract, see [Capabilities from configuration](extensions.md#capabilities-from-configuration).
 
 A plugin that ships a Pydantic AI capability wraps it with `pydantic_ai_capability()` before it registers it.
 The capability hooks in `CapabilityContributions.hooks` apply only to the tools of that capability.
@@ -204,11 +211,15 @@ Activation does these steps in this sequence:
 | --- | --- |
 | `capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. |
 | `capability_ids` | The IDs of the selected capabilities. |
+| `capability_types` | The capability types of all enabled plugins, in plugin order and registration order. |
 | `skill_directories` | The skill directories of all enabled plugins, in plugin order. |
 | `registrar` | The `PluginRegistrar` that holds the committed factories with their namespaced IDs. |
 
 Give the capabilities to `AgentDefinition.capabilities`.
 Give the skill directories to `SkillLibraryConfig`.
+Give the capability types to the `capability_types` argument of `AgentFactory`.
+Then `OvidConfig.capabilities` can name them.
+`PluginConfig.contributions` does not select capability types.
 
 ## Lifecycle
 
@@ -229,7 +240,7 @@ Activation raises `PluginError` with `plugin_id` and `phase`.
 | --- | --- |
 | `'load'` | The plugin is not in the allowlist, is not installed, or `load_plugin()` fails. |
 | `'config'` | The configuration is not valid, the plugin accepts no configuration, or `contributions` names an unknown capability. The message names the fields. |
-| `'register'` | `register` raises an exception, an ID is outside the plugin namespace, or an ID is a duplicate. |
+| `'register'` | `register` raises an exception, an ID or a capability type name is outside the plugin namespace, a capability type has no serialization name, or an ID is a duplicate. |
 | `'startup'` | A startup callback raises an exception. |
 | `'shutdown'` | A shutdown callback raises an exception. |
 

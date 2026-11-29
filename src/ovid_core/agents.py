@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
 
@@ -11,6 +12,7 @@ from ovid_core.agent_runtime import AgentRuntime as AgentRuntime
 from ovid_core.agent_runtime import AgentStream as AgentStream
 from ovid_core.agent_runtime import OvidAgent as OvidAgent
 from ovid_core.capabilities.base import AgentExtensionSource, BaseCapability
+from ovid_core.capabilities.specs import CapabilityTypeRegistry
 from ovid_core.config.models import OvidConfig
 from ovid_core.credentials.resolvers import CredentialResolver, ProviderAPIKeyResolver
 from ovid_core.mcp.capability import create_mcp_capability
@@ -27,6 +29,7 @@ class AgentFactory:
         compiler: AgentCompiler | None = None,
         provider_api_key: ProviderAPIKeyResolver | None = None,
         credential_resolver: CredentialResolver | None = None,
+        capability_types: Sequence[type[BaseCapability[Any]]] = (),
     ) -> None:
         if model_factory is None:
             from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory
@@ -43,9 +46,12 @@ class AgentFactory:
         self._router = ModelRouter(config=config, factory=model_factory)
         self._compiler = compiler
         self._mcp_configs = config.mcp_servers
+        self._capability_specs = config.capabilities
+        self._capability_types = CapabilityTypeRegistry(capability_types)
+        self._credentials = config.credentials
         self._credential_resolver = credential_resolver
-        self._mcp_capabilities: tuple[BaseCapability[Any], ...] | None = None
-        self._mcp_lock = asyncio.Lock()
+        self._configured: tuple[BaseCapability[Any], ...] | None = None
+        self._configured_lock = asyncio.Lock()
 
     async def prepare[Deps, Output](
         self,
@@ -137,14 +143,20 @@ class AgentFactory:
         return self._compiler.compile(effective_definition, resolved)
 
     async def _configured_capabilities[Deps](self) -> tuple[BaseCapability[Deps], ...]:
-        async with self._mcp_lock:
-            if self._mcp_capabilities is None:
-                capabilities = await asyncio.gather(
-                    *(create_mcp_capability(config, resolver=self._credential_resolver) for config in self._mcp_configs)
+        async with self._configured_lock:
+            if self._configured is None:
+                mcp = (
+                    create_mcp_capability(config, resolver=self._credential_resolver) for config in self._mcp_configs
                 )
-                self._mcp_capabilities = cast(tuple[BaseCapability[Any], ...], capabilities)
+                specs = (
+                    self._capability_types.build(
+                        spec, credentials=self._credentials, resolver=self._credential_resolver
+                    )
+                    for spec in self._capability_specs
+                )
+                self._configured = tuple(await asyncio.gather(*mcp, *specs))
 
-        return cast(tuple[BaseCapability[Deps], ...], self._mcp_capabilities)
+        return cast(tuple[BaseCapability[Deps], ...], self._configured)
 
 
 def _bind_definition[Deps, Output](definition: AgentDefinition[Deps, Output]) -> AgentDefinition[Deps, Output]:
