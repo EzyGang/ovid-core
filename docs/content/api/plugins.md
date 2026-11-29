@@ -6,7 +6,7 @@ Import the plugin contracts from `ovid_core.plugins`.
 Plugin code is trusted executable code.
 Discovery reads only distribution metadata.
 Loading imports the plugin module.
-Ovid Core does not enable or activate plugins.
+Ovid Core activates a plugin only when the application calls `PluginHost.activate()` and the configuration enables that plugin.
 
 ## Declare a plugin
 
@@ -37,26 +37,33 @@ The plugin object satisfies the `OvidPlugin` protocol:
 | `version` | `str` | The plugin version. |
 | `api_version` | `Literal[1]` | The plugin API version. Ovid Core supports version `1`. |
 | `config_model` | `type[BaseModel] \| None` | The model of the plugin configuration, or `None`. |
-| `register(registrar)` | `None \| Awaitable[None]` | Registers factories in a `PluginRegistrar`. |
+| `register(registrar)` | `None \| Awaitable[None]` | Registers contributions in a `ScopedPluginRegistrar`. |
 
 ```python
+from pathlib import Path
 from typing import Literal
 
-from ovid_core.plugins import PluginRegistrar
+from ovid_core.capabilities import BaseCapability
+from ovid_core.models import BaseModel
+from ovid_core.plugins import ScopedPluginRegistrar
+
+
+class AcmeToolsConfig(BaseModel):
+    project: str
 
 
 class AcmeToolsPlugin:
     id = 'acme.tools'
     version = '1.2.0'
     api_version: Literal[1] = 1
-    config_model = None
+    config_model = AcmeToolsConfig
 
-    def register(self, registrar: PluginRegistrar) -> None:
-        registrar.register_capability_factory(
-            id='acme.tools.search',
-            requirements=(),
-            factory=create_search_capability,
-        )
+    def register(self, registrar: ScopedPluginRegistrar) -> None:
+        registrar.capability(BaseCapability(id='acme.tools.search', contributions=search_contributions()))
+        registrar.capability(IssueCapabilityFactory(id='acme.tools.issues'))
+        registrar.skills(Path(__file__).parent / 'skills')
+        registrar.on_startup(connect)
+        registrar.on_shutdown(disconnect)
 
 
 plugin = AcmeToolsPlugin()
@@ -114,3 +121,170 @@ It raises `PluginError` with `plugin_id` and `phase='load'` in these conditions:
 - The object does not satisfy `OvidPlugin`.
 - The `id` of the object is not the entry-point name.
 - The `api_version` of the object is not `1`.
+
+## Register contributions
+
+`PluginHost.activate()` gives each plugin its own `ScopedPluginRegistrar`.
+The registrar has these methods:
+
+| Method | Contribution |
+| --- | --- |
+| `capability(capability)` | A `BaseCapability` instance, or a `CapabilityFactory` that builds one capability from a `PluginActivationContext`. |
+| `skills(path)` | A trusted skill directory. |
+| `service_provider(id=..., factory=...)` | A service provider factory. |
+| `service_configurator(id=..., provider_id=..., factory=...)` | A service configurator factory for one provider. |
+| `on_startup(callback)` | An async callback that runs after all enabled plugins register. |
+| `on_shutdown(callback)` | An async callback that runs when the activation ends. |
+
+Every capability, service provider, and service configurator ID must start with `<plugin_id>.`.
+For example, the `jira` plugin can register `jira.search`, but not `search` or `confluence.search`.
+The registrar raises `PluginError` with `phase='register'` for an ID outside that namespace.
+A capability factory must build a capability with its own registered ID.
+
+A plugin that ships a Pydantic AI capability wraps it with `pydantic_ai_capability()` before it registers it.
+The capability hooks in `CapabilityContributions.hooks` apply only to the tools of that capability.
+
+The registrar keeps all registrations in a buffer.
+The host commits the buffer only when `register` returns without an exception.
+Thus a plugin that fails during registration contributes nothing.
+
+Each factory receives a `PluginActivationContext` with the validated configuration of its own plugin.
+This is also true when the application builds the context itself.
+
+## Enable plugins
+
+The application gives the final `OvidConfig` to `PluginHost.activate()`.
+These fields control activation:
+
+- `OvidConfig.plugins` maps a plugin ID to a `PluginConfig`.
+- A plugin without a `PluginConfig` entry is not enabled.
+- `PluginConfig(enabled=False)` disables a plugin. Ovid Core does not import it.
+- `OvidConfig.plugin_allowlist` is `None` or a tuple of plugin IDs. An enabled plugin must be in a tuple allowlist.
+- `PluginConfig.config` is the JSON configuration. The `config_model` of the plugin validates it.
+- `PluginConfig.contributions` is `None` or a tuple of capability IDs. `None` selects all capabilities of the plugin.
+
+```python
+from ovid_core.config import OvidConfig, PluginConfig
+
+config = OvidConfig(
+    plugins={
+        'jira': PluginConfig(config={'project': 'OPS'}, contributions=('jira.search',)),
+        'confluence': PluginConfig(enabled=False),
+    },
+    plugin_allowlist=('jira', 'confluence'),
+)
+```
+
+## Activate plugins
+
+`PluginHost.activate(config, catalog)` is an async context manager.
+It takes the `PluginCatalog` from `discover_plugins()`.
+
+```python
+from ovid_core.plugins import PluginHost, discover_plugins
+
+async with PluginHost.activate(config, discover_plugins()) as plugins:
+    capabilities = plugins.capabilities(services=services)
+    skill_directories = plugins.skill_directories
+    factories = plugins.registrar.select_service_factories(providers=('jira.store',))
+```
+
+Activation does these steps in this sequence:
+
+1. It checks every enabled plugin against the allowlist and the catalog. It does this before it imports a plugin.
+2. It loads each enabled plugin with `load_plugin()` in the order of `OvidConfig.plugins`.
+3. It validates the plugin configuration with `config_model`.
+4. It calls `register` and awaits the result if `register` is async.
+5. It commits the registrations into `PluginHost.registrar` and applies `PluginConfig.contributions`.
+6. After all plugins register, it runs the startup callbacks of each plugin in plugin order.
+
+`PluginHost` exposes these members:
+
+| Member | Meaning |
+| --- | --- |
+| `capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. |
+| `capability_ids` | The IDs of the selected capabilities. |
+| `skill_directories` | The skill directories of all enabled plugins, in plugin order. |
+| `registrar` | The `PluginRegistrar` that holds the committed factories with their namespaced IDs. |
+
+Give the capabilities to `AgentDefinition.capabilities`.
+Give the skill directories to `SkillLibraryConfig`.
+
+## Lifecycle
+
+The host starts the plugins in plugin order.
+When the `async with` block ends, the host runs the shutdown callbacks in reverse plugin order.
+In one plugin, startup callbacks run in registration order and shutdown callbacks run in reverse registration order.
+
+A plugin is started when all its startup callbacks complete.
+If a startup callback fails, the host runs the shutdown callbacks of the started plugins in reverse order.
+It does not run the shutdown callbacks of the plugin that failed.
+If a shutdown callback fails, the host continues with the other shutdown callbacks and then raises the error.
+
+## Errors
+
+Activation raises `PluginError` with `plugin_id` and `phase`.
+
+| Phase | Condition |
+| --- | --- |
+| `'load'` | The plugin is not in the allowlist, is not installed, or `load_plugin()` fails. |
+| `'config'` | The configuration is not valid, the plugin accepts no configuration, or `contributions` names an unknown capability. The message names the fields. |
+| `'register'` | `register` raises an exception, an ID is outside the plugin namespace, or an ID is a duplicate. |
+| `'startup'` | A startup callback raises an exception. |
+| `'shutdown'` | A shutdown callback raises an exception. |
+
+Each error keeps the original exception as its cause.
+
+## Stable IDs and collisions
+
+Plugin capability IDs are part of stored data.
+Deferred-loading history and the `capability_id` of each deferred tool refer to them.
+Keep the IDs of a plugin stable across releases.
+
+Ovid Core does not add a prefix to tool wire names.
+When two plugins contribute the same tool ID, agent construction raises `ExtensionCollisionError`.
+When two plugins contribute the same tool wire name, the agent run raises `ExtensionCollisionError`.
+Each message names the two capabilities, and each capability ID starts with its plugin ID.
+To resolve the collision, disable one plugin or remove one capability with `PluginConfig.contributions`.
+A collision with an `ovid-native` tool can also be resolved with the `wire_names` field of the native capability.
+There is no override path.
+
+## Service capabilities
+
+`ServiceCapability[Deps, Service]` is an abstract `BaseCapability` that uses one agent service.
+A subclass implements these methods:
+
+| Method | Meaning |
+| --- | --- |
+| `_service_ref()` | Returns the `AgentServiceRef` of the service. The reference holds the key and the binding name. |
+| `_required_features()` | Returns the service features that the capability needs. |
+| `_contribute(service)` | Returns the `CapabilityContributions` for the resolved service. |
+
+The base class builds `requirements` from the reference and the features.
+Before binding, `contributions` is empty.
+`bind(services)` validates the requirement, resolves the service, and returns a copy with the contributions of `_contribute`.
+
+```python
+from dataclasses import dataclass
+
+from ovid_core.capabilities import CapabilityContributions
+from ovid_core.plugins import ServiceCapability
+from ovid_core.services import AgentServiceKey, AgentServiceRef
+
+NOTEBOOK_KEY = AgentServiceKey(id='acme.notebook', api_version=1, value_type=Notebook)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NotebookCapability[Deps](ServiceCapability[Deps, Notebook]):
+    id: str = 'acme.tools.notebook'
+    notebook: str = 'default'
+
+    def _service_ref(self) -> AgentServiceRef[Notebook]:
+        return AgentServiceRef(key=NOTEBOOK_KEY, name=self.notebook)
+
+    def _required_features(self) -> frozenset[str]:
+        return frozenset({'read'})
+
+    def _contribute(self, service: Notebook, /) -> CapabilityContributions[Deps]:
+        return CapabilityContributions(tools=(NotebookReadTool(service),))
+```

@@ -185,6 +185,8 @@ During execution, the adapter:
 - preserves cancellation
 
 Duplicate tool or extension IDs raise `ExtensionCollisionError`.
+A duplicate tool ID or toolset ID names both owners, for example `Duplicate tool ID 'add' from capability 'jira.math' and capability 'wiki.math'`.
+A toolset that the agent definition adds directly is named `toolset '<id>'`.
 `DefaultAgentCompiler` also adds a capability that checks the tool names of the whole agent toolset when Pydantic AI lists
 the tools for a model step. A tool name that two toolsets share raises `ExtensionCollisionError`. This check includes the
 tools of [Pydantic AI capability passthrough](extensions.md#pydantic-ai-capability-passthrough).

@@ -273,19 +273,26 @@ def test_extension_ids_collide_deterministically() -> None:
         id='one',
         contributions=CapabilityContributions(tools=(tool, tool)),
     )
-    duplicate_toolsets = BaseCapability(
+    toolset_owner = BaseCapability(
         id='one',
-        contributions=CapabilityContributions(toolsets=(TrackingToolset(()), TrackingToolset(()))),
+        contributions=CapabilityContributions(toolsets=(TrackingToolset(()),)),
     )
+    unnamed_toolset = TrackingToolset(())
+    unnamed_toolset.id = ''
 
-    for capabilities, message in (
-        ((BaseCapability(id='same'), BaseCapability(id='same')), "Duplicate capability ID: 'same'"),
-        ((BaseCapability(id=''),), 'Capability IDs must not be empty'),
-        ((duplicate_tools,), "Duplicate tool ID: 'fast_add'"),
-        ((duplicate_toolsets,), "Duplicate toolset ID: 'arithmetic'"),
+    for capabilities, toolsets, message in (
+        ((BaseCapability(id='same'), BaseCapability(id='same')), (), "Duplicate capability ID: 'same'"),
+        ((BaseCapability(id=''),), (), 'Capability IDs must not be empty'),
+        ((duplicate_tools,), (), "Duplicate tool ID 'fast_add' from capability 'one' and capability 'one'"),
+        (
+            (toolset_owner,),
+            (TrackingToolset(()),),
+            "Duplicate toolset ID 'arithmetic' from capability 'one' and toolset 'arithmetic'",
+        ),
+        ((), (unnamed_toolset,), 'Toolset IDs must not be empty'),
     ):
         with pytest.raises(ExtensionCollisionError, match=message):
-            adapt_agent_extensions(capabilities, ())
+            adapt_agent_extensions(capabilities, toolsets)
 
 
 async def test_dynamic_tool_collisions_and_empty_capabilities_are_stable() -> None:

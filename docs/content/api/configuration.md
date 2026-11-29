@@ -64,13 +64,15 @@ This configuration value is distinct from the richer runtime `AgentRunPolicy` us
 
 ### `PluginConfig`
 
-| Field | Type | Default |
-| --- | --- | --- |
-| `enabled` | `bool` | `True` |
-| `config` | `dict[str, JsonValue]` | `{}` |
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | `bool` | `True` | `False` disables the plugin. Ovid Core does not import a disabled plugin. |
+| `config` | `dict[str, JsonValue]` | `{}` | JSON configuration that the `config_model` of the plugin validates. |
+| `contributions` | `tuple[str, ...] \| None` | `None` | The capability IDs to use. `None` selects all capabilities of the plugin. |
 
-Ovid Core validates and carries plugin configuration. It does not read it to enable or activate plugins.
-To find installed plugins, use `discover_plugins()` from [Plugins](plugins.md).
+`PluginHost.activate()` reads `OvidConfig.plugins` and `OvidConfig.plugin_allowlist` to enable and activate plugins.
+A plugin without a `PluginConfig` entry is not enabled.
+For the enable rules and the activation steps, see [Plugins](plugins.md#enable-plugins).
 
 ### `OvidConfig`
 
@@ -85,6 +87,10 @@ The final configuration accepted by core.
 | `mcp_servers` | `tuple[MCPServerConfig, ...]` | `()` |
 | `run_policy` | `RunPolicyConfig` | `RunPolicyConfig()` |
 | `plugins` | `dict[ConfigName, PluginConfig]` | `{}` |
+| `plugin_allowlist` | `tuple[str, ...] \| None` | `None` |
+
+`plugin_allowlist` is `None` or a tuple of plugin IDs.
+With a tuple, activation of an enabled plugin that is not in the tuple raises `PluginError`.
 
 Core accepts one final `OvidConfig`. The consuming application owns:
 
