@@ -10,24 +10,30 @@ def validate_extension_ids[Deps](
     direct_toolsets: Sequence[BaseToolset[Deps]],
 ) -> None:
     capability_ids: set[str] = set()
-    tool_ids: set[str] = set()
-    toolset_ids: set[str] = set()
+    tool_owners: dict[str, str] = {}
+    toolset_owners: dict[str, str] = {}
 
     for capability in capabilities:
-        _add_unique(capability.id, capability_ids, 'capability')
+        if not capability.id:
+            raise ExtensionCollisionError('Capability IDs must not be empty')
+        if capability.id in capability_ids:
+            raise ExtensionCollisionError(f'Duplicate capability ID: {capability.id!r}')
+        capability_ids.add(capability.id)
+
+        owner = f'capability {capability.id!r}'
         for tool in capability.contributions.tools:
-            _add_unique(tool.id, tool_ids, 'tool')
+            _add_owned(tool.id, owner, tool_owners, 'tool')
         for toolset in capability.contributions.toolsets:
-            _add_unique(toolset.id, toolset_ids, 'toolset')
+            _add_owned(toolset.id, owner, toolset_owners, 'toolset')
 
     for toolset in direct_toolsets:
-        _add_unique(toolset.id, toolset_ids, 'toolset')
+        _add_owned(toolset.id, f'toolset {toolset.id!r}', toolset_owners, 'toolset')
 
 
-def _add_unique(value: str, seen: set[str], kind: str) -> None:
+def _add_owned(value: str, owner: str, owners: dict[str, str], kind: str) -> None:
     if not value:
         raise ExtensionCollisionError(f'{kind.capitalize()} IDs must not be empty')
-    if value in seen:
-        raise ExtensionCollisionError(f'Duplicate {kind} ID: {value!r}')
+    if value in owners:
+        raise ExtensionCollisionError(f'Duplicate {kind} ID {value!r} from {owners[value]} and {owner}')
 
-    seen.add(value)
+    owners[value] = owner

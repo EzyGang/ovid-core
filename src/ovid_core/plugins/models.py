@@ -3,7 +3,7 @@ from collections.abc import Awaitable
 from typing import Literal, Protocol, runtime_checkable
 
 from ovid_core.models import BaseModel
-from ovid_core.plugins.registrar import PluginRegistrar
+from ovid_core.plugins.activation import ScopedPluginRegistrar
 
 
 class PluginCatalogEntry(BaseModel):
@@ -42,4 +42,4 @@ class OvidPlugin(Protocol):
     def config_model(self) -> type[BaseModel] | None: ...
 
     @abstractmethod
-    def register(self, registrar: PluginRegistrar) -> None | Awaitable[None]: ...
+    def register(self, registrar: ScopedPluginRegistrar) -> None | Awaitable[None]: ...

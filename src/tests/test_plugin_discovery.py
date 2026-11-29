@@ -6,10 +6,19 @@ import pytest
 from pytest_mock import MockerFixture
 
 from ovid_core.errors import PluginError
-from ovid_core.plugins import PLUGIN_ENTRY_POINT_GROUP, PluginRegistrar, discover_plugins, load_plugin
+from ovid_core.plugins import (
+    PLUGIN_ENTRY_POINT_GROUP,
+    PluginRegistrar,
+    ScopedPluginRegistrar,
+    discover_plugins,
+    load_plugin,
+)
 
 
 PLUGIN_SOURCE = """
+from ovid_core.capabilities import BaseCapability
+
+
 class Plugin:
     id = 'acme.demo'
     version = '1.2.0'
@@ -17,7 +26,7 @@ class Plugin:
     config_model = None
 
     def register(self, registrar):
-        registrar.register_capability_factory(id='acme.capability', requirements=(), factory=lambda *, context: None)
+        registrar.capability(BaseCapability(id='acme.demo.capability'))
 
 
 plugin = Plugin()
@@ -72,10 +81,10 @@ def test_discovery_lists_plugin_without_import_and_loads_it(site: Path) -> None:
     }
     assert 'acme_demo' not in sys.modules
 
-    registrar = PluginRegistrar()
+    registrar = ScopedPluginRegistrar(plugin_id='acme.demo')
     load_plugin(entry).register(registrar)
 
-    assert registrar.select_capability_factories(('acme.capability',))[0].id == 'acme.capability'
+    assert registrar.commit(PluginRegistrar()).capability_ids == ('acme.demo.capability',)
 
 
 def test_incompatible_plugin_is_listed_with_reason_and_never_imported(site: Path) -> None:

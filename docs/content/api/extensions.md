@@ -697,6 +697,7 @@ compilation. Missing or incompatible services raise narrow `AgentServiceError` s
 ## Explicit plugin factories
 
 `PluginRegistrar` records namespaced factories for service providers, service configurators, and capabilities.
+`PluginHost.activate()` commits the registrations of each enabled plugin into `PluginHost.registrar`.
 Registration does not activate a factory.
 Applications select IDs with `select_service_factories(...)` and `select_capability_factories(...)`.
 Invalid selections raise `PluginError`.
@@ -713,9 +714,10 @@ The registry preserves requested order.
 Applications can start selected providers deterministically.
 They close owned services in reverse order.
 
-Plugin code is trusted executable code. Installing, discovering, or loading it does not register a provider, configure
-a service, contribute a capability, or change an agent.
-To find installed plugins through entry points, see [Plugins](plugins.md).
+Plugin code is trusted executable code.
+Installing, discovering, or loading it does not register a provider, configure a service, contribute a capability, or change an agent.
+Only `PluginHost.activate()` calls `register` for the plugins that the configuration enables.
+For discovery, enable rules, scoped registration, and the lifecycle, see [Plugins](plugins.md).
 
 ## Relay
 

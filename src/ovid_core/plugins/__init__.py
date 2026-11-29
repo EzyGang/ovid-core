@@ -1,6 +1,11 @@
+from ovid_core.plugins.activation import PluginActivation as PluginActivation
+from ovid_core.plugins.activation import PluginCallback as PluginCallback
+from ovid_core.plugins.activation import ScopedPluginRegistrar as ScopedPluginRegistrar
+from ovid_core.plugins.capability import ServiceCapability as ServiceCapability
 from ovid_core.plugins.discovery import PLUGIN_ENTRY_POINT_GROUP as PLUGIN_ENTRY_POINT_GROUP
 from ovid_core.plugins.discovery import discover_plugins as discover_plugins
 from ovid_core.plugins.discovery import load_plugin as load_plugin
+from ovid_core.plugins.host import PluginHost as PluginHost
 from ovid_core.plugins.models import OvidPlugin as OvidPlugin
 from ovid_core.plugins.models import PluginCatalog as PluginCatalog
 from ovid_core.plugins.models import PluginCatalogEntry as PluginCatalogEntry

@@ -1,0 +1,114 @@
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, replace
+from inspect import isawaitable
+from pathlib import Path
+from typing import Any, Self
+
+from pydantic import JsonValue, ValidationError
+
+from ovid_core.capabilities.base import BaseCapability
+from ovid_core.config.models import OvidConfig, PluginConfig
+from ovid_core.errors import PluginError
+from ovid_core.models import BaseModel
+from ovid_core.plugins.activation import PluginActivation, ScopedPluginRegistrar
+from ovid_core.plugins.discovery import load_plugin
+from ovid_core.plugins.models import OvidPlugin, PluginCatalog, PluginCatalogEntry
+from ovid_core.plugins.registrar import PluginActivationContext, PluginRegistrar
+from ovid_core.services import AgentServices
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginHost:
+    registrar: PluginRegistrar
+    capability_ids: tuple[str, ...]
+    skill_directories: tuple[Path, ...]
+
+    @classmethod
+    @asynccontextmanager
+    async def activate(cls, config: OvidConfig, catalog: PluginCatalog) -> AsyncGenerator[Self]:
+        selected = _enabled_entries(config, catalog)
+        registrar = PluginRegistrar()
+        activations = [await _register(entry, plugin_config, registrar) for entry, plugin_config in selected]
+
+        async with AsyncExitStack() as stack:
+            for activation in activations:
+                await activation.start(stack)
+
+            yield cls(
+                registrar=registrar,
+                capability_ids=tuple(identifier for item in activations for identifier in item.capability_ids),
+                skill_directories=tuple(path for item in activations for path in item.skill_directories),
+            )
+
+    def capabilities(self, *, services: AgentServices) -> tuple[BaseCapability[Any], ...]:
+        context = PluginActivationContext(services=services)
+        factories = self.registrar.select_capability_factories(self.capability_ids)
+        return tuple(factory.create(context=context) for factory in factories)
+
+
+def _enabled_entries(
+    config: OvidConfig,
+    catalog: PluginCatalog,
+) -> tuple[tuple[PluginCatalogEntry, PluginConfig], ...]:
+    selected: list[tuple[PluginCatalogEntry, PluginConfig]] = []
+
+    for plugin_id, plugin_config in config.plugins.items():
+        if not plugin_config.enabled:
+            continue
+        if config.plugin_allowlist is not None and plugin_id not in config.plugin_allowlist:
+            raise PluginError(f'Plugin {plugin_id!r} is not in the plugin allowlist', plugin_id=plugin_id, phase='load')
+
+        entry = catalog.get(plugin_id)
+        if entry is None:
+            raise PluginError(f'Plugin {plugin_id!r} is not installed', plugin_id=plugin_id, phase='load')
+        selected.append((entry, plugin_config))
+
+    return tuple(selected)
+
+
+async def _register(
+    entry: PluginCatalogEntry,
+    plugin_config: PluginConfig,
+    registrar: PluginRegistrar,
+) -> PluginActivation:
+    plugin = load_plugin(entry)
+    scope = ScopedPluginRegistrar(plugin_id=entry.id, configuration=_configuration(plugin, plugin_config.config))
+
+    try:
+        registered = plugin.register(scope)
+        if isawaitable(registered):
+            await registered
+        activation = scope.commit(registrar)
+    except Exception as error:
+        message = f'Plugin {entry.id!r} failed to register: {error}'
+        raise PluginError(message, plugin_id=entry.id, phase='register') from error
+
+    contributions = plugin_config.contributions
+    if contributions is None:
+        return activation
+
+    unknown = sorted(set(contributions) - set(activation.capability_ids))
+    if unknown:
+        message = f'Plugin {entry.id!r} has no capability {unknown[0]!r}'
+        raise PluginError(message, plugin_id=entry.id, phase='config')
+
+    selected = tuple(identifier for identifier in activation.capability_ids if identifier in contributions)
+    return replace(activation, capability_ids=selected)
+
+
+def _configuration(plugin: OvidPlugin, config: dict[str, JsonValue]) -> BaseModel | None:
+    if plugin.config_model is None:
+        if config:
+            raise PluginError(f'Plugin {plugin.id!r} accepts no configuration', plugin_id=plugin.id, phase='config')
+        return None
+
+    try:
+        return plugin.config_model.model_validate(config)
+    except ValidationError as error:
+        problems = ', '.join(
+            f'{".".join(str(part) for part in problem["loc"]) or "configuration"}: {problem["msg"]}'
+            for problem in error.errors(include_url=False, include_input=False)
+        )
+        message = f'Plugin {plugin.id!r} configuration is invalid: {problems}'
+        raise PluginError(message, plugin_id=plugin.id, phase='config') from error

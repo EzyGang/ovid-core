@@ -463,8 +463,9 @@ FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.
 They commit through the files provider and do not write the materialized view.
 
-Plugins register provider, configurator, and capability factories through `PluginRegistrar`.
-Applications then select the namespaced IDs.
+Plugins register provider, configurator, and capability factories through `ScopedPluginRegistrar`.
+`PluginHost.activate()` commits them into `PluginHost.registrar`.
+Applications then select the namespaced IDs from that registrar.
 `activate_workspace_services()` consumes the selected `PluginServiceFactories`.
 A provider returns `workspace_builder_binding(builder, provider_id=...)`.
 Configurators obtain that unfrozen builder through `require_workspace_builder()`.

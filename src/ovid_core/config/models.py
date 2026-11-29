@@ -31,6 +31,7 @@ class RunPolicyConfig(BaseModel):
 class PluginConfig(BaseModel):
     enabled: bool = True
     config: dict[str, JsonValue] = Field(default_factory=dict)
+    contributions: tuple[str, ...] | None = None
 
 
 class OvidConfig(BaseModel):
@@ -41,3 +42,4 @@ class OvidConfig(BaseModel):
     mcp_servers: tuple[MCPServerConfig, ...] = ()
     run_policy: RunPolicyConfig = Field(default_factory=RunPolicyConfig)
     plugins: dict[ConfigName, PluginConfig] = Field(default_factory=dict)
+    plugin_allowlist: tuple[str, ...] | None = None
