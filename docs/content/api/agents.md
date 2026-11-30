@@ -218,7 +218,7 @@ def stream(
     usage_tracker: UsageTracker | None,
     journal: RunJournal | None,
     entries: tuple[AppEntryPart, ...],
-    pending: tuple[str | tuple[UserContent, ...], ...],
+    pending: PendingContent | None,
 ) -> AbstractAsyncContextManager[AgentStream[Output]]
 ```
 
@@ -287,6 +287,7 @@ The stream emits a `MessagesEnqueuedEvent` with the same `enqueue_id` when the c
 - `steer` content goes into the next model request, also during a tool call.
 - `follow_up` content waits until the model would end the run, after all `steer` content.
 - Content that arrives before the run starts goes into the first model request, after the prompt.
+- The run starts at the first iteration. Content steered on a stream that the caller never iterates is not delivered.
 - A call after the run ended raises `RunNotActiveError`. The application keeps such content itself.
 - A call with an empty content sequence raises `AgentRunInputError`.
 
@@ -298,8 +299,10 @@ async with agent.stream('Fix the tests.', deps=deps) as events:
         render(event)
 ```
 
-`OvidAgent.stream(..., pending=...)` takes content that arrived after an earlier run of the conversation ended.
+`OvidAgent.stream(..., pending=PendingContent(items=...))` takes content that arrived after an earlier run of the conversation ended.
 The first model request carries each item as a user prompt part before the prompt, and the journal records it in that request.
+The runtime sets `PendingContent.sent` to `True` after the journal records that request and before the model call.
+A run that ends before that point leaves `sent=False`, so the caller still holds the content for a later run.
 The Ovid servers use it for [late steering content](server.md#steering).
 
 ### App entries

@@ -20,6 +20,7 @@ from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, Usa
 from ovid_core.adapters.pydantic_ai._user_content import user_content_to_pydantic
 from ovid_core.adapters.pydantic_ai.messages import messages_to_pydantic
 from ovid_core.adapters.pydantic_ai.results import RunTranscript
+from ovid_core.agent_runtime import PendingContent
 from ovid_core.errors import AgentRunInputError
 from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage, AppEntryPart
@@ -38,7 +39,7 @@ class RunRequest:
     conversation_id: ConversationId | None
     usage_tracker: UsageTracker | None
     entries: tuple[AppEntryPart, ...]
-    pending: tuple[str | tuple[UserContent, ...], ...] = ()
+    pending: PendingContent | None = None
 
 
 @dataclass(frozen=True, slots=True)

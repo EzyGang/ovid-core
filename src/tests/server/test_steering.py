@@ -1,14 +1,19 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from pydantic_ai import RunContext as PydanticRunContext
+from pydantic_ai.capabilities import Hooks
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
 from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
+from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import InMemoryConversationStore
+from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
 from ovid_core.errors import RunNotActiveError
 from ovid_core.messages import UserPromptPart
 from ovid_core.runtime import ConversationId, RunId
@@ -23,10 +28,13 @@ from ovid_core.server import (
     create_agent_app,
 )
 from ovid_core.server.active_runs import _ActiveRuns, _PrincipalOwner
+from ovid_core.server.contracts import AgentRegistration
 from ovid_core.server.errors import _server_error_from_exception, _SteerQueueFullError
 from ovid_core.server.runtime import _AgentServerRuntime
 from ovid_core.server.stdio_connection import _StdioConnection
-from tests.server.server_helpers import build_registration, server_client
+from tests.server.server_helpers import build_registration, dependencies, server_client
+from tests.support.agent_consumer import AgentDependencies, text_definition
+from tests.support.agent_helpers import agent_factory
 
 
 class _HeldModel:
@@ -173,4 +181,64 @@ async def test_late_content_is_bounded_per_conversation_and_by_the_record_of_end
 
     assert len({response.enqueue_id for response in accepted if response.queued}) == 32
     assert _server_error_from_exception(full.value).code == 'steer_queue_full'
-    assert runs.take_pending(conversation_id) == ('Note.',) * 32
+    async with runs.run('writer') as reader:
+        runs.admit(reader, conversation_id)
+        assert runs.pending(reader, conversation_id).items == ('Note.',) * 32
+
+
+async def test_queued_content_stays_in_order_until_a_model_request_sends_it() -> None:
+    runs = _ActiveRuns()
+    caller = _PrincipalOwner('writer', 'alice')
+    conversation_id = ConversationId.new()
+    async with runs.run('writer') as ended:
+        ended.authorization = AuthorizationResult(allowed=True, principal='alice')
+        runs.admit(ended, conversation_id)
+    runs.steer(ended.run_id, RunSteerRequest(content='First.', mode='steer'), caller)
+
+    async with runs.run('writer') as sender:
+        runs.admit(sender, conversation_id)
+        runs.pending(sender, conversation_id).sent = True
+        runs.steer(ended.run_id, RunSteerRequest(content='Second.', mode='follow_up'), caller)
+    async with runs.run('writer') as failed:
+        runs.admit(failed, conversation_id)
+        runs.pending(failed, conversation_id)
+    async with runs.run('writer') as reader:
+        runs.admit(reader, conversation_id)
+
+        assert runs.pending(reader, conversation_id).items == ('Second.',)
+
+
+async def test_a_run_that_fails_before_its_first_model_request_leaves_late_content_for_the_next_run() -> None:
+    model = _HeldModel()
+    model.release.set()
+    failures: list[RuntimeError] = []
+
+    async def fail(ctx: PydanticRunContext[AgentDependencies], context: ModelRequestContext) -> ModelRequestContext:
+        del ctx
+        if failures:
+            raise failures.pop()
+        return context
+
+    definition = text_definition()
+    hooks = pydantic_ai_capability(Hooks[AgentDependencies](before_model_request=fail))
+    agent = await agent_factory({'primary': FunctionModel(stream_function=model.stream)}).build(
+        replace(definition, capabilities=(*definition.capabilities, hooks))
+    )
+    registration = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=dependencies)
+    runtime = _AgentServerRuntime(agents=(registration,), authorize=_authorize, config=ServerConfig(), store=None)
+    conversation_id = ConversationId.new()
+
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        client = _Client(runtime, tasks)
+        run = AgentRunRequest(prompt='Write.', conversation_id=conversation_id)
+        await client.send(StdioRunRequest(request_id='run-1', agent_id='writer', request=run))
+        await client.finished.wait()
+        run_id = RunId(client.frames[0]['event']['run_id'])
+        await client.send(_steer('late', run_id, 'Use the v2 API.'))
+        failures.append(RuntimeError('the first request cannot start'))
+        for request_id, prompt in (('run-2', 'Again.'), ('run-3', 'Next.')):
+            next_run = AgentRunRequest(prompt=prompt, conversation_id=conversation_id)
+            await client.send(StdioRunRequest(request_id=request_id, agent_id='writer', request=next_run))
+
+    assert client.replies('run-2')[-1]['type'] == 'error'
+    assert model.prompts == [['Write.'], ['Use the v2 API.', 'Next.']]

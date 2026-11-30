@@ -11,7 +11,7 @@ from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
 from ovid_core.adapters.pydantic_ai._run_input import RunInput, RunRequest
 from ovid_core.adapters.pydantic_ai._usage_tracking import usage_limits
 from ovid_core.adapters.pydantic_ai.results import result_from_pydantic
-from ovid_core.agent_runtime import AgentRuntime, AgentStream
+from ovid_core.agent_runtime import AgentRuntime, AgentStream, PendingContent
 from ovid_core.errors import CredentialError
 from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage, AppEntryPart
@@ -91,7 +91,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         usage_tracker: UsageTracker | None,
         journal: RunJournal | None,
         entries: tuple[AppEntryPart, ...],
-        pending: tuple[str | tuple[UserContent, ...], ...],
+        pending: PendingContent | None,
     ) -> AbstractAsyncContextManager[AgentStream[Output]]:
         request = RunRequest(
             prompt=prompt,

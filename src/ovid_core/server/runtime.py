@@ -148,7 +148,7 @@ class _AgentServerRuntime:
                         conversation_id=session.conversation_id,
                         run_id=active.run_id,
                         journal=session.journal,
-                        pending=self._active_runs.take_pending(session.conversation_id),
+                        pending=self._active_runs.pending(active, session.conversation_id),
                     ) as stream:
                         active.stream = stream
                         yield stream

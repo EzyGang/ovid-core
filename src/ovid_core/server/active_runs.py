@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast
 
-from ovid_core.agent_runtime import AgentStream
+from ovid_core.agent_runtime import AgentStream, PendingContent
 from ovid_core.errors import RunNotActiveError
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.contracts import AuthorizationResult
@@ -34,6 +34,7 @@ class _ActiveRun:
     conversation_id: ConversationId | None = None
     task: asyncio.Task[Any] | None = None
     stream: AgentStream[Any] | None = None
+    pending: PendingContent | None = None
     cancelled: bool = False
     terminal: bool = False
     persisted: bool = False
@@ -120,10 +121,20 @@ class _ActiveRuns:
             )
             if len(self._ended) > 1024:
                 del self._ended[next(iter(self._ended))]
+            self._forget_sent(active.conversation_id, active.pending)
             self._release(active.conversation_id, active.commit)
             active.conversation_id = None
         if not active.done.done():
             active.done.set_result(None)
+
+    def _forget_sent(self, conversation_id: ConversationId, pending: PendingContent | None) -> None:
+        """Remove the content that a model request carried. Content that arrived during the run stays queued."""
+        if pending is None or not pending.sent:
+            return
+
+        rest = self._pending.pop(conversation_id)[len(pending.items) :]
+        if rest:
+            self._pending[conversation_id] = rest
 
     def _release(self, conversation_id: ConversationId, commit: asyncio.Future[None] | None) -> None:
         """Release the conversation, or keep it admitted until a partial commit that outlived its run ends."""
@@ -169,8 +180,11 @@ class _ActiveRuns:
 
         return RunSteerResponse(enqueue_id=str(uuid.uuid7()), queued=True)
 
-    def take_pending(self, conversation_id: ConversationId) -> tuple[RequestContent, ...]:
-        return tuple(self._pending.pop(conversation_id, ()))
+    def pending(self, active: _ActiveRun, conversation_id: ConversationId) -> PendingContent:
+        """Give the run the queued content. The queue keeps it until the run sends it in a model request."""
+        active.pending = PendingContent(tuple(self._pending.get(conversation_id, ())))
+
+        return active.pending
 
     async def cancel_owned(self, run_id: RunId, owner: _ConnectionOwner) -> None:
         active = self._runs.get(run_id)

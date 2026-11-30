@@ -260,6 +260,7 @@ For a run that ended, the server keeps the content for the next run of the conve
 - Each conversation keeps at most 32 pending contents. Another steer request gets `steer_queue_full`.
 - The next run of the conversation, on any connection, puts the pending contents into its first model request, before the prompt, in arrival order.
 - The journal records them in that request. `steer` and `follow_up` contents are delivered in the same way.
+- The queue keeps the contents until a model request sends them. A run that fails, is cancelled, or ends before its first model request leaves them queued, in order, for the next run.
 - The server keeps the pending contents only in memory. They are lost when the server process stops.
 
 A run belongs to the stdio connection that started it, or to the agent and the authorized principal of an HTTP request.

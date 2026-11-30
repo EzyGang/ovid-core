@@ -1,6 +1,7 @@
 from abc import abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
 from typing import Protocol
 
 from ovid_core.agent_build import AgentConstructionDiagnostics
@@ -15,6 +16,17 @@ from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.runtime.results import DeferredRunResult, PartialRunResult, RunResult
 from ovid_core.tools.deferred import DeferredToolResume, InterruptedRunResume
 from ovid_core.usage.tracking import UsageTracker
+
+
+@dataclass(slots=True)
+class PendingContent:
+    """User content for the first model request of a run, before the prompt.
+
+    The runtime sets `sent` when that request is journaled and sent, so the caller can then forget the content.
+    """
+
+    items: tuple[str | tuple[UserContent, ...], ...]
+    sent: bool = False
 
 
 class AgentStream[Output](AsyncIterator[AgentEvent], Protocol):
@@ -68,7 +80,7 @@ class AgentRuntime[Deps, Output](Protocol):
         usage_tracker: UsageTracker | None,
         journal: RunJournal | None,
         entries: tuple[AppEntryPart, ...],
-        pending: tuple[str | tuple[UserContent, ...], ...],
+        pending: PendingContent | None,
     ) -> AbstractAsyncContextManager[AgentStream[Output]]: ...
 
 
@@ -132,7 +144,7 @@ class OvidAgent[Deps, Output]:
         model: AgentModelSelector | None = None,
         journal: RunJournal | None = None,
         entries: tuple[AppEntryPart, ...] = (),
-        pending: tuple[str | tuple[UserContent, ...], ...] = (),
+        pending: PendingContent | None = None,
     ) -> AbstractAsyncContextManager[AgentStream[Output]]:
         return self._stream(
             prompt,
@@ -162,7 +174,7 @@ class OvidAgent[Deps, Output]:
         model: AgentModelSelector | None,
         journal: RunJournal | None,
         entries: tuple[AppEntryPart, ...],
-        pending: tuple[str | tuple[UserContent, ...], ...],
+        pending: PendingContent | None,
     ) -> AsyncGenerator[AgentStream[Output]]:
         runtime = await self._resolve_runtime(model)
 

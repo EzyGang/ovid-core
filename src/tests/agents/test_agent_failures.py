@@ -229,7 +229,7 @@ async def test_multiple_response_parts_share_one_model_request_event() -> None:
         conversation_id=CONVERSATION_ID,
         approvals={},
         transcript=RunTranscript(),
-        steering=SteeringCapability[Any](()),
+        steering=SteeringCapability[Any](None),
         stream_thinking=True,
     )
 
