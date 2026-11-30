@@ -35,6 +35,7 @@ from ovid_core.errors import PluginError as PluginError
 from ovid_core.errors import ProviderError as ProviderError
 from ovid_core.errors import ResumeLimitError as ResumeLimitError
 from ovid_core.errors import ServerConstructionError as ServerConstructionError
+from ovid_core.errors import SessionHookError as SessionHookError
 from ovid_core.errors import ToolApprovalRequired as ToolApprovalRequired
 from ovid_core.errors import ToolDeferred as ToolDeferred
 from ovid_core.errors import ToolError as ToolError

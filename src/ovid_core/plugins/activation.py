@@ -15,6 +15,7 @@ from ovid_core.plugins.registrar import (
     ServiceConfiguratorBuilder,
     ServiceProviderBuilder,
 )
+from ovid_core.sessions.hooks import BaseSessionHook
 
 
 type PluginCallback = Callable[[], Awaitable[None]]
@@ -26,6 +27,7 @@ class PluginActivation:
     capability_ids: tuple[str, ...]
     capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
+    session_hooks: tuple[BaseSessionHook, ...]
     startup: tuple[PluginCallback, ...]
     shutdown: tuple[PluginCallback, ...]
 
@@ -55,6 +57,7 @@ class ScopedPluginRegistrar:
         self._capability_ids: list[str] = []
         self._capability_types: list[type[BaseCapability[Any]]] = []
         self._skill_directories: list[Path] = []
+        self._session_hooks: list[BaseSessionHook] = []
         self._startup: list[PluginCallback] = []
         self._shutdown: list[PluginCallback] = []
 
@@ -104,6 +107,9 @@ class ScopedPluginRegistrar:
             )
         )
 
+    def session_hooks(self, *hooks: BaseSessionHook) -> None:
+        self._session_hooks.extend(hooks)
+
     def on_startup(self, callback: PluginCallback) -> None:
         self._startup.append(callback)
 
@@ -119,6 +125,7 @@ class ScopedPluginRegistrar:
             capability_ids=tuple(self._capability_ids),
             capability_types=tuple(self._capability_types),
             skill_directories=tuple(self._skill_directories),
+            session_hooks=tuple(self._session_hooks),
             startup=tuple(self._startup),
             shutdown=tuple(self._shutdown),
         )

@@ -155,6 +155,16 @@ class PluginError(OvidCoreError):
         self.phase: PluginPhase | None = phase
 
 
+type SessionHookPhase = Literal['before_fork', 'before_compact']
+
+
+class SessionHookError(OvidCoreError):
+    def __init__(self, *, hook: str, phase: SessionHookPhase) -> None:
+        super().__init__(f'Session hook {hook} failed during {phase}')
+        self.hook = hook
+        self.phase: SessionHookPhase = phase
+
+
 class TransportError(OvidCoreError):
     pass
 
