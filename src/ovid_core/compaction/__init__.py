@@ -1,0 +1,3 @@
+from ovid_core.compaction.capability import CompactionCapability as CompactionCapability
+from ovid_core.compaction.capability import SummaryAugmenter as SummaryAugmenter
+from ovid_core.compaction.models import CompactionResult as CompactionResult

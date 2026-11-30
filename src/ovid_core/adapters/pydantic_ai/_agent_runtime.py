@@ -10,9 +10,11 @@ from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
 from ovid_core.adapters.pydantic_ai._run_input import RunInput, RunRequest
 from ovid_core.adapters.pydantic_ai._usage_tracking import usage_limits
+from ovid_core.adapters.pydantic_ai.compaction import ManualCompaction
 from ovid_core.adapters.pydantic_ai.results import result_from_pydantic
 from ovid_core.agent_runtime import AgentRuntime, AgentStream, PendingContent
-from ovid_core.errors import CredentialError
+from ovid_core.compaction.models import CompactionResult
+from ovid_core.errors import CompactionUnavailableError, CredentialError
 from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage, AppEntryPart
 from ovid_core.persistence import RunJournal
@@ -24,10 +26,18 @@ from ovid_core.usage.tracking import UsageTracker
 
 
 class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
-    def __init__(self, *, agent: Agent[Deps, Output], policy: AgentRunPolicy, stream_thinking: bool) -> None:
+    def __init__(
+        self,
+        *,
+        agent: Agent[Deps, Output],
+        policy: AgentRunPolicy,
+        stream_thinking: bool,
+        compaction: ManualCompaction | None,
+    ) -> None:
         self._agent = agent
         self._policy = policy
         self._stream_thinking = stream_thinking
+        self._compaction = compaction
 
     @property
     def upstream_agent(self) -> Agent[Deps, Output]:
@@ -78,6 +88,14 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
             _raise_normalized(error)
 
         return normalized
+
+    async def compact(self, messages: tuple[AgentMessage, ...], *, instructions: str | None) -> CompactionResult:
+        if self._compaction is None:
+            raise CompactionUnavailableError('this agent has no compaction capability')
+        try:
+            return await self._compaction(messages, instructions=instructions)
+        except Exception as error:
+            _raise_normalized(error)
 
     def stream(
         self,

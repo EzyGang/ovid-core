@@ -38,6 +38,7 @@ nav = [
     { "Tools and capabilities" = "api/extensions.md" },
     { "Plugins" = "api/plugins.md" },
     { "Session hooks" = "api/sessions.md" },
+    { "Compaction" = "api/compaction.md" },
     { "Todo state and capability" = "api/todo.md" },
     { "Persistence" = "api/persistence.md" },
     { "Codex subscription" = "api/codex.md" },

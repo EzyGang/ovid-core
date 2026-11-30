@@ -3,7 +3,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import HistoryProcessorCapability
-from ovid_core.messages import AgentMessage, UserPromptPart
+from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
 from ovid_core.routing import ModelRef
 from tests.support.agent_helpers import agent_factory
 
@@ -38,3 +38,30 @@ async def test_history_processor_replaces_active_history_between_model_requests(
     summary = second.history[0].parts[0]
     assert isinstance(summary, UserPromptPart)
     assert summary.content.startswith('<context-summary>')
+
+
+async def test_history_processor_replacement_keeps_app_entries_after_the_replacement() -> None:
+    async def keep_last(messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+        return messages[-1:]
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        return ModelResponse(parts=(TextPart('Done.'),))
+
+    definition = AgentDefinition[None, str](
+        model=ModelRef(name='primary'),
+        deps_type=type(None),
+        output_type=str,
+        capabilities=(HistoryProcessorCapability(id='history', processor=keep_last),),
+    )
+    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    entry = AppEntryPart(entry_type='bookmark')
+    history = (
+        AgentMessage(role='request', parts=(UserPromptPart(content='Old.'),)),
+        AgentMessage(role='request', parts=(entry,)),
+    )
+
+    result = await agent.run('New.', deps=None, messages=history)
+
+    assert [message.parts for message in result.history[:2]] == [(entry,), (UserPromptPart(content='New.'),)]
+    assert [message.role for message in result.history] == ['request', 'request', 'response']

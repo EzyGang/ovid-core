@@ -220,7 +220,15 @@ def stream(
     entries: tuple[AppEntryPart, ...],
     pending: PendingContent | None,
 ) -> AbstractAsyncContextManager[AgentStream[Output]]
+
+async def compact(
+    messages: tuple[AgentMessage, ...],
+    *,
+    instructions: str | None,
+) -> CompactionResult
 ```
+
+`OvidAgent.compact` calls `compact` of the runtime. [Compaction](compaction.md) describes it.
 
 `AgentStream[Output]` is an `AsyncIterator[AgentEvent]` with these members:
 
@@ -311,7 +319,8 @@ An `AppEntryPart` keeps application state in the history, and the model never re
 `OvidAgent.run(..., entries=...)` and `OvidAgent.stream(..., entries=...)` add one request message with the entries.
 That message starts `RunResult.messages`, after the closing request of interrupted calls, and the journal records it in the first step.
 Later runs keep the message in `RunResult.history` and leave it out of each model request.
-A history processor that replaces the model messages also removes the earlier app entries from `RunResult.history`, because their positions are then unknown.
+A history processor or a compaction that replaces the model messages keeps the app entries in `RunResult.history`.
+The app entries of the replaced messages go directly before the first compaction part of the replacement, or after the replacement when it has no compaction part.
 
 ```python
 from ovid_core.messages import AppEntryPart

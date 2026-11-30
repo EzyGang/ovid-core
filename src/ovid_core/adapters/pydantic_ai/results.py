@@ -1,6 +1,5 @@
 import asyncio
 import json
-import operator
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -11,7 +10,7 @@ from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolRequests
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import deferred_requests_from_pydantic
-from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic
+from ovid_core.adapters.pydantic_ai.messages import keep_app_entries, message_from_pydantic
 from ovid_core.adapters.pydantic_ai.usage import usage_from_pydantic
 from ovid_core.errors import ContextWindowError, ProviderError, UsageLimitError
 from ovid_core.messages.models import AgentMessage, MessagePart, ToolCallPart
@@ -32,9 +31,8 @@ from ovid_core.usage.models import Usage
 class RunTranscript:
     """The history that a run continues, and the messages that start the run delta before the Pydantic AI messages.
 
-    `upstream` holds the message objects that Pydantic AI received for `history`. While the run keeps these objects,
-    the result history puts the messages with app entries of `history` back between them.
-    A history processor replaces them, and the result history then follows Pydantic AI.
+    `upstream` holds the message objects that Pydantic AI received for `history`.
+    The result history keeps the messages with app entries of `history`, also when a capability replaces the objects.
     `None` always keeps `history`, because the closing request of interrupted calls must start the delta.
     """
 
@@ -129,15 +127,8 @@ def _run_messages(
     upstream = transcript.upstream
     if upstream is None:
         return messages, (*transcript.history, *messages)
-    if len(earlier) != len(upstream) or not all(map(operator.is_, earlier, upstream, strict=True)):
-        return messages, (*map(message_from_pydantic, earlier), *messages)
 
-    kept = iter(earlier)
-    history = (
-        message if message.holds_app_entries else message_from_pydantic(next(kept)) for message in transcript.history
-    )
-
-    return messages, (*history, *messages)
+    return messages, (*keep_app_entries(transcript.history, upstream, earlier), *messages)
 
 
 def _ending(error: BaseException) -> tuple[RunOutcome, str, str]:

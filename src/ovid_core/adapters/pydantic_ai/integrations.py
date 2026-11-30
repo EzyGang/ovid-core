@@ -21,6 +21,7 @@ from pydantic_core import to_jsonable_python
 from ovid_core.adapters.pydantic_ai._deferred_tools import adapt_deferred_answer_capability
 from ovid_core.adapters.pydantic_ai.budget import adapt_request_budget_capability
 from ovid_core.adapters.pydantic_ai.capabilities import _pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.skills import adapt_skills_capability
 from ovid_core.capabilities.base import BaseCapability
@@ -38,6 +39,7 @@ from ovid_core.capabilities.integrations import (
     WebSearchCapabilityConfig,
     XSearchCapabilityConfig,
 )
+from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.credentials.resolvers import CredentialResolver
 from ovid_core.errors import AgentConstructionError
 from ovid_core.mcp.capability import MCPServerCapability, create_mcp_capability
@@ -52,6 +54,8 @@ def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> Abstract
 
     if isinstance(source, HistoryProcessorCapability):
         return HistoryProcessorAdapter(source)
+    if isinstance(source, CompactionCapability):
+        return adapt_compaction_capability(source)
     if isinstance(source, DeferredToolAnswerCapability):
         return adapt_deferred_answer_capability(source)
     if isinstance(source, ProviderCapability):
