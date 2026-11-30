@@ -20,6 +20,7 @@ class ServerConfig(BaseModel):
     allowed_origins: tuple[str, ...] = ()
     shutdown_grace_seconds: PositiveInt = 10
     resume_restart_limit: PositiveInt = 3
+    session_hook_timeout_seconds: float = Field(default=10.0, gt=0)
 
 
 class AgentRunRequest(BaseModel):

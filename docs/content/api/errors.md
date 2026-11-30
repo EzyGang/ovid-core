@@ -33,6 +33,7 @@ OvidCoreError
 ├── ToolApprovalRequired
 ├── ToolDeferred
 ├── PluginError
+├── SessionHookError
 ├── TodoError
 │   ├── TodoOperationError
 │   │   ├── TodoTargetNotFoundError
@@ -75,6 +76,7 @@ OvidCoreError
 | `ToolApprovalRequired` | A tool raises this signal to pause the run until the application approves the call. It is not a failure. |
 | `ToolDeferred` | A tool raises this signal to give the call to the application, which supplies the result. It is not a failure. |
 | `PluginError` | Plugin-boundary failure. Discovery, loading, and `PluginHost.activate()` set `plugin_id` and `phase` (`'discover'`, `'load'`, `'config'`, `'register'`, `'startup'`, or `'shutdown'`). A capability factory that builds a capability with another ID sets only `plugin_id`. Other plugin failures leave both as `None`. |
+| `SessionHookError` | A `before_fork` or `before_compact` session hook failed or exceeded its time limit. It sets `hook` and `phase`. [Hook failures](sessions.md#hook-failures) describes the rules. |
 | `TodoError` | Base for Todo reduction and optimistic-concurrency failures. |
 | `TodoOperationError` | Invalid operation for the current state or target status. |
 | `TodoTargetNotFoundError` | Exact task or phase target is absent. |

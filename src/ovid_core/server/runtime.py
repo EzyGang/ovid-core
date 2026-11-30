@@ -22,7 +22,8 @@ from ovid_core.server.conversations import (
 )
 from ovid_core.server.errors import _AuthorizationDeniedError, _server_error_from_exception, _UnknownAgentError
 from ovid_core.server.models import AgentRunRequest, AgentRunResponse, ServerConfig, ServerErrorResponse
-from ovid_core.server.registry import AgentRegistry
+from ovid_core.server.registry import AgentRegistry, _agent_concurrency
+from ovid_core.server.sessions import _ServerSessions
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +52,7 @@ class _AgentServerRuntime:
         self._active_runs = _ActiveRuns()
         self._global_limit = asyncio.Semaphore(config.max_concurrency)
         self._agent_limits: dict[str, asyncio.Semaphore] = {}
+        self._sessions = _ServerSessions(timeout_seconds=config.session_hook_timeout_seconds)
 
     def start(
         self,
@@ -197,6 +199,7 @@ class _AgentServerRuntime:
                     resume_limit=self._config.resume_restart_limit if resume else None,
                     client_request_id=client_request_id,
                 )
+                await self._sessions.start(registration, conversation_id, messages)
                 deps = await registration.dependencies(context, authorization)
 
                 yield _AgentServerSession(
@@ -224,6 +227,7 @@ class _AgentServerRuntime:
 
     async def close(self) -> None:
         await self._active_runs.close()
+        await self._sessions.close()
 
     def agent(self, agent_id: str) -> OvidAgent[Any, Any]:
         return self._registration(agent_id).agent
@@ -242,9 +246,3 @@ class _AgentServerRuntime:
             return self._config.request_timeout_seconds
 
         return min(agent_timeout, self._config.request_timeout_seconds)
-
-
-def _agent_concurrency(registration: AgentRegistration[Any, Any], server_limit: int) -> int:
-    agent_limit = registration.agent.diagnostics.policy.max_concurrency
-
-    return min(agent_limit, server_limit) if agent_limit is not None else server_limit

@@ -9,6 +9,8 @@ from pydantic import JsonValue
 
 from ovid_core.agents import OvidAgent
 from ovid_core.models import BaseModel
+from ovid_core.services import AgentServices
+from ovid_core.sessions.hooks import BaseSessionHook
 
 
 type ASGIScope = MutableMapping[str, Any]
@@ -117,6 +119,8 @@ class AgentRegistration[Deps, Output]:
     description: str
     agent: OvidAgent[Deps, Output]
     dependencies: DependenciesFactory[Deps]
+    session_hooks: tuple[BaseSessionHook, ...] = ()
+    session_services: AgentServices = AgentServices()
 
     def __post_init__(self) -> None:
         _validate_registration('agent', self.id, self.description)
