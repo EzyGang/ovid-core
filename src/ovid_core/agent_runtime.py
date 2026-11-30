@@ -6,6 +6,7 @@ from typing import Protocol
 
 from ovid_core.agent_build import AgentConstructionDiagnostics
 from ovid_core.agent_definition import AgentDefinition, AgentModelSelector
+from ovid_core.compaction.models import CompactionResult
 from ovid_core.errors import ModelResolutionError
 from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage, AppEntryPart
@@ -82,6 +83,9 @@ class AgentRuntime[Deps, Output](Protocol):
         entries: tuple[AppEntryPart, ...],
         pending: PendingContent | None,
     ) -> AbstractAsyncContextManager[AgentStream[Output]]: ...
+
+    @abstractmethod
+    async def compact(self, messages: tuple[AgentMessage, ...], *, instructions: str | None) -> CompactionResult: ...
 
 
 class AgentCompiler(Protocol):
@@ -191,6 +195,13 @@ class OvidAgent[Deps, Output]:
             pending=pending,
         ) as stream:
             yield stream
+
+    async def compact(self, messages: tuple[AgentMessage, ...], *, instructions: str | None = None) -> CompactionResult:
+        """Compact `messages` outside a run with the compaction capability of this agent.
+
+        Raise `CompactionUnavailableError` when the agent has no compaction capability.
+        """
+        return await self._runtime.compact(messages, instructions=instructions)
 
     async def _resolve_runtime(self, model: AgentModelSelector | None) -> AgentRuntime[Deps, Output]:
         if model is None:

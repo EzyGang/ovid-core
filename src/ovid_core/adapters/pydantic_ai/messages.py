@@ -1,6 +1,7 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 from pydantic import ValidationError
+from pydantic_ai.messages import CompactionPart as PydanticCompactionPart
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
@@ -66,6 +67,44 @@ def message_from_pydantic(value: ModelMessage) -> AgentMessage:
 def messages_to_pydantic(values: Iterable[AgentMessage]) -> tuple[ModelMessage, ...]:
     """Convert a history for the model, without the messages that hold app entries."""
     return tuple(message_to_pydantic(value) for value in values if not value.holds_app_entries)
+
+
+def keep_app_entries(
+    history: Sequence[AgentMessage],
+    sent: Sequence[ModelMessage],
+    compacted: Sequence[ModelMessage],
+) -> tuple[AgentMessage, ...]:
+    """Return `compacted` with the messages of `history` that hold app entries.
+
+    `sent` holds the Pydantic AI messages of `history`, and `compacted` replaces them.
+    The messages at the end of `compacted` that are the same objects as in `sent` keep their app entries in place.
+    The app entries of the replaced messages go directly before the first compaction part of the replacement.
+    Without a compaction part, they go after the replacement.
+    """
+    kept = 0
+    while kept < min(len(sent), len(compacted)) and compacted[-1 - kept] is sent[-1 - kept]:
+        kept += 1
+    positions = [index for index, message in enumerate(history) if not message.holds_app_entries]
+    replaced = len(sent) - kept
+    split = positions[replaced] if replaced < len(positions) else len(history)
+
+    replacement = compacted[: len(compacted) - kept]
+    summary = next(
+        (
+            index
+            for index, message in enumerate(replacement)
+            if any(isinstance(part, PydanticCompactionPart) for part in message.parts)
+        ),
+        len(replacement),
+    )
+    converted = [message_from_pydantic(message) for message in replacement]
+    entries = (message for message in history[:split] if message.holds_app_entries)
+    tail = iter(compacted[len(compacted) - kept :])
+    retained = (
+        message if message.holds_app_entries else message_from_pydantic(next(tail)) for message in history[split:]
+    )
+
+    return (*converted[:summary], *entries, *converted[summary:], *retained)
 
 
 def message_to_pydantic(value: AgentMessage) -> ModelMessage:

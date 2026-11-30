@@ -14,6 +14,7 @@ from ovid_core.agent_runtime import OvidAgent as OvidAgent
 from ovid_core.agent_runtime import PendingContent as PendingContent
 from ovid_core.capabilities.base import AgentExtensionSource, BaseCapability
 from ovid_core.capabilities.specs import CapabilityTypeRegistry
+from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.config.models import OvidConfig
 from ovid_core.credentials.resolvers import CredentialResolver, ProviderAPIKeyResolver
 from ovid_core.mcp.capability import create_mcp_capability
@@ -65,10 +66,16 @@ class AgentFactory:
             *('configuration' for _ in configured_capabilities),
             *('caller' for _ in definition.capabilities),
         )
+        caller_capabilities = [
+            replace(capability, _summarizer=(await self._router.resolve(capability.summarizer)).handle)
+            if isinstance(capability, CompactionCapability) and capability.summarizer is not None
+            else capability
+            for capability in definition.capabilities
+        ]
         unbound_definition = replace(
             definition,
             model=definition.model if model is None else model,
-            capabilities=(*configured_capabilities, *definition.capabilities),
+            capabilities=(*configured_capabilities, *caller_capabilities),
         )
         effective_definition = _bind_definition(unbound_definition)
         resolved = await self._router.resolve(effective_definition.model)

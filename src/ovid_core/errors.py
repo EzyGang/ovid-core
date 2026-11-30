@@ -82,6 +82,10 @@ class RunNotActiveError(AgentRunError):
     """Refuse a message for a run that has ended."""
 
 
+class CompactionUnavailableError(AgentRunInputError):
+    """Refuse a manual compaction for an agent without a compaction capability."""
+
+
 class DeferredToolAnswerError(AgentRunInputError):
     pass
 

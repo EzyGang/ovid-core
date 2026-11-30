@@ -8,6 +8,7 @@ from ovid_core.adapters.pydantic_ai._instruction_sources import pydantic_instruc
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryEvents
 from ovid_core.adapters.pydantic_ai._tool_collisions import OvidToolCollisionsCapability
 from ovid_core.adapters.pydantic_ai._tool_hooks import OvidToolHooksCapability
+from ovid_core.adapters.pydantic_ai.compaction import manual_compaction
 from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
 from ovid_core.adapters.pydantic_ai.models import _resolve_model
 from ovid_core.adapters.pydantic_ai.routing import _Route, _route_primary, _RouteFallback
@@ -81,5 +82,8 @@ class DefaultAgentCompiler:
             raise AgentConstructionError('Pydantic AI agent construction failed') from error
 
         return PydanticAIAgentRuntime(
-            agent=agent, policy=policy, stream_thinking=definition.observability.stream_thinking
+            agent=agent,
+            policy=policy,
+            stream_thinking=definition.observability.stream_thinking,
+            compaction=manual_compaction(extensions.capabilities, resolved.handle),
         )
