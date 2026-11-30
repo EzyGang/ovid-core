@@ -264,7 +264,7 @@ Import from `ovid_core.runtime.events`. Every event extends `EventIdentity` and 
 | `UsageUpdateEvent` | `usage_update` | aggregate `usage`, optional latest `request_usage`, `is_final=False` |
 | `RunCompletedEvent` | `run_completed` | final `usage` |
 | `RunDeferredEvent` | `run_deferred` | final `usage` |
-| `RunFailedEvent` | `run_failed` | non-empty `error_type`, non-empty `message`, `persisted=False` |
+| `RunFailedEvent` | `run_failed` | non-empty `error_type`, non-empty `message`, `code`, `retryable`, `details`, `persisted=False` |
 
 `AgentEvent` is the discriminated union of these fifteen event models.
 
@@ -274,6 +274,14 @@ Its `enqueue_id` is the value that the call returned.
 A server sets `RunFailedEvent.persisted` to `true` when the commit of the partial transcript finished before the server sent the event.
 The value is `false` when the commit failed or did not finish in time, when the server has no store, or when the run added no message.
 A stream that runs without a server always emits `persisted=False`.
+
+`RunFailedEvent.code` is an `ErrorCode` value, and `retryable` is the `retryable` property of that code.
+`details` contains safe structured data about the failure.
+For a `ProviderError`, it contains `failure_kind`, `status_code`, `provider_code`, and `retry_after_seconds`.
+For other failures, it is empty.
+The event removes each `details` key that identifies a secret value, with the key filter of `ResultMetadataEntry`.
+An event from an earlier release decodes with `code='internal'`, `retryable=False`, and empty `details`.
+[Error codes](errors.md#error-codes) gives all codes.
 
 A `ToolResultEvent` has the same `outcome` values as a `ToolReturnPart`.
 A stream emits a `ToolResultEvent` with `outcome='retried'` for each retried tool call.

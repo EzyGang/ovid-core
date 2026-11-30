@@ -6,6 +6,7 @@ from ovid_core.errors import (
     ContextWindowError,
     CredentialError,
     DeferredToolAnswerError,
+    ErrorCode,
     ExtensionCollisionError,
     NothingToResumeError,
     OvidCoreError,
@@ -14,6 +15,7 @@ from ovid_core.errors import (
     RunNotActiveError,
     TransportError,
 )
+from ovid_core.runtime.events import AgentEvent, RunFailedEvent
 from ovid_core.runtime.identifiers import RunId
 from ovid_core.server.models import ProviderErrorDetails, ServerErrorResponse
 
@@ -43,6 +45,8 @@ class _ConversationBusyError(TransportError):
 class _DuplicateRequestError(TransportError):
     """Refuse a client request ID that an earlier run of the conversation already used."""
 
+    code = ErrorCode.DUPLICATE_REQUEST
+
     def __init__(self, run_id: RunId, *, resumable: bool) -> None:
         message = 'Client request ID was already used'
         super().__init__(f'{message} by a run that did not finish. Send a resume request.' if resumable else message)
@@ -54,7 +58,7 @@ class _DeferredToolsUnavailableError(TransportError):
 
 
 class _SteerQueueFullError(TransportError):
-    pass
+    code = ErrorCode.STEER_QUEUE_FULL
 
 
 def _server_error_from_exception(error: BaseException) -> ServerErrorResponse:
@@ -90,7 +94,7 @@ def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
         return ServerErrorResponse(code='conversation_busy', message=str(error), run_id=error.run_id)
 
     if isinstance(error, _DuplicateRequestError):
-        return ServerErrorResponse(code='duplicate_request', message=str(error), run_id=error.run_id)
+        return ServerErrorResponse(code=error.code, message=str(error), run_id=error.run_id)
 
     if isinstance(error, _DeferredToolsUnavailableError):
         return ServerErrorResponse(
@@ -98,10 +102,10 @@ def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
         )
 
     if isinstance(error, RunNotActiveError):
-        return ServerErrorResponse(code='run_not_active', message='Run is not active')
+        return ServerErrorResponse(code=error.code, message='Run is not active')
 
     if isinstance(error, _SteerQueueFullError):
-        return ServerErrorResponse(code='steer_queue_full', message='Conversation has too many pending messages')
+        return ServerErrorResponse(code=error.code, message='Conversation has too many pending messages')
 
     if isinstance(error, _CommandExecutionError):
         return ServerErrorResponse(code='command_failed', message='Command execution failed')
@@ -112,28 +116,47 @@ def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
     if isinstance(error, DeferredToolAnswerError):
         return ServerErrorResponse(code='invalid_tool_answers', message=str(error))
 
-    if isinstance(error, NothingToResumeError):
-        return ServerErrorResponse(code='nothing_to_resume', message=str(error))
-
-    if isinstance(error, ResumeLimitError):
-        return ServerErrorResponse(code='resume_limit_exceeded', message=str(error))
-
-    if isinstance(error, ExtensionCollisionError):
-        return ServerErrorResponse(code='extension_collision', message=str(error))
+    if isinstance(error, NothingToResumeError | ResumeLimitError | ExtensionCollisionError):
+        return ServerErrorResponse(code=error.code, message=str(error))
 
     if isinstance(error, ProviderError):
         return ServerErrorResponse(
             code='provider_error',
             message=str(error),
-            provider=ProviderErrorDetails(
-                failure_kind=error.failure_kind,
-                status_code=error.status_code,
-                provider_code=error.provider_code,
-                retry_after_seconds=error.retry_after_seconds,
-            ),
+            provider=ProviderErrorDetails.model_validate(error.details),
         )
 
     if isinstance(error, AgentRunError):
         return ServerErrorResponse(code='agent_run_failed', message=str(error))
 
     return ServerErrorResponse(code='server_failure', message='Server operation failed')
+
+
+def _run_failed_event(
+    error: BaseException,
+    failure: ServerErrorResponse,
+    *,
+    after: AgentEvent,
+    persisted: bool,
+) -> RunFailedEvent:
+    match error:
+        case OvidCoreError():
+            code, details = error.code, error.details
+        case asyncio.CancelledError():
+            code, details = ErrorCode.CANCELLED, {}
+        case TimeoutError():
+            code, details = ErrorCode.TIMEOUT, {}
+        case _:
+            code, details = ErrorCode.INTERNAL, {}
+
+    return RunFailedEvent(
+        run_id=after.run_id,
+        conversation_id=after.conversation_id,
+        sequence=after.sequence + 1,
+        error_type=type(error).__name__,
+        message=failure.message,
+        code=code,
+        retryable=code.retryable,
+        details=details,
+        persisted=persisted,
+    )

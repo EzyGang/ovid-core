@@ -16,9 +16,7 @@ class ResultMetadataEntry(BaseModel):
 
     @model_validator(mode='after')
     def reject_secret_keys(self) -> Self:
-        normalized_key = self.key.casefold().replace('-', '_')
-
-        if any(secret_key in normalized_key for secret_key in _SECRET_METADATA_KEYS):
+        if _is_secret_key(self.key):
             raise ValueError('result metadata keys cannot identify secret values')
 
         return self
@@ -139,3 +137,9 @@ _SECRET_METADATA_KEYS = (
     'password',
     'credential',
 )
+
+
+def _is_secret_key(key: str) -> bool:
+    normalized_key = key.casefold().replace('-', '_')
+
+    return any(secret_key in normalized_key for secret_key in _SECRET_METADATA_KEYS)

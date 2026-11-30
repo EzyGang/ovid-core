@@ -122,6 +122,9 @@ class PydanticAIStream[Output](AgentStream[Output]):
                     sequence=self._translator.next_sequence(),
                     error_type=type(self._error).__name__,
                     message=str(self._error),
+                    code=self._error.code,
+                    retryable=self._error.code.retryable,
+                    details=self._error.details,
                 )
 
             self._pending.extend(self._translate(upstream))

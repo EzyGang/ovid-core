@@ -43,6 +43,7 @@ queued
 AgentEvent
 _.new
 _.reject_secret_keys
+_.drop_secret_keys
 _.require_run_input
 _.validate_identity
 _.validate_usage

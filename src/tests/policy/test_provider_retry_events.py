@@ -1,14 +1,14 @@
 from collections.abc import AsyncIterator
 
 import pytest
-from pydantic_ai.exceptions import ModelHTTPError, ModelUnavailableError
+from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ModelUnavailableError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunPolicy, ProviderError, ProviderRetryPolicy
 from ovid_core.routing import ModelRef
-from ovid_core.runtime.events import AgentEvent, ProviderRetryEvent
+from ovid_core.runtime.events import AgentEvent, ProviderRetryEvent, RunFailedEvent
 from tests.support.agent_helpers import RETRY_SLEEP, agent_factory
 
 
@@ -77,3 +77,32 @@ async def test_stream_reports_each_retry_when_every_attempt_fails(mocker: Mocker
         _retry(events, sequence=1, attempt=1, delay=first),
         _retry(events, sequence=2, attempt=2, delay=second),
     ]
+
+
+async def test_rate_limited_stream_fails_with_a_retryable_code_and_the_requested_wait(mocker: MockerFixture) -> None:
+    mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
+    events: list[AgentEvent] = []
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        del messages, info
+        raise ModelHTTPError.for_category(
+            ModelRateLimitError,
+            status_code=429,
+            model_name='primary',
+            headers={'Retry-After': '2'},
+            provider_error_code='rate_limit_exceeded',
+        )
+        yield 'unreachable'
+
+    with pytest.raises(ProviderError, match='status 429'):
+        await _stream(FunctionModel(stream_function=respond, model_name='primary'), events)
+
+    failed = events[-1]
+    assert isinstance(failed, RunFailedEvent)
+    assert (failed.code, failed.retryable) == ('provider_rate_limit', True)
+    assert failed.details == {
+        'failure_kind': 'rate_limit',
+        'status_code': 429,
+        'provider_code': 'rate_limit_exceeded',
+        'retry_after_seconds': 2.0,
+    }
