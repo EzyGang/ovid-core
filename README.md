@@ -174,7 +174,7 @@ Apply request, token, and tool-call limits to one run or a nested workflow. Run 
 
 ### Relay and Todo
 
-Relay gives application-owned agents a typed message channel. Todo stores phased work state through a replaceable backend. Applications must enable each capability.
+Relay gives application-owned agents a typed message channel. Todo stores phased work state through a replaceable backend. It emits a `todo.state` event after each change and can add an opt-in plan reminder to each model request. Applications must enable each capability.
 
 ### Storage and transports
 
