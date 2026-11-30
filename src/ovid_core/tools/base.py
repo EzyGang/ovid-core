@@ -6,9 +6,13 @@ from typing import Any, Literal, Protocol, Self, cast
 
 from pydantic import JsonValue
 
+from ovid_core.messages.content import UserContent
 from ovid_core.models import BaseModel
 from ovid_core.runtime.context import RunContext
 from ovid_core.tools.models import AgentToolDescriptor, AgentToolsetDescriptor, ToolApproval, ToolEffect, ToolResult
+
+
+type EnqueuePriority = Literal['asap', 'when_idle']
 
 
 class ToolGrammar(BaseModel):
@@ -29,6 +33,9 @@ class ToolEventSink(Protocol):
     @abstractmethod
     async def emit(self, event: str, payload: JsonValue) -> None: ...
 
+    @abstractmethod
+    def enqueue(self, content: str | Sequence[UserContent], *, priority: EnqueuePriority) -> str | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class ToolExecutionContext[Deps]:
@@ -45,6 +52,13 @@ class ToolExecutionContext[Deps]:
     async def emit(self, event: str, payload: JsonValue) -> None:
         if self.events is not None:
             await self.events.emit(event, payload)
+
+    def enqueue(self, content: str | Sequence[UserContent], *, priority: EnqueuePriority = 'asap') -> str | None:
+        """Return the `MessagesEnqueuedEvent` ID, or `None` when no run receives the content."""
+        if self.events is None:
+            return None
+
+        return self.events.enqueue(content, priority=priority)
 
 
 class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):

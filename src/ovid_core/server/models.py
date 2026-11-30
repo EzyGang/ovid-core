@@ -1,6 +1,6 @@
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, JsonValue, PositiveInt, field_validator, model_validator
+from pydantic import AfterValidator, Field, JsonValue, PositiveInt, model_validator
 
 from ovid_core.messages.content import FileUrl, UserContent
 from ovid_core.messages.models import AgentMessage
@@ -9,6 +9,19 @@ from ovid_core.policy import ProviderFailureKind
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.deferred import DeferredToolAnswer, DeferredToolRequests
 from ovid_core.usage.models import Usage
+
+
+def _reject_local_downloads(value: tuple[UserContent, ...]) -> tuple[UserContent, ...]:
+    if any(isinstance(item, FileUrl) and item.force_download == 'allow-local' for item in value):
+        raise ValueError('request content cannot allow downloads from local addresses')
+
+    return value
+
+
+type RequestContent = (
+    Annotated[str, Field(min_length=1)]
+    | Annotated[tuple[UserContent, ...], Field(min_length=1), AfterValidator(_reject_local_downloads)]
+)
 
 
 class ServerConfig(BaseModel):
@@ -24,24 +37,11 @@ class ServerConfig(BaseModel):
 
 
 class AgentRunRequest(BaseModel):
-    prompt: Annotated[str, Field(min_length=1)] | Annotated[tuple[UserContent, ...], Field(min_length=1)] | None = None
+    prompt: RequestContent | None = None
     answers: Annotated[dict[str, DeferredToolAnswer], Field(min_length=1)] | None = None
     conversation_id: ConversationId | None = None
     resume: bool = False
     client_request_id: str | None = Field(default=None, min_length=1, max_length=128)
-
-    @field_validator('prompt')
-    @classmethod
-    def reject_local_downloads(
-        cls,
-        value: str | tuple[UserContent, ...] | None,
-    ) -> str | tuple[UserContent, ...] | None:
-        if value is None or isinstance(value, str):
-            return value
-        if any(isinstance(item, FileUrl) and item.force_download == 'allow-local' for item in value):
-            raise ValueError('a request prompt cannot allow downloads from local addresses')
-
-        return value
 
     @model_validator(mode='after')
     def require_run_input(self) -> Self:
@@ -62,6 +62,16 @@ class AgentRunResponse(BaseModel):
     run_id: RunId
     conversation_id: ConversationId
     requests: DeferredToolRequests | None = Field(default=None, exclude_if=lambda requests: requests is None)
+
+
+class RunSteerRequest(BaseModel):
+    content: RequestContent
+    mode: Literal['steer', 'follow_up']
+
+
+class RunSteerResponse(BaseModel):
+    enqueue_id: str = Field(min_length=1)
+    queued: bool
 
 
 class RunResultSSEEvent(AgentRunResponse):

@@ -9,7 +9,7 @@ from pytest_mock import MockerFixture
 from starlette.applications import Starlette
 
 from ovid_core import AgentRunError, AgentRunPolicy, InMemoryConversationStore
-from ovid_core.agents import AgentStream
+from ovid_core.agents import AgentStream, PendingContent
 from ovid_core.messages import AgentMessage, UserContent
 from ovid_core.persistence import RunJournal
 from ovid_core.runtime import AgentEvent, ConversationId, RunCompletedEvent, RunId
@@ -243,6 +243,7 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
         conversation_id: ConversationId,
         run_id: RunId,
         journal: RunJournal | None,
+        pending: PendingContent | None,
     ) -> AsyncIterator[AgentStream[str]]:
         async with original_stream(
             prompt,
@@ -252,6 +253,7 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
             conversation_id=conversation_id,
             run_id=run_id,
             journal=journal,
+            pending=pending,
         ) as stream:
 
             async def events() -> AsyncIterator[AgentEvent]:

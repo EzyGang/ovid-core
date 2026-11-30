@@ -78,6 +78,10 @@ class AgentRunInputError(AgentRunError):
     pass
 
 
+class RunNotActiveError(AgentRunError):
+    """Refuse a message for a run that has ended."""
+
+
 class DeferredToolAnswerError(AgentRunInputError):
     pass
 

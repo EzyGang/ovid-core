@@ -15,7 +15,7 @@ from ovid_core.adapters.starlette.http import _apply_cors, _error_response, read
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime.events import AgentEvent
 from ovid_core.runtime.identifiers import RunId
-from ovid_core.server.active_runs import _ActiveRun
+from ovid_core.server.active_runs import _ActiveRun, _PrincipalOwner
 from ovid_core.server.contracts import (
     AgentRegistration,
     AuthorizationCallback,
@@ -29,6 +29,7 @@ from ovid_core.server.models import (
     AgentRunResponse,
     HealthResponse,
     RunResultSSEEvent,
+    RunSteerRequest,
     ServerConfig,
     ServerErrorResponse,
     ServerErrorSSEEvent,
@@ -53,6 +54,11 @@ def create_starlette_app(
             Route('/ready', partial(_ready, readiness=readiness), methods=['GET']),
             Route('/agents/{agent_id:str}/events', partial(_stream, runtime=runtime, config=config), methods=['POST']),
             Route('/agents/{agent_id:str}/runs/{run_id:str}', partial(_cancel, runtime=runtime), methods=['DELETE']),
+            Route(
+                '/agents/{agent_id:str}/runs/{run_id:str}/steer',
+                partial(_steer, runtime=runtime, config=config),
+                methods=['POST'],
+            ),
         ],
         lifespan=partial(
             _lifespan,
@@ -81,19 +87,29 @@ async def _ready(_: Request, *, readiness: ReadinessCallback | None) -> Response
 
 async def _cancel(request: Request, *, runtime: _AgentServerRuntime) -> Response:
     try:
-        await runtime.cancel(
-            request.path_params['agent_id'],
-            RunId.model_validate(request.path_params['run_id']),
-            request_context(request),
-        )
+        run_id = RunId.model_validate(request.path_params['run_id'])
+        agent_id = request.path_params['agent_id']
+        runtime.runs.cancel(run_id, agent_id, await runtime.principal(agent_id, request_context(request)))
     except Exception as error:
         return _error_response(error)
     return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
+async def _steer(request: Request, *, runtime: _AgentServerRuntime, config: ServerConfig) -> Response:
+    try:
+        run_id = RunId.model_validate(request.path_params['run_id'])
+        payload = await _request_payload(request, config, RunSteerRequest)
+        agent_id = request.path_params['agent_id']
+        caller = _PrincipalOwner(agent_id, await runtime.principal(agent_id, request_context(request)))
+        response = runtime.runs.steer(run_id, payload, caller)
+    except Exception as error:
+        return _error_response(error)
+    return _model_response(response)
+
+
 async def _stream(request: Request, *, runtime: _AgentServerRuntime, config: ServerConfig) -> Response:
     try:
-        payload = await _request_payload(request, config)
+        payload = await _request_payload(request, config, AgentRunRequest)
     except Exception as error:
         return _error_response(error)
 
@@ -129,14 +145,18 @@ async def _lifespan(
         yield
 
 
-async def _request_payload(request: Request, config: ServerConfig) -> AgentRunRequest:
+async def _request_payload[Payload: PydanticModel](
+    request: Request,
+    config: ServerConfig,
+    model: type[Payload],
+) -> Payload:
     body = await read_json_body(
         request,
         max_body_bytes=config.max_body_bytes,
         timeout_seconds=config.request_timeout_seconds,
     )
 
-    return AgentRunRequest.model_validate_json(body)
+    return model.model_validate_json(body)
 
 
 async def _event_stream(
@@ -163,7 +183,7 @@ async def _event_stream(
                 await queue.put(None)
 
     async with asyncio.TaskGroup() as tasks:
-        operation = runtime.start(agent_id, None, tasks, produce)
+        operation = runtime.runs.start(agent_id, None, tasks, produce)
         try:
             while (frame := await queue.get()) is not None:
                 yield frame

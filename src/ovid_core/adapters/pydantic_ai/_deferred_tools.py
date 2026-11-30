@@ -1,5 +1,4 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic_ai import RunContext
@@ -26,23 +25,16 @@ from ovid_core.tools.models import ToolApproval
 HOOK_APPROVAL_KEY = 'ovid_hook_approval'
 
 
-@dataclass(frozen=True, slots=True)
-class InterruptedCalls:
-    """The history before a new prompt and the request that closes its pending calls as interrupted.
+def interrupted_closing(messages: tuple[AgentMessage, ...], conversation_id: ConversationId) -> AgentMessage | None:
+    """Return the request that closes the pending calls of the history as interrupted before a new prompt.
 
     The request has no run ID because Pydantic AI rejects a history that contains the ID of the current run.
     """
-
-    history: tuple[AgentMessage, ...]
-    closing: AgentMessage
-
-
-def interrupted_calls(messages: tuple[AgentMessage, ...], conversation_id: ConversationId) -> InterruptedCalls | None:
     pending = pending_tool_calls(messages)
     if not pending:
         return None
 
-    closing = AgentMessage(
+    return AgentMessage(
         role='request',
         parts=tuple(
             ToolReturnPart(
@@ -56,8 +48,6 @@ def interrupted_calls(messages: tuple[AgentMessage, ...], conversation_id: Conve
         conversation_id=conversation_id,
         timestamp=datetime.now(UTC),
     )
-
-    return InterruptedCalls(history=messages, closing=closing)
 
 
 class StaticApprovalRecorder[Deps](AbstractCapability[Deps]):

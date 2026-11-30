@@ -20,6 +20,8 @@ from ovid_core.server.models import AgentRunResponse as AgentRunResponse
 from ovid_core.server.models import HealthResponse as HealthResponse
 from ovid_core.server.models import ProviderErrorDetails as ProviderErrorDetails
 from ovid_core.server.models import RunResultSSEEvent as RunResultSSEEvent
+from ovid_core.server.models import RunSteerRequest as RunSteerRequest
+from ovid_core.server.models import RunSteerResponse as RunSteerResponse
 from ovid_core.server.models import ServerConfig as ServerConfig
 from ovid_core.server.models import ServerErrorResponse as ServerErrorResponse
 from ovid_core.server.models import ServerErrorSSEEvent as ServerErrorSSEEvent
@@ -38,3 +40,5 @@ from ovid_core.server.stdio_models import StdioRequest as StdioRequest
 from ovid_core.server.stdio_models import StdioResponse as StdioResponse
 from ovid_core.server.stdio_models import StdioRunRequest as StdioRunRequest
 from ovid_core.server.stdio_models import StdioRunResultResponse as StdioRunResultResponse
+from ovid_core.server.stdio_models import StdioSteerRequest as StdioSteerRequest
+from ovid_core.server.stdio_models import StdioSteerResultResponse as StdioSteerResultResponse

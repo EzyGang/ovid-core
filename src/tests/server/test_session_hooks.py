@@ -120,7 +120,7 @@ async def test_close_shuts_sessions_down_after_the_active_runs_end() -> None:
         await runtime.events('writer', AgentRunRequest(prompt='Wait.'), _CONTEXT, send=send, operation=operation)
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-        operations.append(runtime.start('writer', None, tasks, execute))
+        operations.append(runtime.runs.start('writer', None, tasks, execute))
         await started.wait()
         await runtime.close()
 

@@ -11,6 +11,7 @@ from ovid_core.agent_runtime import AgentCompiler as AgentCompiler
 from ovid_core.agent_runtime import AgentRuntime as AgentRuntime
 from ovid_core.agent_runtime import AgentStream as AgentStream
 from ovid_core.agent_runtime import OvidAgent as OvidAgent
+from ovid_core.agent_runtime import PendingContent as PendingContent
 from ovid_core.capabilities.base import AgentExtensionSource, BaseCapability
 from ovid_core.capabilities.specs import CapabilityTypeRegistry
 from ovid_core.config.models import OvidConfig

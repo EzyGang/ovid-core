@@ -47,6 +47,10 @@ def user_content_to_pydantic(content: Sequence[UserContent]) -> list[PydanticUse
     return [_item_to_pydantic(item) for item in content]
 
 
+def enqueue_content_to_pydantic(content: str | Sequence[UserContent]) -> list[PydanticUserContent]:
+    return [content] if isinstance(content, str) else user_content_to_pydantic(content)
+
+
 def binary_content_from_pydantic(value: PydanticBinaryContent) -> BinaryContent:
     return BinaryContent(
         data=base64.b64encode(value.data),

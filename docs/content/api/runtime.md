@@ -21,6 +21,7 @@ Import from `ovid_core.messages`. `MessagePart` is a Pydantic discriminated unio
 | `RetryPromptPart` | `content`, optional `tool_name`, non-empty `tool_call_id` | request |
 | `OpaqueRequestPart` | non-empty `part_kind`, JSON object `payload` | request |
 | `OpaqueResponsePart` | non-empty `part_kind`, JSON object `payload` | response |
+| `AppEntryPart` | non-empty `entry_type`, JSON `data=None` | request |
 
 `ToolArguments = str | dict[str, JsonValue] | None`.
 Tool and capability outcomes are one of `success`, `failed`, `denied`, `interrupted`, or `retried`.
@@ -214,6 +215,8 @@ Thus a stored history does not keep the Pydantic AI marker of a deferred pause.
 | `state` | `complete | interrupted | incomplete | suspended` | `complete` |
 
 Validation rejects parts for the other role. Request messages cannot contain `request_usage`. Response messages must contain it.
+A message with an `AppEntryPart` can contain only app entries, and `holds_app_entries` is then `True`.
+The model never receives such a message. [App entries](agents.md#app-entries) describes how a run adds one.
 
 ### Message state
 
@@ -257,12 +260,16 @@ Import from `ovid_core.runtime.events`. Every event extends `EventIdentity` and 
 | `ToolDeferredEvent` | `tool_deferred` | `tool_call_id`, `tool_name`, JSON object `arguments`, `deferral_kind`, optional `reason`, optional JSON object `metadata` |
 | `CapabilityEvent` | `capability_event` | optional `capability_id`, `event`, JSON `payload=None`, optional `tool_call_id`, optional `tool_name` |
 | `ProviderRetryEvent` | `provider_retry` | positive `attempt`, non-negative `delay_seconds`, non-empty `failure_kind` |
+| `MessagesEnqueuedEvent` | `messages_enqueued` | non-empty `enqueue_id` |
 | `UsageUpdateEvent` | `usage_update` | aggregate `usage`, optional latest `request_usage`, `is_final=False` |
 | `RunCompletedEvent` | `run_completed` | final `usage` |
 | `RunDeferredEvent` | `run_deferred` | final `usage` |
 | `RunFailedEvent` | `run_failed` | non-empty `error_type`, non-empty `message`, `persisted=False` |
 
-`AgentEvent` is the discriminated union of these fourteen event models.
+`AgentEvent` is the discriminated union of these fifteen event models.
+
+A `MessagesEnqueuedEvent` tells that content from `AgentStream.steer`, `AgentStream.follow_up`, or `ToolExecutionContext.enqueue` entered the run history.
+Its `enqueue_id` is the value that the call returned.
 
 A server sets `RunFailedEvent.persisted` to `true` when the commit of the partial transcript finished before the server sent the event.
 The value is `false` when the commit failed or did not finish in time, when the server has no store, or when the run added no message.

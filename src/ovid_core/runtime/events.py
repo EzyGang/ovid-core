@@ -103,6 +103,11 @@ class RunFailedEvent(EventIdentity):
     persisted: bool = False
 
 
+class MessagesEnqueuedEvent(EventIdentity):
+    kind: Literal['messages_enqueued'] = 'messages_enqueued'
+    enqueue_id: str = Field(min_length=1)
+
+
 AgentEvent = Annotated[
     RunStartedEvent
     | ModelRequestStartedEvent
@@ -114,6 +119,7 @@ AgentEvent = Annotated[
     | ToolDeferredEvent
     | CapabilityEvent
     | ProviderRetryEvent
+    | MessagesEnqueuedEvent
     | UsageUpdateEvent
     | RunCompletedEvent
     | RunDeferredEvent
