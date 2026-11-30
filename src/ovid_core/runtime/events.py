@@ -1,10 +1,12 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, NonNegativeFloat, NonNegativeInt, PositiveInt
+from pydantic import Field, JsonValue, NonNegativeFloat, NonNegativeInt, PositiveInt, field_validator
 
+from ovid_core.errors import ErrorCode
 from ovid_core.messages.models import ToolCallData, ToolReturnData
 from ovid_core.models import BaseModel
 from ovid_core.runtime.identifiers import ConversationId, RunId
+from ovid_core.runtime.results import _is_secret_key
 from ovid_core.tools.deferred import DeferredToolKind
 from ovid_core.usage.models import RequestUsage, Usage
 
@@ -100,7 +102,15 @@ class RunFailedEvent(EventIdentity):
     kind: Literal['run_failed'] = 'run_failed'
     error_type: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    code: ErrorCode = ErrorCode.INTERNAL
+    retryable: bool = False
+    details: dict[str, JsonValue] = {}
     persisted: bool = False
+
+    @field_validator('details')
+    @classmethod
+    def drop_secret_keys(cls, details: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        return {key: value for key, value in details.items() if not _is_secret_key(key)}
 
 
 class MessagesEnqueuedEvent(EventIdentity):

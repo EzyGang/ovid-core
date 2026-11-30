@@ -270,13 +270,15 @@ Pass normalized output or application DTOs between agents. Do not pass upstream 
 
 ## Observability
 
-Enable `ObservabilityConfig(enabled=True)` after the application configures Pydantic AI or OpenTelemetry export.
+By default, `ObservabilityConfig(enabled='auto')` instruments an agent when the application installed an OpenTelemetry tracer provider before it built the agent.
 
 Core maps the instrumentation settings. Core does not install a global exporter.
 
 By default, observability excludes content.
 
 Set `include_content=True` only when the configured telemetry destination is safe for model request and response content.
+
+[Observe agents](observability.md) describes traces, failure events, and logs.
 
 ## Composition-root example
 

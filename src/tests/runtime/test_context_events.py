@@ -6,15 +6,20 @@ from pydantic import TypeAdapter, ValidationError
 
 from ovid_core import (
     AgentConstructionError,
+    AgentTimeoutError,
     ConfigurationError,
+    ContextWindowError,
     CredentialError,
     ModelResolutionError,
     OvidCoreError,
     PluginError,
     ProviderError,
+    ProviderFailureKind,
     ToolError,
     TransportError,
+    UsageLimitError,
 )
+from ovid_core.errors import ErrorCode
 from ovid_core.runtime import (
     AgentEvent,
     ConversationId,
@@ -72,6 +77,36 @@ def test_narrow_error_types_share_core_base() -> None:
     assert all(isinstance(error, OvidCoreError) for error in errors)
 
 
+@pytest.mark.parametrize(
+    ('error', 'code', 'retryable'),
+    [
+        (ProviderError(failure_kind=ProviderFailureKind.UNAVAILABLE), 'provider_unavailable', True),
+        (ProviderError(failure_kind=ProviderFailureKind.INVALID_REQUEST), 'provider_invalid_request', False),
+        (ProviderError(), 'provider_error', False),
+        (CredentialError(), 'provider_auth', False),
+        (AgentTimeoutError(), 'timeout', True),
+        (UsageLimitError(), 'usage_limit', False),
+        (ContextWindowError(), 'context_window', False),
+        (ConfigurationError(), 'internal', False),
+    ],
+)
+def test_errors_carry_a_stable_code_and_retry_hint(error: OvidCoreError, code: str, retryable: bool) -> None:
+    assert (error.code, error.code.retryable) == (code, retryable)
+
+
+def test_run_failed_details_drop_secret_keys() -> None:
+    event = RunFailedEvent(
+        run_id=RUN_ID,
+        conversation_id=CONVERSATION_ID,
+        sequence=0,
+        error_type='ProviderError',
+        message='Provider request failed',
+        details={'status_code': 401, 'Api-Key': 'sk-test', 'authorization_header': 'Bearer test'},
+    )
+
+    assert event.details == {'status_code': 401}
+
+
 def test_all_normalized_events_serialize_through_discriminated_union() -> None:
     usage = Usage()
     events = (
@@ -119,6 +154,9 @@ def test_all_normalized_events_serialize_through_discriminated_union() -> None:
             sequence=9,
             error_type='provider_error',
             message='request failed',
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            retryable=True,
+            details={'status_code': 503},
             persisted=True,
         ),
         ThinkingDeltaEvent(run_id=RUN_ID, conversation_id=CONVERSATION_ID, sequence=10, content='plan'),

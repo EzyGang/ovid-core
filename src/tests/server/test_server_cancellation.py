@@ -123,7 +123,8 @@ async def test_http_cancellation_is_owned_idempotent_and_releases_capacity(
                 result = await running
                 assert cancelled.is_set()
                 events = [json.loads(line[6:]) for line in result.text.splitlines() if line.startswith('data: ')]
-                assert sum(event['kind'] == 'run_failed' for event in events) == 1
+                (failed,) = [event for event in events if event['kind'] == 'run_failed']
+                assert (failed['code'], failed['retryable']) == ('cancelled', False)
                 assert events[-1]['code'] == 'run_cancelled'
                 assert not any(event['kind'] == 'run_result' for event in events)
                 assert not any(event['kind'] == 'run_completed' for event in events)

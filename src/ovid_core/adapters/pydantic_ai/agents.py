@@ -1,7 +1,12 @@
-from pydantic_ai import Agent, InstrumentationSettings
+from importlib.metadata import version
+from typing import Any
+
+from opentelemetry.trace import NoOpTracerProvider, ProxyTracerProvider, get_current_span, get_tracer_provider
+from pydantic_ai import Agent, InstrumentationSettings, RunContext
 from pydantic_ai.agent import AgentRetries
-from pydantic_ai.capabilities import SelectModel
+from pydantic_ai.capabilities import AbstractCapability, SelectModel, WrapRunHandler
 from pydantic_ai.models import Model, ModelSelectionContext
+from pydantic_ai.run import AgentRunResult
 
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime
 from ovid_core.adapters.pydantic_ai._instruction_sources import pydantic_instructions
@@ -15,6 +20,17 @@ from ovid_core.adapters.pydantic_ai.routing import _Route, _route_primary, _Rout
 from ovid_core.agents import AgentDefinition, AgentRuntime
 from ovid_core.errors import AgentConstructionError, OvidCoreError
 from ovid_core.routing.models import ResolvedModel
+
+
+class _SpanAttributes[Deps](AbstractCapability[Deps]):
+    def __init__(self, attributes: dict[str, str]) -> None:
+        self.attributes = attributes
+
+    async def wrap_run(self, ctx: RunContext[Deps], *, handler: WrapRunHandler) -> AgentRunResult[Any]:
+        del ctx
+        get_current_span().set_attributes(self.attributes)
+
+        return await handler()
 
 
 class DefaultAgentCompiler:
@@ -39,6 +55,9 @@ class DefaultAgentCompiler:
                 hooks=definition.hooks, capabilities=definition.capabilities, retries=policy.retries
             )
             provider_retry = policy.provider_retry
+            observability = definition.observability
+            tracing = not isinstance(get_tracer_provider(), ProxyTracerProvider | NoOpTracerProvider)
+            instrumented = observability.enabled is True or (observability.enabled == 'auto' and tracing)
             capabilities = (
                 *extensions.capabilities,
                 tool_hooks,
@@ -49,6 +68,11 @@ class DefaultAgentCompiler:
                 ),
                 *((_RouteFallback[Deps](resolved.handle, runtime),) if isinstance(runtime, _Route) else ()),
                 OvidToolCollisionsCapability[Deps](),
+                *(
+                    (_SpanAttributes[Deps]({**observability.attributes, 'ovid.core.version': version('ovid-core')}),)
+                    if instrumented
+                    else ()
+                ),
             )
             if resolved.handle.resolve is not None:
 
@@ -69,8 +93,7 @@ class DefaultAgentCompiler:
                 max_concurrency=policy.max_concurrency,
             )
 
-            observability = definition.observability
-            if observability.enabled:
+            if instrumented:
                 agent.instrument = InstrumentationSettings(
                     include_binary_content=observability.include_content,
                     include_content=observability.include_content,

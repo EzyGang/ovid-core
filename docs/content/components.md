@@ -210,6 +210,6 @@ Use this sequence:
 7. Add storage when conversations continue across calls.
 8. Add a transport when another process needs access.
 9. Add common usage tracking when runs share a budget.
-10. Enable observability after you configure an exporter.
+10. Install a tracer provider before you build agents when you need traces.
 
 This sequence keeps the first configuration small. It also gives you a clear path to a larger application.

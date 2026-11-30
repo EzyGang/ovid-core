@@ -18,6 +18,7 @@ nav = [
     { "Use Relay between agents" = "guides/use-relay.md" },
     { "Track phased work with Todo" = "guides/use-todos.md" },
     { "Embed and expose agents" = "guides/embed-agents.md" },
+    { "Observe agents" = "guides/observability.md" },
   ] },
   { "Ovid Native" = [
     { "Overview" = "native/index.md" },

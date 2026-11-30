@@ -104,6 +104,35 @@ The server reports these request conflicts with error codes and no public except
 - `duplicate_request`: an earlier run of the conversation used the same `client_request_id`. The error contains the `run_id` of that run. [Client request IDs](server.md#client-request-ids) describes the check.
 - `steer_queue_full`: the conversation already holds 32 pending steering contents. [Steering](server.md#steering) describes the queue.
 
+## Error codes
+
+Each `OvidCoreError` has a `code` attribute with an `ErrorCode` value.
+Import `ErrorCode` from `ovid_core.errors`.
+The `retryable` property of a code is `True` when the same request can succeed later without a change.
+A `RunFailedEvent` contains the code and the `retryable` value of the error that stopped the run.
+
+| Code | Retryable | Error |
+| --- | --- | --- |
+| `usage_limit` | No | `UsageLimitError` |
+| `context_window` | No | `ContextWindowError` |
+| `provider_rate_limit` | Yes | `ProviderError` with `failure_kind=RATE_LIMIT` |
+| `provider_unavailable` | Yes | `ProviderError` with `failure_kind=UNAVAILABLE` |
+| `provider_auth` | No | `CredentialError` and its subclasses, and `ProviderError` with `failure_kind=AUTHENTICATION` |
+| `provider_invalid_request` | No | `ProviderError` with `failure_kind=INVALID_REQUEST` |
+| `provider_error` | No | `ProviderError` with `failure_kind=UNKNOWN` |
+| `timeout` | Yes | `AgentTimeoutError`, `ProviderError` with `failure_kind=TIMEOUT`, and a server time limit |
+| `cancelled` | No | A cancelled server run |
+| `nothing_to_resume` | No | `NothingToResumeError` |
+| `resume_limit_exceeded` | No | `ResumeLimitError` |
+| `duplicate_request` | No | The server `duplicate_request` conflict |
+| `extension_collision` | No | `ExtensionCollisionError` |
+| `run_not_active` | No | `RunNotActiveError` |
+| `steer_queue_full` | Yes | The server `steer_queue_full` conflict. The queue empties when the next run sends its content. |
+| `internal` | No | All other errors |
+
+Server error responses keep their own codes, for example `provider_error` and `agent_run_failed`.
+The codes `nothing_to_resume`, `resume_limit_exceeded`, `duplicate_request`, `extension_collision`, `run_not_active`, and `steer_queue_full` have the same value in both places.
+
 ## Tool errors and the agent run
 
 By default, a tool error does not come out of `OvidAgent.run` or `OvidAgent.stream`.

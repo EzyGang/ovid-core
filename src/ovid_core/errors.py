@@ -1,3 +1,4 @@
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import JsonValue
@@ -5,8 +6,40 @@ from pydantic import JsonValue
 from ovid_core.policy import ProviderFailureKind
 
 
+class ErrorCode(StrEnum):
+    USAGE_LIMIT = 'usage_limit'
+    CONTEXT_WINDOW = 'context_window'
+    PROVIDER_RATE_LIMIT = 'provider_rate_limit'
+    PROVIDER_UNAVAILABLE = 'provider_unavailable'
+    PROVIDER_AUTH = 'provider_auth'
+    PROVIDER_INVALID_REQUEST = 'provider_invalid_request'
+    PROVIDER_ERROR = 'provider_error'
+    TIMEOUT = 'timeout'
+    CANCELLED = 'cancelled'
+    INTERNAL = 'internal'
+    NOTHING_TO_RESUME = 'nothing_to_resume'
+    RESUME_LIMIT_EXCEEDED = 'resume_limit_exceeded'
+    DUPLICATE_REQUEST = 'duplicate_request'
+    EXTENSION_COLLISION = 'extension_collision'
+    RUN_NOT_ACTIVE = 'run_not_active'
+    STEER_QUEUE_FULL = 'steer_queue_full'
+
+    @property
+    def retryable(self) -> bool:
+        return self in {
+            ErrorCode.PROVIDER_RATE_LIMIT,
+            ErrorCode.PROVIDER_UNAVAILABLE,
+            ErrorCode.TIMEOUT,
+            ErrorCode.STEER_QUEUE_FULL,
+        }
+
+
 class OvidCoreError(Exception):
-    pass
+    code: ErrorCode = ErrorCode.INTERNAL
+
+    @property
+    def details(self) -> dict[str, JsonValue]:
+        return {}
 
 
 class ConfigurationError(OvidCoreError):
@@ -14,7 +47,7 @@ class ConfigurationError(OvidCoreError):
 
 
 class CredentialError(OvidCoreError):
-    pass
+    code = ErrorCode.PROVIDER_AUTH
 
 
 class AuthenticationError(CredentialError):
@@ -40,6 +73,23 @@ class ProviderError(OvidCoreError):
         self.status_code = status_code
         self.provider_code = provider_code
         self.retry_after_seconds = retry_after_seconds
+        self.code = {
+            ProviderFailureKind.AUTHENTICATION: ErrorCode.PROVIDER_AUTH,
+            ProviderFailureKind.RATE_LIMIT: ErrorCode.PROVIDER_RATE_LIMIT,
+            ProviderFailureKind.TIMEOUT: ErrorCode.TIMEOUT,
+            ProviderFailureKind.UNAVAILABLE: ErrorCode.PROVIDER_UNAVAILABLE,
+            ProviderFailureKind.INVALID_REQUEST: ErrorCode.PROVIDER_INVALID_REQUEST,
+            ProviderFailureKind.UNKNOWN: ErrorCode.PROVIDER_ERROR,
+        }[failure_kind]
+
+    @property
+    def details(self) -> dict[str, JsonValue]:
+        return {
+            'failure_kind': self.failure_kind.value,
+            'status_code': self.status_code,
+            'provider_code': self.provider_code,
+            'retry_after_seconds': self.retry_after_seconds,
+        }
 
 
 class PersistenceError(OvidCoreError):
@@ -63,15 +113,15 @@ class AgentRunError(OvidCoreError):
 
 
 class AgentTimeoutError(AgentRunError, TimeoutError):
-    pass
+    code = ErrorCode.TIMEOUT
 
 
 class UsageLimitError(AgentRunError):
-    pass
+    code = ErrorCode.USAGE_LIMIT
 
 
 class ContextWindowError(UsageLimitError):
-    pass
+    code = ErrorCode.CONTEXT_WINDOW
 
 
 class AgentRunInputError(AgentRunError):
@@ -80,6 +130,8 @@ class AgentRunInputError(AgentRunError):
 
 class RunNotActiveError(AgentRunError):
     """Refuse a message for a run that has ended."""
+
+    code = ErrorCode.RUN_NOT_ACTIVE
 
 
 class CompactionUnavailableError(AgentRunInputError):
@@ -91,11 +143,13 @@ class DeferredToolAnswerError(AgentRunInputError):
 
 
 class NothingToResumeError(AgentRunInputError):
-    pass
+    code = ErrorCode.NOTHING_TO_RESUME
 
 
 class ResumeLimitError(AgentRunInputError):
     """Refuse to resume a conversation whose runs stopped too many times in a row."""
+
+    code = ErrorCode.RESUME_LIMIT_EXCEEDED
 
     def __init__(self, count: int) -> None:
         super().__init__(f'Run was interrupted {count} times. Send a new prompt.')
@@ -144,7 +198,7 @@ class ToolDeferred(OvidCoreError):
 
 
 class ExtensionCollisionError(AgentConstructionError):
-    pass
+    code = ErrorCode.EXTENSION_COLLISION
 
 
 type PluginPhase = Literal['discover', 'load', 'config', 'register', 'startup', 'shutdown']

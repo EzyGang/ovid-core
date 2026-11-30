@@ -73,11 +73,15 @@ def test_server_reports_context_limit_as_recoverable_code() -> None:
     assert error.message == 'Context is full'
 
 
-async def test_server_masks_persistence_failures(mocker: MockerFixture) -> None:
+@pytest.mark.parametrize(
+    ('error', 'code'),
+    [(PersistenceError('database secret'), 'server_failure'), (RuntimeError('database secret'), 'internal_error')],
+)
+async def test_server_masks_persistence_failures(mocker: MockerFixture, error: Exception, code: str) -> None:
     registration = await build_registration()
     store = mocker.Mock()
     store.load = mocker.AsyncMock(return_value=())
-    store.append = mocker.AsyncMock(side_effect=PersistenceError('database secret'))
+    store.append = mocker.AsyncMock(side_effect=error)
     app = cast(Starlette, create_agent_app(agents=(registration,), authorize=allow, store=store))
 
     async with server_client(app) as client:
@@ -87,7 +91,8 @@ async def test_server_masks_persistence_failures(mocker: MockerFixture) -> None:
             json={'prompt': 'Write.'},
         )
 
-    assert '"code":"server_failure"' in persistence.text
+    assert f'"code":"{code}"' in persistence.text
+    assert '"code":"internal","retryable":false,"details":{}' in persistence.text
     assert persistence.text.count('event: run_failed\n') == 1
     assert 'event: run_completed\n' not in persistence.text
     assert 'event: run_result\n' not in persistence.text

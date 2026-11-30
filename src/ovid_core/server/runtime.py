@@ -20,7 +20,12 @@ from ovid_core.server.conversations import (
     _stored_resume,
     _wait_for_commit,
 )
-from ovid_core.server.errors import _AuthorizationDeniedError, _server_error_from_exception, _UnknownAgentError
+from ovid_core.server.errors import (
+    _AuthorizationDeniedError,
+    _run_failed_event,
+    _server_error_from_exception,
+    _UnknownAgentError,
+)
 from ovid_core.server.models import AgentRunRequest, AgentRunResponse, ServerConfig, ServerErrorResponse
 from ovid_core.server.registry import AgentRegistry, _agent_concurrency
 from ovid_core.server.sessions import _ServerSessions
@@ -106,16 +111,7 @@ class _AgentServerRuntime:
         if isinstance(last_event, RunFailedEvent):
             await send(last_event.model_copy(update={'persisted': operation.persisted}))
         elif last_event is not None:
-            await send(
-                RunFailedEvent(
-                    run_id=last_event.run_id,
-                    conversation_id=last_event.conversation_id,
-                    sequence=last_event.sequence + 1,
-                    error_type='CancelledError' if failure.code == 'run_cancelled' else type(error).__name__,
-                    message=failure.message,
-                    persisted=operation.persisted,
-                )
-            )
+            await send(_run_failed_event(error, failure, after=last_event, persisted=operation.persisted))
         await send(failure)
 
     @asynccontextmanager

@@ -138,11 +138,18 @@ Import `ObservabilityConfig` from `ovid_core.observability`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `False` | Enable Pydantic AI instrumentation for the agent. |
+| `enabled` | `'auto'` | `'auto'` instruments the agent when the application installed an OpenTelemetry tracer provider. `True` always instruments the agent. `False` never instruments it. |
 | `include_content` | `False` | Include prompt, completion, binary, and model request parameter content. |
 | `stream_thinking` | `True` | Emit a `ThinkingDeltaEvent` for model thinking text in agent streams. |
+| `attributes` | `{}` | String attributes for the agent run span. |
 
-When enabled, Ovid Core maps this value to Pydantic AI `InstrumentationSettings`. Exporters, resources, processors, Logfire, and other OpenTelemetry application setup remain outside core. Content remains excluded unless explicitly enabled.
+When the agent has instrumentation, Ovid Core maps this value to Pydantic AI `InstrumentationSettings`.
+The compiler resolves `'auto'` when it builds the agent.
+The proxy and no-op tracer providers of the OpenTelemetry API do not count as installed.
+The agent run span also gets the attribute `ovid.core.version`.
+Exporters, resources, processors, Logfire, and other OpenTelemetry application setup remain outside core.
+Content remains excluded unless explicitly enabled.
 `stream_thinking` does not depend on `enabled`.
 Set it to `False` when clients must not receive the thinking text of the model.
 The run result keeps the thinking parts with both values.
+[Observe agents](../guides/observability.md) shows the OpenTelemetry and Logfire setup.

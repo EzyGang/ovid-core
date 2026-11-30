@@ -1,6 +1,7 @@
 import asyncio
-from collections.abc import AsyncGenerator, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+import logging
+from collections.abc import AsyncGenerator, Generator, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from typing import Never
 
 from pydantic_ai import Agent, capture_run_messages
@@ -69,23 +70,24 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
             entries=entries,
         )
         run = RunInput[Deps].create(request, journal=None)
-        try:
-            async with asyncio.timeout(self._policy.timeout_seconds):
-                result = await self._agent.run(
-                    run.prompt,
-                    output_type=[self._agent.output_type, PydanticDeferredToolRequests],
-                    deps=deps,
-                    message_history=run.history,
-                    deferred_tool_results=run.results,
-                    run_id=str(run.run_id),
-                    conversation_id=str(run.conversation_id),
-                    usage_limits=usage_limits(self._policy),
-                    capabilities=run.capabilities,
-                )
-            normalized = result_from_pydantic(result, approvals=run.approvals.approvals, transcript=run.transcript)
-            await run.recorder.record(normalized.usage)
-        except Exception as error:
-            _raise_normalized(error)
+        with _logged_run(run.run_id, run.conversation_id):
+            try:
+                async with asyncio.timeout(self._policy.timeout_seconds):
+                    result = await self._agent.run(
+                        run.prompt,
+                        output_type=[self._agent.output_type, PydanticDeferredToolRequests],
+                        deps=deps,
+                        message_history=run.history,
+                        deferred_tool_results=run.results,
+                        run_id=str(run.run_id),
+                        conversation_id=str(run.conversation_id),
+                        usage_limits=usage_limits(self._policy),
+                        capabilities=run.capabilities,
+                    )
+                normalized = result_from_pydantic(result, approvals=run.approvals.approvals, transcript=run.transcript)
+                await run.recorder.record(normalized.usage)
+            except Exception as error:
+                _raise_normalized(error)
 
         return normalized
 
@@ -134,7 +136,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
     ) -> AsyncGenerator[AgentStream[Output]]:
         run = RunInput[Deps].create(request, journal)
         stream: PydanticAIStream[Output] | None = None
-        with capture_run_messages() as captured:
+        with capture_run_messages() as captured, _logged_run(run.run_id, run.conversation_id):
             try:
                 async with (
                     asyncio.timeout(self._policy.timeout_seconds),
@@ -170,6 +172,24 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
             return
 
         await run.recorder.record(stream.result.usage)
+
+
+@contextmanager
+def _logged_run(run_id: RunId, conversation_id: ConversationId) -> Generator[None]:
+    logger = logging.getLogger('ovid_core')
+    logger.info('Agent run started: run_id=%s conversation_id=%s', run_id, conversation_id)
+    try:
+        yield
+    except BaseException as error:
+        logger.warning(
+            'Agent run failed: run_id=%s conversation_id=%s error_type=%s',
+            run_id,
+            conversation_id,
+            type(error).__name__,
+        )
+        raise
+
+    logger.info('Agent run ended: run_id=%s conversation_id=%s', run_id, conversation_id)
 
 
 def _raise_normalized(error: Exception) -> Never:
