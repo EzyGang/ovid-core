@@ -46,6 +46,10 @@ class PersistenceError(OvidCoreError):
     pass
 
 
+class PersistenceConflictError(PersistenceError):
+    pass
+
+
 class ModelResolutionError(OvidCoreError):
     pass
 

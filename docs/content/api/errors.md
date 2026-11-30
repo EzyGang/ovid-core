@@ -14,6 +14,7 @@ OvidCoreError
 │       └── CodexAuthError
 ├── ProviderError
 ├── PersistenceError
+│   ├── PersistenceConflictError
 │   └── TodoStoreError
 ├── ModelResolutionError
 ├── AgentConstructionError
@@ -57,6 +58,7 @@ OvidCoreError
 | `CodexAuthError` | Codex browser login, device login, token parsing, refresh, and credential-storage failures. |
 | `ProviderError` | Provider request failures after retries, and invalid or unsupported provider messages, usage, and results. Server code `provider_error`. |
 | `PersistenceError` | Invalid or unsupported persisted message records. |
+| `PersistenceConflictError` | A conversation state save with an expected revision that does not match the stored revision. |
 | `ModelResolutionError` | Unknown selectors, alias collisions, provider construction, Codex catalog, or incompatible model settings. |
 | `AgentConstructionError` | Agent or adapter extension compilation failures, and invalid Agent Skills libraries at run start. |
 | `ExtensionCollisionError` | Duplicate capability, tool, or toolset IDs, and a tool name that two toolsets share. Server code `extension_collision`. |

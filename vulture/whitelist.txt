@@ -191,6 +191,9 @@ _.validate_blocker_status
 _.reject_duplicates
 TodoCapability
 InMemoryTodoStore
+StateBackedTodoStore
+InMemoryConversationStateStore
+CONVERSATION_STATE_SERVICE_KEY
 tool_id
 _.__cause__
 replay
