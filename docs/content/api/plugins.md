@@ -134,6 +134,7 @@ The registrar has these methods:
 | `skills(path)` | A trusted skill directory. |
 | `service_provider(id=..., factory=...)` | A service provider factory. |
 | `service_configurator(id=..., provider_id=..., factory=...)` | A service configurator factory for one provider. |
+| `session_hooks(*hooks)` | One or more [session hooks](sessions.md#plugin-session-hooks). |
 | `on_startup(callback)` | An async callback that runs after all enabled plugins register. |
 | `on_shutdown(callback)` | An async callback that runs when the activation ends. |
 
@@ -213,6 +214,7 @@ Activation does these steps in this sequence:
 | `capability_ids` | The IDs of the selected capabilities. |
 | `capability_types` | The capability types of all enabled plugins, in plugin order and registration order. |
 | `skill_directories` | The skill directories of all enabled plugins, in plugin order. |
+| `session_hooks` | The session hooks of all enabled plugins, in plugin order and registration order. |
 | `registrar` | The `PluginRegistrar` that holds the committed factories with their namespaced IDs. |
 
 Give the capabilities to `AgentDefinition.capabilities`.

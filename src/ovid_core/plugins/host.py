@@ -16,6 +16,7 @@ from ovid_core.plugins.discovery import load_plugin
 from ovid_core.plugins.models import OvidPlugin, PluginCatalog, PluginCatalogEntry
 from ovid_core.plugins.registrar import PluginActivationContext, PluginRegistrar
 from ovid_core.services import AgentServices
+from ovid_core.sessions.hooks import BaseSessionHook
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -24,6 +25,7 @@ class PluginHost:
     capability_ids: tuple[str, ...]
     capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
+    session_hooks: tuple[BaseSessionHook, ...]
 
     @classmethod
     @asynccontextmanager
@@ -41,6 +43,7 @@ class PluginHost:
                 capability_ids=tuple(identifier for item in activations for identifier in item.capability_ids),
                 capability_types=tuple(entry for item in activations for entry in item.capability_types),
                 skill_directories=tuple(path for item in activations for path in item.skill_directories),
+                session_hooks=tuple(hook for item in activations for hook in item.session_hooks),
             )
 
     def capabilities(self, *, services: AgentServices) -> tuple[BaseCapability[Any], ...]:

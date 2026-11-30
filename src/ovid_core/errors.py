@@ -46,6 +46,10 @@ class PersistenceError(OvidCoreError):
     pass
 
 
+class PersistenceConflictError(PersistenceError):
+    pass
+
+
 class ModelResolutionError(OvidCoreError):
     pass
 
@@ -153,6 +157,16 @@ class PluginError(OvidCoreError):
         super().__init__(message)
         self.plugin_id = plugin_id
         self.phase: PluginPhase | None = phase
+
+
+type SessionHookPhase = Literal['before_fork', 'before_compact']
+
+
+class SessionHookError(OvidCoreError):
+    def __init__(self, *, hook: str, phase: SessionHookPhase) -> None:
+        super().__init__(f'Session hook {hook} failed during {phase}')
+        self.hook = hook
+        self.phase: SessionHookPhase = phase
 
 
 class TransportError(OvidCoreError):

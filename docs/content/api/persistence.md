@@ -355,3 +355,43 @@ class DatabaseConversationStore(ConversationStore):
 ```
 
 The application controls transaction boundaries. It must also prevent duplicate append operations during transport retries.
+
+## Conversation state
+
+Import `ConversationStateStore`, `InMemoryConversationStateStore`, and `CONVERSATION_STATE_SERVICE_KEY` from `ovid_core.conversation_state`.
+A conversation state store keeps one JSON value for each conversation and namespace. The model does not see this state, and the store does not change transcript formats.
+
+```python
+async def load(conversation_id: ConversationId, namespace: str) -> tuple[JsonValue, str] | None: ...
+
+async def save(
+    conversation_id: ConversationId,
+    namespace: str,
+    value: JsonValue,
+    *,
+    expected_revision: str | None,
+) -> str: ...
+```
+
+The contract is:
+
+1. An absent value loads as `None`. A stored value loads with its opaque revision.
+2. `expected_revision=None` saves only when no value exists.
+3. A non-null expected revision must match the current revision.
+4. Every successful save returns a new revision.
+5. A revision mismatch raises `PersistenceConflictError`. Other backend failures raise `PersistenceError` with source-safe details.
+
+Use the namespace form `<package>.<name>`, for example `acme.notes`. Core does not detect collisions. The `ovid.` prefix is reserved for Ovid packages.
+
+`InMemoryConversationStateStore` keeps a JSON copy of each value in process memory. It makes no durability claim.
+
+Bind a store under `CONVERSATION_STATE_SERVICE_KEY` (`ovid_core.conversation_state`, API 1) so that plugin capabilities resolve it by key:
+
+```python
+ref = AgentServiceRef(key=CONVERSATION_STATE_SERVICE_KEY)
+services = AgentServices((AgentServiceBinding(ref=ref, value=store, provider='app'),))
+state = services.resolve(ref)
+revision = await state.save(conversation_id, 'acme.notes', ['note'], expected_revision=None)
+```
+
+State does not follow the transcript. An undo or a fork of the transcript does not change the stored state.

@@ -18,6 +18,7 @@ Import from `ovid_core.server.models`.
 | `allowed_origins` | `()` | exact CORS origins |
 | `shutdown_grace_seconds` | `10` | positive |
 | `resume_restart_limit` | `3` | positive |
+| `session_hook_timeout_seconds` | `10.0` | positive |
 
 `AgentRunRequest` contains these fields:
 
@@ -320,6 +321,7 @@ The server constructs dependencies only after successful authorization.
 ### Registrations
 
 `AgentRegistration` and `CommandRegistration` are immutable dataclasses.
+`AgentRegistration.session_hooks` and `AgentRegistration.session_services` configure [session hooks](sessions.md#server-sessions).
 
 IDs accept only letters, digits, `_`, and `-`. Descriptions must contain non-space characters.
 

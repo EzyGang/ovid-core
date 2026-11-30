@@ -36,3 +36,9 @@ class AgentRegistry(Sequence[AgentRegistration[Any, Any]]):
 
     def __getitem__(self, index: int | slice) -> AgentRegistration[Any, Any] | Sequence[AgentRegistration[Any, Any]]:
         return self._agents[index]
+
+
+def _agent_concurrency(registration: AgentRegistration[Any, Any], server_limit: int) -> int:
+    agent_limit = registration.agent.diagnostics.policy.max_concurrency
+
+    return min(agent_limit, server_limit) if agent_limit is not None else server_limit
