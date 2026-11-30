@@ -2,7 +2,9 @@
 
 Ovid Core provides an opt-in todo capability for ordered, phased agent work. Todo state is independent of messages and is keyed by `ConversationId`.
 
-Todo does not provide terminal UI, slash commands, eager first-turn forcing, reminders, automatic continuation, or branch policy. Applications may build those behaviors over `TodoService`.
+Todo does not provide terminal UI, slash commands, eager first-turn forcing, automatic continuation, or branch policy. Applications may build those behaviors over `TodoService`.
+
+The `ovid_core.todo` package exports the capability, tool, service, stores, models, and errors.
 
 ## Models
 
@@ -97,7 +99,7 @@ Applications and plugins may retain the service and use the same API for UI, com
 
 ## Capability
 
-Import `TodoCapability` from `ovid_core.todo.capability`:
+Import `TodoCapability` from `ovid_core.todo`:
 
 ```python
 service = TodoService(store=InMemoryTodoStore())
@@ -117,8 +119,29 @@ The result text contains the error type and the target, and the run continues.
 
 The capability uses direct service injection. It does not require `AgentServices`, construct stores, or acquire backend resources.
 
+### State events
+
+After each successful mutation, the tool emits one `CapabilityEvent` with these values:
+
+- `capability_id='todo'`
+- `event='todo.state'`
+- `payload` equal to the tool result content
+- the `tool_call_id` and `tool_name` of the call
+
+A `view` call and a rejected operation emit no event. A UI can follow the plan from these events without parsing tool results.
+
+### Plan reminder
+
+Set `reminder=True` to add a dynamic instruction to each model request. The instruction shows the active phase and task, and the actionable and blocked counts:
+
+```text
+Plan: Build › Run integration tests (3 actionable, 1 blocked)
+```
+
+If no task is active, the instruction shows `no active task` in place of the phase and task. If the plan has no tasks, the capability adds no instruction. The reminder is off by default because it changes the instructions at each step and reduces prompt caching.
+
 ## Conversation behavior
 
 Reusing a `ConversationId` loads its existing todo state. A new ID starts empty. Applications requiring branch isolation provide a distinct conversation ID for each branch. Todo state is authoritative and is not reconstructed from message history.
 
-After compaction or external modification, an application may ask the model to call `view` or inject state obtained from `TodoService.view`. Automatic continuation remains application policy.
+After compaction or external modification, an application may enable the reminder, ask the model to call `view`, or inject state obtained from `TodoService.view`. Automatic continuation remains application policy.

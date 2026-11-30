@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
-from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
+from ovid_core.capabilities.base import BaseCapability, CapabilityContributions, InstructionSource
+from ovid_core.runtime.context import RunContext
 from ovid_core.todo.models import (
     TodoArgs,
     TodoCounts,
@@ -53,8 +54,11 @@ class TodoTool[Deps](BaseTool[Deps, TodoArgs, TodoToolResult]):
         else:
             state = await self._service.apply(context.run.conversation_id, arguments)
 
-        content = _tool_content(arguments.op, state)
-        return TodoToolResult(content=content.model_dump(mode='json'))
+        content = _tool_content(arguments.op, state).model_dump(mode='json')
+        if arguments.op != TodoOperation.VIEW:
+            await context.emit('todo.state', content)
+
+        return TodoToolResult(content=content)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -63,14 +67,27 @@ class TodoCapability[Deps](BaseCapability[Deps]):
     description: str = field(default='Phased task tracking for multi-step agent work', init=False)
     defer_loading: bool = field(default=False, init=False)
     service: TodoService
+    reminder: bool = False
     contributions: CapabilityContributions[Deps] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        instructions: tuple[InstructionSource[Deps], ...] = (TODO_INSTRUCTIONS,)
+        if self.reminder:
+            instructions = (*instructions, self._plan_reminder)
+
         contributions = CapabilityContributions(
-            instructions=(TODO_INSTRUCTIONS,),
+            instructions=instructions,
             tools=(TodoTool[Deps](self.service),),
         )
         object.__setattr__(self, 'contributions', contributions)
+
+    async def _plan_reminder(self, ctx: RunContext[Deps]) -> str | None:
+        content = _tool_content(TodoOperation.VIEW, await self.service.view(ctx.conversation_id))
+        if content.counts.total == 0:
+            return None
+
+        active = 'no active task' if content.active_task is None else f'{content.active_phase} › {content.active_task}'
+        return f'Plan: {active} ({content.counts.actionable} actionable, {content.counts.blocked} blocked)'
 
 
 def _tool_content(operation: TodoOperation, state: TodoState) -> TodoToolContent:
