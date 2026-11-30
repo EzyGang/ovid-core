@@ -34,11 +34,11 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
     The run enters the journal with its first entry, so a run that adds no message leaves no entry.
     """
 
-    def __init__(self, *, journal: RunJournal, run_id: RunId, closing: AgentMessage | None) -> None:
+    def __init__(self, *, journal: RunJournal, run_id: RunId, leading: tuple[AgentMessage, ...]) -> None:
         self.id = 'ovid_core.transcript_journal'
         self._journal = journal
         self._run_id = run_id
-        self._closing = () if closing is None else (closing,)
+        self._leading = leading
         self._start: RunStartedEntry | None = None
         self._held: dict[int, ModelMessage] = {}
 
@@ -107,7 +107,7 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
         return result
 
     async def _commit(self, messages: Sequence[ModelMessage]) -> None:
-        """Commit the messages of this run after the last committed one. The first step starts with the closing.
+        """Commit the run messages after the last committed one. The first step starts with the leading messages.
 
         The search runs from the end and stops at a committed message object, or at a copy with the content of the
         last committed message, because a history processor can replace the messages with copies and remove older
@@ -126,10 +126,10 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
             return
 
         pending.reverse()
-        step = (*self._closing, *(message for _, message in pending))
+        step = (*self._leading, *(message for _, message in pending))
         await self._append(StepCommittedEntry(run_id=self._run_id, messages=step))
         self._held.update((id(upstream), upstream) for upstream, _ in pending)
-        self._closing = ()
+        self._leading = ()
 
     async def _append(self, entry: JournalEntry) -> None:
         if self._start is None:

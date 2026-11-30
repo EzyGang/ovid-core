@@ -243,6 +243,7 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
         conversation_id: ConversationId,
         run_id: RunId,
         journal: RunJournal | None,
+        pending: tuple[str | tuple[UserContent, ...], ...],
     ) -> AsyncIterator[AgentStream[str]]:
         async with original_stream(
             prompt,
@@ -252,6 +253,7 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
             conversation_id=conversation_id,
             run_id=run_id,
             journal=journal,
+            pending=pending,
         ) as stream:
 
             async def events() -> AsyncIterator[AgentEvent]:

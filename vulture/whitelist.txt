@@ -38,10 +38,11 @@ is_final
 error_type
 deferral_kind
 native
+entry_type
+queued
 AgentEvent
 _.new
 _.reject_secret_keys
-_.reject_local_downloads
 _.require_run_input
 _.validate_identity
 _.validate_usage

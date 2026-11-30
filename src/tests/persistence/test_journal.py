@@ -182,7 +182,7 @@ def test_journal_capability_runs_inside_usage_tracking_and_outside_other_capabil
     journal = TranscriptJournalCapability[None](
         journal=RunJournal(store=TranscriptStore(), conversation_id=_CONVERSATION_ID),
         run_id=RunId.new(),
-        closing=None,
+        leading=(),
     )
     usage = UsageTrackingCapability[None](tracker=None, recorder=RunUsageRecorder(tracker=None))
     other = AbstractCapability[None]()

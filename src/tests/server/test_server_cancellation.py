@@ -185,7 +185,7 @@ async def test_external_task_cancellation_propagates_and_releases_capacity(mocke
         await runtime.events('writer', AgentRunRequest(prompt='Wait.'), context, send=send, operation=operation)
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-        runtime.start('writer', None, tasks, execute)
+        runtime.runs.start('writer', None, tasks, execute)
         await started.wait()
         task = await execution
         task.cancel()
@@ -193,7 +193,7 @@ async def test_external_task_cancellation_propagates_and_releases_capacity(mocke
             await task
         assert cleaned.is_set()
         assert not any(isinstance(event, (AgentRunResponse, ServerErrorResponse)) for event in sent)
-        await runtime.start('writer', None, tasks, execute).done
+        await runtime.runs.start('writer', None, tasks, execute).done
         assert isinstance(sent[-1], AgentRunResponse)
         assert sent[-1].output == 'Hello server'
         await runtime.close()
@@ -235,13 +235,13 @@ async def test_cancellation_after_persistence_preserves_terminal_delivery() -> N
         )
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-        operation = runtime.start('writer', None, tasks, execute)
+        operation = runtime.runs.start('writer', None, tasks, execute)
         try:
             await terminal.wait()
             persisted = await store.load(conversation_id)
             assert [message.role for message in persisted] == ['request', 'response']
-            await runtime.cancel('writer', operation.run_id, context)
-            await runtime.cancel('writer', operation.run_id, context)
+            runtime.runs.cancel(operation.run_id, 'writer', await runtime.principal('writer', context))
+            runtime.runs.cancel(operation.run_id, 'writer', await runtime.principal('writer', context))
         finally:
             release.set()
     assert isinstance(sent[-2], RunCompletedEvent)

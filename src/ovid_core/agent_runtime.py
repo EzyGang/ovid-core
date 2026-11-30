@@ -7,7 +7,7 @@ from ovid_core.agent_build import AgentConstructionDiagnostics
 from ovid_core.agent_definition import AgentDefinition, AgentModelSelector
 from ovid_core.errors import ModelResolutionError
 from ovid_core.messages.content import UserContent
-from ovid_core.messages.models import AgentMessage
+from ovid_core.messages.models import AgentMessage, AppEntryPart
 from ovid_core.persistence import RunJournal
 from ovid_core.routing.models import ResolvedModel
 from ovid_core.runtime.events import AgentEvent
@@ -25,6 +25,20 @@ class AgentStream[Output](AsyncIterator[AgentEvent], Protocol):
     @abstractmethod
     def partial(self) -> PartialRunResult | None: ...
 
+    @abstractmethod
+    def steer(self, content: str | Sequence[UserContent]) -> str:
+        """Send content to the next model request of this run, and return its `enqueue_id`.
+
+        Raise `RunNotActiveError` when the run has ended.
+        """
+
+    @abstractmethod
+    def follow_up(self, content: str | Sequence[UserContent]) -> str:
+        """Send content when the model would end this run, and return its `enqueue_id`.
+
+        Raise `RunNotActiveError` when the run has ended.
+        """
+
 
 class AgentRuntime[Deps, Output](Protocol):
     @abstractmethod
@@ -38,6 +52,7 @@ class AgentRuntime[Deps, Output](Protocol):
         run_id: RunId | None,
         conversation_id: ConversationId | None,
         usage_tracker: UsageTracker | None,
+        entries: tuple[AppEntryPart, ...],
     ) -> RunResult[Output] | DeferredRunResult: ...
 
     @abstractmethod
@@ -52,6 +67,8 @@ class AgentRuntime[Deps, Output](Protocol):
         conversation_id: ConversationId | None,
         usage_tracker: UsageTracker | None,
         journal: RunJournal | None,
+        entries: tuple[AppEntryPart, ...],
+        pending: tuple[str | tuple[UserContent, ...], ...],
     ) -> AbstractAsyncContextManager[AgentStream[Output]]: ...
 
 
@@ -87,6 +104,7 @@ class OvidAgent[Deps, Output]:
         conversation_id: ConversationId | None = None,
         usage_tracker: UsageTracker | None = None,
         model: AgentModelSelector | None = None,
+        entries: tuple[AppEntryPart, ...] = (),
     ) -> RunResult[Output] | DeferredRunResult:
         runtime = await self._resolve_runtime(model)
 
@@ -98,6 +116,7 @@ class OvidAgent[Deps, Output]:
             run_id=run_id,
             conversation_id=conversation_id,
             usage_tracker=usage_tracker,
+            entries=entries,
         )
 
     def stream(
@@ -112,6 +131,8 @@ class OvidAgent[Deps, Output]:
         usage_tracker: UsageTracker | None = None,
         model: AgentModelSelector | None = None,
         journal: RunJournal | None = None,
+        entries: tuple[AppEntryPart, ...] = (),
+        pending: tuple[str | tuple[UserContent, ...], ...] = (),
     ) -> AbstractAsyncContextManager[AgentStream[Output]]:
         return self._stream(
             prompt,
@@ -123,6 +144,8 @@ class OvidAgent[Deps, Output]:
             usage_tracker=usage_tracker,
             model=model,
             journal=journal,
+            entries=entries,
+            pending=pending,
         )
 
     @asynccontextmanager
@@ -138,6 +161,8 @@ class OvidAgent[Deps, Output]:
         usage_tracker: UsageTracker | None,
         model: AgentModelSelector | None,
         journal: RunJournal | None,
+        entries: tuple[AppEntryPart, ...],
+        pending: tuple[str | tuple[UserContent, ...], ...],
     ) -> AsyncGenerator[AgentStream[Output]]:
         runtime = await self._resolve_runtime(model)
 
@@ -150,6 +175,8 @@ class OvidAgent[Deps, Output]:
             conversation_id=conversation_id,
             usage_tracker=usage_tracker,
             journal=journal,
+            entries=entries,
+            pending=pending,
         ) as stream:
             yield stream
 

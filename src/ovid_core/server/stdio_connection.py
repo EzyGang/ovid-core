@@ -31,6 +31,8 @@ from ovid_core.server.stdio_models import (
     StdioResponse,
     StdioRunRequest,
     StdioRunResultResponse,
+    StdioSteerRequest,
+    StdioSteerResultResponse,
 )
 
 
@@ -74,6 +76,8 @@ class _StdioConnection:
 
         if isinstance(request, StdioCancelRequest):
             await self._cancel(request)
+        elif isinstance(request, StdioSteerRequest):
+            await self._steer(request)
         elif isinstance(request, StdioInitializeRequest):
             await self._dispatch(request)
         else:
@@ -90,6 +94,14 @@ class _StdioConnection:
                 StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
             )
 
+    async def _steer(self, request: StdioSteerRequest) -> None:
+        try:
+            result = self._runtime.runs.steer(request.run_id, request, self._owner)
+            response: StdioResponse = StdioSteerResultResponse(request_id=request.request_id, result=result)
+        except Exception as error:
+            response = StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
+        await self._write_response(response)
+
     async def _schedule(self, request: StdioRunRequest | StdioCommandRequest) -> None:
         if isinstance(request, StdioRunRequest) and request.request_id in self._operations:
             await self.write_error(request.request_id, 'invalid_request', 'Run request id is already active')
@@ -101,7 +113,7 @@ class _StdioConnection:
         execute = partial(self._dispatch_after, request, previous, done)
         try:
             if isinstance(request, StdioRunRequest):
-                operation = self._runtime.start(request.agent_id, self._owner, self._tasks, execute)
+                operation = self._runtime.runs.start(request.agent_id, self._owner, self._tasks, execute)
                 if not done.done():
                     self._operations[request.request_id] = operation.run_id
             else:

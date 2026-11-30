@@ -4,7 +4,14 @@ from pydantic import Field, JsonValue
 
 from ovid_core.models import BaseModel
 from ovid_core.runtime.events import AgentEvent
-from ovid_core.server.models import AgentRunRequest, AgentRunResponse, ServerErrorResponse
+from ovid_core.runtime.identifiers import RunId
+from ovid_core.server.models import (
+    AgentRunRequest,
+    AgentRunResponse,
+    RunSteerRequest,
+    RunSteerResponse,
+    ServerErrorResponse,
+)
 
 
 class StdioDescriptor(BaseModel):
@@ -38,8 +45,13 @@ class StdioCommandRequest(_StdioRequest):
     arguments: JsonValue = None
 
 
+class StdioSteerRequest(RunSteerRequest, _StdioRequest):
+    type: Literal['steer'] = 'steer'
+    run_id: RunId
+
+
 StdioRequest = Annotated[
-    StdioInitializeRequest | StdioRunRequest | StdioCommandRequest | StdioCancelRequest,
+    StdioInitializeRequest | StdioRunRequest | StdioCommandRequest | StdioCancelRequest | StdioSteerRequest,
     Field(discriminator='type'),
 ]
 
@@ -70,6 +82,11 @@ class StdioCommandResultResponse(_StdioResponse):
     result: JsonValue
 
 
+class StdioSteerResultResponse(_StdioResponse):
+    type: Literal['steer_result'] = 'steer_result'
+    result: RunSteerResponse
+
+
 class StdioErrorResponse(_StdioResponse):
     type: Literal['error'] = 'error'
     error: ServerErrorResponse
@@ -80,5 +97,6 @@ StdioResponse = (
     | StdioEventResponse
     | StdioRunResultResponse
     | StdioCommandResultResponse
+    | StdioSteerResultResponse
     | StdioErrorResponse
 )

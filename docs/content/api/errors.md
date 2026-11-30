@@ -21,6 +21,7 @@ OvidCoreError
 ├── AgentRunError
 │   ├── AgentTimeoutError (also TimeoutError)
 │   ├── UsageLimitError
+│   ├── RunNotActiveError
 │   └── AgentRunInputError
 │       ├── DeferredToolAnswerError
 │       ├── NothingToResumeError
@@ -63,7 +64,8 @@ OvidCoreError
 | `AgentRunError` | Normalized agent execution failures. |
 | `AgentTimeoutError` | Whole-run timeout. Catch this error as `AgentRunError` or built-in `TimeoutError`. |
 | `UsageLimitError` | Preflight or post-update aggregate usage limit violation. |
-| `AgentRunInputError` | A run with neither a prompt nor resume input, or a prompt together with `InterruptedRunResume`. |
+| `AgentRunInputError` | A run with neither a prompt nor resume input, or a prompt together with `InterruptedRunResume`. Steering content without an item. |
+| `RunNotActiveError` | `AgentStream.steer` or `AgentStream.follow_up` after the run ended. Server code `run_not_active`. |
 | `DeferredToolAnswerError` | Resume answers that miss a pending call, name a call that is not pending, or do not match the call kind. |
 | `NothingToResumeError` | An interrupted-run resume of a history without an interrupted run, or of a conversation with pending deferred calls. Server code `nothing_to_resume`. |
 | `ResumeLimitError` | A server resume after `resume_restart_limit` or more stopped runs in a row. Server code `resume_limit_exceeded`. |
@@ -90,10 +92,11 @@ OvidCoreError
 | `TransportError` | Normalized transport and server-runtime failure. |
 | `ServerConstructionError` | Missing optional dependencies, incompatible agent runtime, or invalid server registration. |
 
-The server reports two request conflicts with error codes and no public exception class:
+The server reports these request conflicts with error codes and no public exception class:
 
 - `conversation_busy`: the conversation has an active run. The error contains the `run_id` of that run.
 - `duplicate_request`: an earlier run of the conversation used the same `client_request_id`. The error contains the `run_id` of that run. [Client request IDs](server.md#client-request-ids) describes the check.
+- `steer_queue_full`: the conversation already holds 32 pending steering contents. [Steering](server.md#steering) describes the queue.
 
 ## Tool errors and the agent run
 

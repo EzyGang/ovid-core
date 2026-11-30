@@ -23,8 +23,8 @@ from starlette.responses import StreamingResponse
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime, _raise_as
 from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability, usage_limits
-from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic, message_to_pydantic
-from ovid_core.adapters.pydantic_ai.results import partial_from_pydantic, result_from_pydantic
+from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic, messages_to_pydantic
+from ovid_core.adapters.pydantic_ai.results import RunTranscript, partial_from_pydantic, result_from_pydantic
 from ovid_core.agent_runtime import OvidAgent
 from ovid_core.errors import AgentRunError, ServerConstructionError
 from ovid_core.messages.models import AgentMessage
@@ -86,7 +86,7 @@ class PydanticAIAGUIRun[Deps, Output]:
         capability = UsageTrackingCapability(tracker=None, recorder=self._recorder)
         run_id = RunId.new()
         events = self._adapter.run_stream_native(
-            message_history=tuple(message_to_pydantic(message) for message in messages),
+            message_history=messages_to_pydantic(messages),
             conversation_id=str(conversation_id),
             run_id=str(run_id),
             deps=deps,
@@ -108,7 +108,7 @@ class PydanticAIAGUIRun[Deps, Output]:
                     run_id=run_id,
                     conversation_id=conversation_id,
                     usage=self._recorder.usage,
-                    interrupted=None,
+                    transcript=RunTranscript(),
                 )
                 _raise_as(error, normalized)
 

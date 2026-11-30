@@ -11,6 +11,7 @@ from ovid_core.errors import (
     OvidCoreError,
     ProviderError,
     ResumeLimitError,
+    RunNotActiveError,
     TransportError,
 )
 from ovid_core.runtime.identifiers import RunId
@@ -49,6 +50,10 @@ class _DuplicateRequestError(TransportError):
 
 
 class _DeferredToolsUnavailableError(TransportError):
+    pass
+
+
+class _SteerQueueFullError(TransportError):
     pass
 
 
@@ -91,6 +96,12 @@ def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
         return ServerErrorResponse(
             code='deferred_tools_unavailable', message='Server cannot resume deferred tool calls'
         )
+
+    if isinstance(error, RunNotActiveError):
+        return ServerErrorResponse(code='run_not_active', message='Run is not active')
+
+    if isinstance(error, _SteerQueueFullError):
+        return ServerErrorResponse(code='steer_queue_full', message='Conversation has too many pending messages')
 
     if isinstance(error, _CommandExecutionError):
         return ServerErrorResponse(code='command_failed', message='Command execution failed')

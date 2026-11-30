@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
@@ -61,6 +61,11 @@ def message_from_pydantic(value: ModelMessage) -> AgentMessage:
         )
     except (TypeError, ValidationError, ValueError) as error:
         raise ProviderError('Pydantic AI returned an unsupported or invalid message') from error
+
+
+def messages_to_pydantic(values: Iterable[AgentMessage]) -> tuple[ModelMessage, ...]:
+    """Convert a history for the model, without the messages that hold app entries."""
+    return tuple(message_to_pydantic(value) for value in values if not value.holds_app_entries)
 
 
 def message_to_pydantic(value: AgentMessage) -> ModelMessage:

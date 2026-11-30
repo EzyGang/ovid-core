@@ -267,6 +267,8 @@ Other typed parts do not keep each Pydantic AI field.
 - A part with a value that Pydantic AI cannot serialize to JSON.
 
 `message_to_pydantic` raises `ProviderError` for an invalid normalized conversion, such as a changed opaque payload.
+It also raises `ProviderError` for a message with an `AppEntryPart`, because the model never receives app entries.
+The runtime leaves such messages out of the history that it gives to Pydantic AI.
 
 ## Result conversion
 
@@ -277,6 +279,7 @@ def result_from_pydantic[Output](
     value: AgentRunResult[Output] | AgentRunResult[Output | DeferredToolRequests],
     *,
     approvals: Mapping[str, ToolApproval] = {},
+    transcript: RunTranscript = RunTranscript(),
 ) -> RunResult[Output] | DeferredRunResult
 ```
 
@@ -290,6 +293,10 @@ def result_from_pydantic[Output](
 
 `approvals` maps a call ID to the Ovid approval of a tool that requires approval.
 The runtime records these values when the run pauses and sets `DeferredToolRequest.approval` from them.
+
+`transcript` gives the Ovid history of the run and the messages that start the run delta before the Pydantic AI messages.
+The runtime uses it to keep app entries in the result history, and to start the delta with the closing request of interrupted calls and the app entries of the run.
+The default `RunTranscript()` converts the history from the Pydantic AI messages.
 
 Invalid upstream state raises `ProviderError`.
 

@@ -204,6 +204,7 @@ async def run(
     run_id: RunId | None,
     conversation_id: ConversationId | None,
     usage_tracker: UsageTracker | None,
+    entries: tuple[AppEntryPart, ...],
 ) -> RunResult[Output] | DeferredRunResult
 
 def stream(
@@ -216,6 +217,8 @@ def stream(
     conversation_id: ConversationId | None,
     usage_tracker: UsageTracker | None,
     journal: RunJournal | None,
+    entries: tuple[AppEntryPart, ...],
+    pending: tuple[str | tuple[UserContent, ...], ...],
 ) -> AbstractAsyncContextManager[AgentStream[Output]]
 ```
 
@@ -225,6 +228,10 @@ def stream(
   The result becomes available after complete consumption inside the context manager.
 - A `partial() -> PartialRunResult | None` method.
   It returns the transcript of a run that ended with an error or a cancellation.
+- A `steer(content: str | Sequence[UserContent]) -> str` method.
+  It sends the content to the next model request of the run.
+- A `follow_up(content: str | Sequence[UserContent]) -> str` method.
+  It sends the content when the model would end the run, so the model gets one more turn.
 
 `partial()` returns `None` while the run continues, after a completed or deferred run, and after a failure before the run added a message.
 The stream sets the partial before it raises the normalized error out of the context manager.
@@ -269,6 +276,45 @@ async with agent.stream('Fix the tests.', deps=deps, conversation_id=conversatio
 
 `journal.messages` holds the run messages that the step commits stored.
 `await journal.end(outcome)` appends the `RunEndedEntry` of the run. It does nothing when the run wrote no entry.
+
+### Steering and follow-ups
+
+`steer` and `follow_up` add user content to a run that is active.
+Both methods are safe to call from another task or from another thread.
+Each method returns an `enqueue_id`.
+The stream emits a `MessagesEnqueuedEvent` with the same `enqueue_id` when the content enters the run history.
+
+- `steer` content goes into the next model request, also during a tool call.
+- `follow_up` content waits until the model would end the run, after all `steer` content.
+- Content that arrives before the run starts goes into the first model request, after the prompt.
+- A call after the run ended raises `RunNotActiveError`. The application keeps such content itself.
+- A call with an empty content sequence raises `AgentRunInputError`.
+
+```python
+async with agent.stream('Fix the tests.', deps=deps) as events:
+    async for event in events:
+        if user_typed_a_correction():
+            events.steer('Use the v2 API.')
+        render(event)
+```
+
+`OvidAgent.stream(..., pending=...)` takes content that arrived after an earlier run of the conversation ended.
+The first model request carries each item as a user prompt part before the prompt, and the journal records it in that request.
+The Ovid servers use it for [late steering content](server.md#steering).
+
+### App entries
+
+An `AppEntryPart` keeps application state in the history, and the model never receives it.
+`OvidAgent.run(..., entries=...)` and `OvidAgent.stream(..., entries=...)` add one request message with the entries.
+That message starts `RunResult.messages`, after the closing request of interrupted calls, and the journal records it in the first step.
+Later runs keep the message in `RunResult.history` and leave it out of each model request.
+A history processor that replaces the model messages also removes the earlier app entries from `RunResult.history`, because their positions are then unknown.
+
+```python
+from ovid_core.messages import AppEntryPart
+
+result = await agent.run('Fix the tests.', deps=deps, entries=(AppEntryPart(entry_type='bookmark', data={'line': 3}),))
+```
 
 ### Deferred runs
 

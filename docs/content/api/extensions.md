@@ -176,14 +176,26 @@ A run without a stream accepts the events and does not show them.
 Sync code cannot send events, because both methods are async.
 [Events](runtime.md#tool-progress-and-capability-events) describes the stream events.
 
+`context.enqueue(content, *, priority='asap')` sends user content to the model during the run.
+`content` is a `str` or a sequence of `UserContent` items.
+
+- `priority='asap'` puts the content into the next model request, directly after the return of this call.
+- `priority='when_idle'` waits until the model would end the run, and then gives the model one more turn.
+
+The method returns the `enqueue_id` of the `MessagesEnqueuedEvent` that the stream emits when the content enters the history.
+It returns `None` when `events` is `None`, because no run can receive the content.
+
 ### `ToolEventSink`
 
-A protocol with two async methods:
+A protocol with these methods:
 
-- `progress(message: str, *, progress: float | None = None, data: JsonValue = None) -> None`
-- `emit(event: str, payload: JsonValue) -> None`
+- `async progress(message: str, *, progress: float | None = None, data: JsonValue = None) -> None`
+- `async emit(event: str, payload: JsonValue) -> None`
+- `enqueue(content: str | Sequence[UserContent], *, priority: EnqueuePriority) -> str | None`
 
-The Pydantic AI adapter implements it with Pydantic AI `RunContext.emit`.
+`EnqueuePriority` is `Literal['asap', 'when_idle']`.
+
+The Pydantic AI adapter implements the events with Pydantic AI `RunContext.emit`, and `enqueue` with `RunContext.enqueue`.
 Pydantic AI accepts only a capability event from a tool of a deferred capability.
 The adapter therefore sends a capability event for such a tool and a custom event for all other tools.
 The stream gives the same Ovid event for both.

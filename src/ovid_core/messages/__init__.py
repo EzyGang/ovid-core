@@ -7,6 +7,7 @@ from ovid_core.messages.content import ToolFile as ToolFile
 from ovid_core.messages.content import UserContent as UserContent
 from ovid_core.messages.content import VideoUrl as VideoUrl
 from ovid_core.messages.models import AgentMessage as AgentMessage
+from ovid_core.messages.models import AppEntryPart as AppEntryPart
 from ovid_core.messages.models import CapabilityLoadCallPart as CapabilityLoadCallPart
 from ovid_core.messages.models import CapabilityLoadReturnPart as CapabilityLoadReturnPart
 from ovid_core.messages.models import CompactionPart as CompactionPart

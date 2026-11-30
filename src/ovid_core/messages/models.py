@@ -119,6 +119,14 @@ class OpaqueResponsePart(BaseModel):
     payload: dict[str, JsonValue]
 
 
+class AppEntryPart(BaseModel):
+    """Keep application state in the history. The model never receives this part."""
+
+    kind: Literal['app_entry'] = 'app_entry'
+    entry_type: str = Field(min_length=1)
+    data: JsonValue = None
+
+
 MessagePart = Annotated[
     SystemPromptPart
     | UserPromptPart
@@ -134,7 +142,8 @@ MessagePart = Annotated[
     | CapabilityLoadReturnPart
     | RetryPromptPart
     | OpaqueRequestPart
-    | OpaqueResponsePart,
+    | OpaqueResponsePart
+    | AppEntryPart,
     Field(discriminator='kind'),
 ]
 
@@ -147,6 +156,7 @@ _REQUEST_PART_KINDS = frozenset(
         'capability_load_return',
         'retry_prompt',
         'opaque_request',
+        'app_entry',
     }
 )
 _RESPONSE_PART_KINDS = frozenset(
@@ -191,8 +201,15 @@ class AgentMessage(BaseModel):
             raise ValueError('response messages require request_usage')
         if self.role == 'request' and self.state not in ('complete', 'interrupted'):
             raise ValueError('request messages can only be complete or interrupted')
+        if self.holds_app_entries and any(part.kind != 'app_entry' for part in self.parts):
+            raise ValueError('a message with an app entry can only contain app entries')
 
         return self
+
+    @property
+    def holds_app_entries(self) -> bool:
+        """Whether the message holds app entries, which the model never receives."""
+        return any(part.kind == 'app_entry' for part in self.parts)
 
 
 def pending_tool_calls(messages: Sequence[AgentMessage]) -> tuple[ToolCallPart, ...]:

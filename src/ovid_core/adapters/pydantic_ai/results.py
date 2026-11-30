@@ -1,6 +1,8 @@
 import asyncio
 import json
+import operator
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType
 
 from pydantic import ValidationError
@@ -8,7 +10,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolRequests
 
-from ovid_core.adapters.pydantic_ai._deferred_tools import InterruptedCalls, deferred_requests_from_pydantic
+from ovid_core.adapters.pydantic_ai._deferred_tools import deferred_requests_from_pydantic
 from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic
 from ovid_core.adapters.pydantic_ai.usage import usage_from_pydantic
 from ovid_core.errors import ContextWindowError, ProviderError, UsageLimitError
@@ -26,14 +28,29 @@ from ovid_core.tools.models import ToolApproval
 from ovid_core.usage.models import Usage
 
 
+@dataclass(frozen=True, slots=True)
+class RunTranscript:
+    """The history that a run continues, and the messages that start the run delta before the Pydantic AI messages.
+
+    `upstream` holds the message objects that Pydantic AI received for `history`. While the run keeps these objects,
+    the result history puts the messages with app entries of `history` back between them.
+    A history processor replaces them, and the result history then follows Pydantic AI.
+    `None` always keeps `history`, because the closing request of interrupted calls must start the delta.
+    """
+
+    history: tuple[AgentMessage, ...] = ()
+    upstream: tuple[ModelMessage, ...] | None = ()
+    leading: tuple[AgentMessage, ...] = ()
+
+
 def result_from_pydantic[Output](
     value: AgentRunResult[Output] | AgentRunResult[Output | PydanticDeferredToolRequests],
     *,
     approvals: Mapping[str, ToolApproval] = MappingProxyType({}),
-    interrupted: InterruptedCalls | None = None,
+    transcript: RunTranscript = RunTranscript(),
 ) -> RunResult[Output] | DeferredRunResult:
     try:
-        messages, history = _run_messages(value.new_messages(), value.all_messages(), interrupted)
+        messages, history = _run_messages(value.new_messages(), value.all_messages(), transcript)
         request_usage = tuple(
             message.request_usage
             for message in messages
@@ -75,7 +92,7 @@ def partial_from_pydantic(
     run_id: RunId,
     conversation_id: ConversationId,
     usage: Usage,
-    interrupted: InterruptedCalls | None,
+    transcript: RunTranscript,
 ) -> PartialRunResult | None:
     """Build the transcript of a failed run from the messages that `capture_run_messages` kept.
 
@@ -85,7 +102,7 @@ def partial_from_pydantic(
     if not run_messages:
         return None
 
-    messages, history = _run_messages(run_messages, captured, interrupted)
+    messages, history = _run_messages(run_messages, captured, transcript)
     outcome, error_type, text = _ending(error)
     boundary = _boundary(run_id, conversation_id, outcome, text)
 
@@ -104,16 +121,23 @@ def partial_from_pydantic(
 def _run_messages(
     new_messages: Sequence[ModelMessage],
     all_messages: Sequence[ModelMessage],
-    interrupted: InterruptedCalls | None,
+    transcript: RunTranscript,
 ) -> tuple[tuple[AgentMessage, ...], tuple[AgentMessage, ...]]:
-    """Return the run delta and the history. The closing request of interrupted calls starts the delta."""
-    messages = tuple(message_from_pydantic(message) for message in new_messages)
-    if interrupted is None:
-        return messages, tuple(message_from_pydantic(message) for message in all_messages)
+    """Return the run delta and the history."""
+    messages = (*transcript.leading, *map(message_from_pydantic, new_messages))
+    earlier = all_messages[: len(all_messages) - len(new_messages)]
+    upstream = transcript.upstream
+    if upstream is None:
+        return messages, (*transcript.history, *messages)
+    if len(earlier) != len(upstream) or not all(map(operator.is_, earlier, upstream, strict=True)):
+        return messages, (*map(message_from_pydantic, earlier), *messages)
 
-    messages = (interrupted.closing, *messages)
+    kept = iter(earlier)
+    history = (
+        message if message.holds_app_entries else message_from_pydantic(next(kept)) for message in transcript.history
+    )
 
-    return messages, (*interrupted.history, *messages)
+    return messages, (*history, *messages)
 
 
 def _ending(error: BaseException) -> tuple[RunOutcome, str, str]:

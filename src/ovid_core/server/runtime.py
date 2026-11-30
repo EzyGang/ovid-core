@@ -52,14 +52,9 @@ class _AgentServerRuntime:
         self._global_limit = asyncio.Semaphore(config.max_concurrency)
         self._agent_limits: dict[str, asyncio.Semaphore] = {}
 
-    def start(
-        self,
-        agent_id: str,
-        owner: _ConnectionOwner | None,
-        tasks: asyncio.TaskGroup,
-        execute: Callable[[_ActiveRun], Awaitable[None]],
-    ) -> _ActiveRun:
-        return self._active_runs.start(agent_id, owner, tasks, execute)
+    @property
+    def runs(self) -> _ActiveRuns:
+        return self._active_runs
 
     async def events(
         self,
@@ -151,7 +146,9 @@ class _AgentServerRuntime:
                         conversation_id=session.conversation_id,
                         run_id=active.run_id,
                         journal=session.journal,
+                        pending=self._active_runs.take_pending(session.conversation_id),
                     ) as stream:
+                        active.stream = stream
                         yield stream
                 except (Exception, asyncio.CancelledError) as error:
                     partial = _stopped_partial(
@@ -208,13 +205,13 @@ class _AgentServerRuntime:
                     journal=journal,
                 )
 
-    async def cancel(self, agent_id: str, run_id: RunId, context: RequestContext) -> None:
+    async def principal(self, agent_id: str, context: RequestContext) -> str:
         registration = self._registration(agent_id)
         async with asyncio.timeout(self._timeout(registration)):
             authorization = await self._authorize(context, registration.id)
             if not authorization.allowed or authorization.principal is None:
                 raise _AuthorizationDeniedError
-            self._active_runs.cancel(run_id, agent_id, authorization.principal)
+            return authorization.principal
 
     async def cancel_owned(self, run_id: RunId, owner: _ConnectionOwner) -> None:
         await self._active_runs.cancel_owned(run_id, owner)

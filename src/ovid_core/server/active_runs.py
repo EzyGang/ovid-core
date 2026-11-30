@@ -1,17 +1,27 @@
 import asyncio
+import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast
 
+from ovid_core.agent_runtime import AgentStream
+from ovid_core.errors import RunNotActiveError
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.contracts import AuthorizationResult
-from ovid_core.server.errors import _ConversationBusyError
+from ovid_core.server.errors import _ConversationBusyError, _SteerQueueFullError
+from ovid_core.server.models import RequestContent, RunSteerRequest, RunSteerResponse
 
 
 class _ConnectionOwner:
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class _PrincipalOwner:
+    agent_id: str
+    principal: str
 
 
 @dataclass(slots=True)
@@ -23,17 +33,33 @@ class _ActiveRun:
     authorization: AuthorizationResult | None = None
     conversation_id: ConversationId | None = None
     task: asyncio.Task[Any] | None = None
+    stream: AgentStream[Any] | None = None
     cancelled: bool = False
     terminal: bool = False
     persisted: bool = False
     commit: asyncio.Future[None] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _EndedRun:
+    agent_id: str
+    owner: _ConnectionOwner | None
+    authorization: AuthorizationResult | None
+    conversation_id: ConversationId
+
+
 class _ActiveRuns:
+    """Track active runs, and keep steering content for the conversations of recently ended runs.
+
+    The record of ended runs keeps the last 1024 runs, and each conversation keeps at most 32 pending contents.
+    """
+
     def __init__(self) -> None:
         self._runs: dict[RunId, _ActiveRun] = {}
         self._conversations: dict[ConversationId, RunId] = {}
         self._commits: set[asyncio.Future[None]] = set()
+        self._ended: dict[RunId, _EndedRun] = {}
+        self._pending: dict[ConversationId, list[RequestContent]] = {}
 
     def start(
         self,
@@ -89,6 +115,11 @@ class _ActiveRuns:
     def _finish(self, active: _ActiveRun) -> None:
         self._runs.pop(active.run_id, None)
         if active.conversation_id is not None:
+            self._ended[active.run_id] = _EndedRun(
+                active.agent_id, active.owner, active.authorization, active.conversation_id
+            )
+            if len(self._ended) > 1024:
+                del self._ended[next(iter(self._ended))]
             self._release(active.conversation_id, active.commit)
             active.conversation_id = None
         if not active.done.done():
@@ -109,14 +140,37 @@ class _ActiveRuns:
 
     def cancel(self, run_id: RunId, agent_id: str, principal: str) -> None:
         active = self._runs.get(run_id)
-        if (
-            active is not None
-            and active.agent_id == agent_id
-            and active.owner is None
-            and active.authorization is not None
-            and active.authorization.principal == principal
-        ):
+        if active is not None and _owns(_PrincipalOwner(agent_id, principal), active):
             self._cancel(active)
+
+    def steer(
+        self,
+        run_id: RunId,
+        request: RunSteerRequest,
+        caller: _ConnectionOwner | _PrincipalOwner,
+    ) -> RunSteerResponse:
+        """Send the content to the stream of the run, or keep it for the next run of the conversation.
+
+        An unknown run and a run of another owner get the same error, so a caller cannot find the runs of others.
+        """
+        active = self._runs.get(run_id)
+        if active is not None and active.stream is not None and _owns(caller, active):
+            send = active.stream.steer if request.mode == 'steer' else active.stream.follow_up
+            with suppress(RunNotActiveError):
+                return RunSteerResponse(enqueue_id=send(request.content), queued=False)
+
+        run = active if active is not None and active.conversation_id is not None else self._ended.get(run_id)
+        if run is None or run.conversation_id is None or not _owns(caller, run):
+            raise RunNotActiveError('Run is not active')
+        pending = self._pending.setdefault(run.conversation_id, [])
+        if len(pending) >= 32:
+            raise _SteerQueueFullError
+        pending.append(request.content)
+
+        return RunSteerResponse(enqueue_id=str(uuid.uuid7()), queued=True)
+
+    def take_pending(self, conversation_id: ConversationId) -> tuple[RequestContent, ...]:
+        return tuple(self._pending.pop(conversation_id, ()))
 
     async def cancel_owned(self, run_id: RunId, owner: _ConnectionOwner) -> None:
         active = self._runs.get(run_id)
@@ -139,3 +193,16 @@ class _ActiveRuns:
         for active in active_runs:
             self._cancel(active)
         await asyncio.gather(*(asyncio.shield(active.done) for active in active_runs))
+
+
+def _owns(caller: _ConnectionOwner | _PrincipalOwner, run: _ActiveRun | _EndedRun) -> bool:
+    """A stdio run belongs to its connection. An HTTP run belongs to its agent and authorized principal."""
+    if isinstance(caller, _ConnectionOwner):
+        return run.owner is caller
+
+    return (
+        run.owner is None
+        and run.agent_id == caller.agent_id
+        and run.authorization is not None
+        and run.authorization.principal == caller.principal
+    )

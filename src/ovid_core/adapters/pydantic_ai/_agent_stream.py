@@ -13,12 +13,13 @@ from pydantic_ai.messages import (
 from pydantic_ai.run import AgentRunResult, AgentRunResultEvent
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
-from ovid_core.adapters.pydantic_ai._deferred_tools import InterruptedCalls
 from ovid_core.adapters.pydantic_ai._request_parts import tool_content_from_pydantic, tool_metadata_from_pydantic
+from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
 from ovid_core.adapters.pydantic_ai._stream_events import StreamEventTranslator
-from ovid_core.adapters.pydantic_ai.results import partial_from_pydantic, result_from_pydantic
+from ovid_core.adapters.pydantic_ai.results import RunTranscript, partial_from_pydantic, result_from_pydantic
 from ovid_core.agent_runtime import AgentStream
 from ovid_core.errors import AgentRunError, OvidCoreError
+from ovid_core.messages.content import UserContent
 from ovid_core.runtime.events import (
     AgentEvent,
     ModelRequestStartedEvent,
@@ -45,14 +46,16 @@ class PydanticAIStream[Output](AgentStream[Output]):
         run_id: RunId,
         conversation_id: ConversationId,
         approvals: Mapping[str, ToolApproval],
-        interrupted: InterruptedCalls | None,
+        transcript: RunTranscript,
+        steering: SteeringCapability[Any],
         stream_thinking: bool,
     ) -> None:
         self._events = events
         self._run_id = run_id
         self._conversation_id = conversation_id
         self._approvals = approvals
-        self._interrupted = interrupted
+        self._transcript = transcript
+        self._steering = steering
         self._pending: deque[AgentEvent] = deque(
             (RunStartedEvent(run_id=run_id, conversation_id=conversation_id, sequence=0),)
         )
@@ -79,6 +82,12 @@ class PydanticAIStream[Output](AgentStream[Output]):
     def partial(self) -> PartialRunResult | None:
         return self._partial
 
+    def steer(self, content: str | Sequence[UserContent]) -> str:
+        return self._steering.enqueue(content, 'asap')
+
+    def follow_up(self, content: str | Sequence[UserContent]) -> str:
+        return self._steering.enqueue(content, 'when_idle')
+
     def record_failure(self, captured: Sequence[ModelMessage], error: BaseException, usage: Usage) -> None:
         self._partial = partial_from_pydantic(
             captured,
@@ -86,7 +95,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
             run_id=self._run_id,
             conversation_id=self._conversation_id,
             usage=usage,
-            interrupted=self._interrupted,
+            transcript=self._transcript,
         )
 
     def __aiter__(self) -> PydanticAIStream[Output]:
@@ -176,7 +185,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
         )
 
     def _result_events(self, value: AgentRunResult[Output]) -> tuple[AgentEvent, ...]:
-        result = result_from_pydantic(value, approvals=self._approvals, interrupted=self._interrupted)
+        result = result_from_pydantic(value, approvals=self._approvals, transcript=self._transcript)
         self._result = result
         request_usage = next(
             (

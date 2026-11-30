@@ -31,6 +31,8 @@ from ovid_core import (
 )
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
+from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
+from ovid_core.adapters.pydantic_ai.results import RunTranscript
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent
@@ -226,7 +228,8 @@ async def test_multiple_response_parts_share_one_model_request_event() -> None:
         run_id=RUN_ID,
         conversation_id=CONVERSATION_ID,
         approvals={},
-        interrupted=None,
+        transcript=RunTranscript(),
+        steering=SteeringCapability[Any](()),
         stream_thinking=True,
     )
 

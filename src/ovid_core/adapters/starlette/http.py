@@ -20,6 +20,8 @@ _SERVER_ERROR_STATUS = {
     'timeout': HTTPStatus.GATEWAY_TIMEOUT,
     'agent_run_failed': HTTPStatus.BAD_GATEWAY,
     'provider_error': HTTPStatus.BAD_GATEWAY,
+    'run_not_active': HTTPStatus.NOT_FOUND,
+    'steer_queue_full': HTTPStatus.TOO_MANY_REQUESTS,
 }
 
 

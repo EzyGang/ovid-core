@@ -237,6 +237,34 @@ This check comes before the resume checks and before recovery, so nothing is wri
 A key in a different conversation does not count.
 A run that wrote no journal entry did not store its key.
 
+### Steering
+
+A client can send user content to a run with a steer request.
+The native HTTP server and the stdio server accept these models from `ovid_core.server.models`:
+
+| Model | Fields |
+| --- | --- |
+| `RunSteerRequest` | `content`: a non-empty `str` or a non-empty `UserContent` tuple, `mode: Literal['steer', 'follow_up']` |
+| `RunSteerResponse` | non-empty `enqueue_id`, `queued: bool` |
+
+The content has the same rules as the `AgentRunRequest` prompt.
+A URL item with `force_download='allow-local'` makes the request invalid.
+
+For an active run, the server calls `AgentStream.steer` or `AgentStream.follow_up` and returns `queued=False`.
+The run stream then emits a `messages_enqueued` event with the same `enqueue_id`.
+
+For a run that ended, the server keeps the content for the next run of the conversation and returns `queued=True`:
+
+- The server remembers the last 1024 runs that ended.
+- Each conversation keeps at most 32 pending contents. Another steer request gets `steer_queue_full`.
+- The next run of the conversation, on any connection, puts the pending contents into its first model request, before the prompt, in arrival order.
+- The journal records them in that request. `steer` and `follow_up` contents are delivered in the same way.
+- The server keeps the pending contents only in memory. They are lost when the server process stops.
+
+A run belongs to the stdio connection that started it, or to the agent and the authorized principal of an HTTP request.
+An unknown run ID, a run that another owner started, and a run that ended before the last 1024 runs all get `run_not_active`.
+One error code for these cases prevents a client from finding the run IDs of other owners.
+
 ## Registration and callbacks
 
 Import from `ovid_core.server.contracts`.
@@ -386,6 +414,10 @@ serve(app, config=ServerConfig())
 | `GET /ready` | Returns `ok`, or `not_ready` with HTTP 503 when the readiness callback returns false. |
 | `POST /agents/{agent_id}/events` | Accepts `AgentRunRequest` JSON and returns an SSE stream. |
 | `DELETE /agents/{agent_id}/runs/{run_id}` | Requests cancellation of an active run that belongs to the authorized principal. |
+| `POST /agents/{agent_id}/runs/{run_id}/steer` | Accepts `RunSteerRequest` JSON and returns `RunSteerResponse`. [Steering](#steering) describes the contract. |
+
+A steer request has the same principal check as a cancellation request.
+`run_not_active` returns HTTP 404, and `steer_queue_full` returns HTTP 429.
 
 Requests require `Content-Type: application/json`. Body size must not exceed `max_body_bytes`.
 
@@ -490,6 +522,7 @@ Import from `ovid_core.server.stdio_models`. Every request has `version=1` and n
 | `StdioRunRequest` | `type='run'`, non-empty `agent_id`, `request: AgentRunRequest` |
 | `StdioCommandRequest` | `type='command'`, non-empty `command_id`, `arguments: JsonValue=None` |
 | `StdioCancelRequest` | `type='cancel'`, non-empty `target_request_id` |
+| `StdioSteerRequest` | `type='steer'`, `run_id: RunId`, and the `RunSteerRequest` fields |
 
 `StdioRequest` is the discriminated union on `type`.
 
@@ -503,6 +536,7 @@ Every response has `version=1` and `request_id: str | None`.
 | `StdioEventResponse` | `type='event'`, `event: AgentEvent` |
 | `StdioRunResultResponse` | `type='run_result'`, `result: AgentRunResponse` |
 | `StdioCommandResultResponse` | `type='command_result'`, JSON `result` |
+| `StdioSteerResultResponse` | `type='steer_result'`, `result: RunSteerResponse` |
 | `StdioErrorResponse` | `type='error'`, `error: ServerErrorResponse` |
 
 `StdioResponse` is their union. Initialization enumerates registrations. A run may emit multiple event responses and exactly one final result or error response. Commands return one command result or error.
@@ -513,7 +547,8 @@ A `StdioRunRequest` with `request.answers` resumes the paused run on the same `c
 Because runs on one connection execute in FIFO order, a resume that follows a paused run starts after the server stores that run.
 
 Runs and commands execute in FIFO order.
-Initialization and cancellation requests remain available while a run executes.
+Initialization, cancellation, and steer requests remain available while a run executes.
+A steer request gets one steer result or error response at once. [Steering](#steering) describes the contract.
 A cancellation request targets only a run request from the same stdio connection.
 The target can be a queued run or a run before streaming starts.
 The stdio server does not repeat authorization or compare principals for cancellation requests.

@@ -2,6 +2,7 @@ from dataclasses import fields
 
 from pydantic_ai.messages import (
     AgentStreamEvent,
+    EnqueuedMessagesEvent,
     ModelResponsePart,
     ModelResponsePartDelta,
     NativeToolCallPart,
@@ -28,6 +29,7 @@ from ovid_core.adapters.pydantic_ai._response_parts import native_tool_return_fr
 from ovid_core.runtime.events import (
     AgentEvent,
     CapabilityEvent,
+    MessagesEnqueuedEvent,
     ProviderRetryEvent,
     TextDeltaEvent,
     ThinkingDeltaEvent,
@@ -77,6 +79,15 @@ class StreamEventTranslator:
             return (self._provider_retry(event),)
         if isinstance(event, PydanticCapabilityEvent):
             return (self._capability_event(event),)
+        if isinstance(event, EnqueuedMessagesEvent):
+            return (
+                MessagesEnqueuedEvent(
+                    run_id=self._run_id,
+                    conversation_id=self._conversation_id,
+                    sequence=self.next_sequence(),
+                    enqueue_id=event.enqueue_id,
+                ),
+            )
 
         return ()
 
