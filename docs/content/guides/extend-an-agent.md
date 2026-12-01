@@ -360,7 +360,7 @@ Hooks should avoid logging raw arguments or results when those values may contai
 
 ## Add provider-native capabilities
 
-`ProviderCapability` represents model features that should remain provider-native rather than becoming fake local tools:
+`ProviderCapability` configures model features that the provider runs, and the upstream local tools for web search and web fetch:
 
 ```python
 from ovid_core.capabilities.integrations import (
@@ -384,6 +384,14 @@ web_search = ProviderCapability[AppDeps](
 ```
 
 The adapter maps supported configurations to Pydantic AI capabilities. Availability still depends on the selected provider and model. Unsupported integration construction fails at agent build time instead of silently degrading.
+
+Web search and web fetch have a `strategy` field:
+
+- `native` (the default) uses only the provider-run tool.
+- `local` always uses the upstream local tool. Web search uses DuckDuckGo. Web fetch blocks private addresses and returns Markdown.
+- `auto` uses the provider-run tool when the model supports it, and the local tool otherwise.
+
+The local tools need the `ovid-core[web-search]` or `ovid-core[web-fetch]` extra.
 
 Available configuration covers thinking, web search, web fetch, image generation, X search, tool search, OpenAI compaction, and Anthropic compaction. See the [extension API](../api/extensions.md#provider-capabilities) for every field.
 

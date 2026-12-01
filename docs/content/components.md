@@ -83,6 +83,15 @@ uv add 'ovid-core[server-ag-ui]'
 
 This option also installs the HTTP server dependencies.
 
+Install the optional local web search or local web fetch:
+
+```bash
+uv add 'ovid-core[web-search]'
+uv add 'ovid-core[web-fetch]'
+```
+
+The `web-search` option adds the DuckDuckGo client. The `web-fetch` option adds the HTML-to-Markdown converter.
+
 Some providers need an additional provider SDK. Add the applicable Pydantic AI provider option to your application.
 
 ## Model factory options
