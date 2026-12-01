@@ -20,15 +20,7 @@ if TYPE_CHECKING:
 
 _URL = re.compile(r'([a-z][a-z0-9+.-]+)://(.*)', re.IGNORECASE | re.DOTALL)
 _LINES = re.compile(r'(.+):([1-9][0-9]*)(?:([-+])([1-9][0-9]*))?', re.DOTALL)
-_MAGIC = (
-    (b'%PDF-', 'application/pdf'),
-    (b'PK\x03\x04', 'application/zip'),
-    (b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', 'application/x-ole-storage'),
-    (b'\x89PNG\r\n\x1a\n', 'image/png'),
-    (b'\xff\xd8\xff', 'image/jpeg'),
-    (b'GIF87a', 'image/gif'),
-    (b'GIF89a', 'image/gif'),
-)
+_SNIFF_LIMIT = 8192
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +42,8 @@ class ResourceRouter:
 
     The router takes the handlers of the app and of the capabilities. A handler of a capability serves reads only while
     that capability is active, so a deferred capability must load first. `prefer` maps a scheme, a media type, or an
-    extension to the handler ID that serves it when two handlers claim it.
+    extension to the handler ID that serves it when two handlers claim it. For content detection, the key is the IDs of
+    the matching format handlers, sorted and joined with `|`.
     """
 
     def __init__(
@@ -72,6 +65,9 @@ class ResourceRouter:
             for capability in capabilities
             for handler in (*capability.contributions.resource_schemes, *capability.contributions.content_formats)
         }
+        unique = {handler.id: handler for handler in self._formats.values() if handler.sniff_bytes > 0}
+        self._sniffers = tuple(handler for _, handler in sorted(unique.items()))
+        self._prefer = prefer
 
     def target(self, path: str, request: ResourceRequest, run: RunContext[Any]) -> ResourceTarget:
         match = _URL.fullmatch(path)
@@ -131,13 +127,12 @@ class ResourceRouter:
     ) -> Resource | None:
         run = context.run
         format = self._format(PurePosixPath(target.url).suffix.lower(), run)
-        if format is None and not any(self._format(media_type, run) for _, media_type in _MAGIC):
+        sniffers = self._active_sniffers(run) if format is None else ()
+        if format is None and not sniffers:
             return None
 
         source = await handler.open_source(target.url, limits, context)
-        if format is None:
-            head = await source.head(16)
-            format = self._format(next((kind for prefix, kind in _MAGIC if head.startswith(prefix)), None), run)
+        format = format or await self._matched(sniffers, source, target.url)
         if format is None:
             return None
 
@@ -156,15 +151,43 @@ class ResourceRouter:
 
         media_type = resource.content_type.split(';', 1)[0].strip().lower()
         run = context.run
-        format = self._format(media_type, run) or self._format(PurePosixPath(target.url).suffix.lower(), run)
+        source = ResourceSource(name=target.url, size=len(resource.data), data=resource.data, media_type=media_type)
+        format = (
+            self._format(media_type, run)
+            or self._format(PurePosixPath(target.url).suffix.lower(), run)
+            or await self._matched(self._active_sniffers(run), source, target.url)
+        )
         if format is None:
             raise ResourceReadError('unsupported', f'No format handler reads `{media_type}`')
 
-        source = ResourceSource(name=target.url, size=len(resource.data), data=resource.data, media_type=media_type)
         return await _rendered(format, source, target.request, limits, context)
 
-    def _format(self, key: str | None, run: RunContext[Any]) -> FormatHandler | None:
-        handler = self._formats.get(key) if key is not None else None
+    def _active_sniffers(self, run: RunContext[Any]) -> tuple[FormatHandler, ...]:
+        return tuple(handler for handler in self._sniffers if self._active(handler, run))
+
+    async def _matched(
+        self, sniffers: tuple[FormatHandler, ...], source: ResourceSource, url: str
+    ) -> FormatHandler | None:
+        """Return the one sniffing format handler that matches the head of the source, in handler ID order."""
+        if not sniffers:
+            return None
+
+        head = await source.head(min(max(handler.sniff_bytes for handler in sniffers), _SNIFF_LIMIT))
+        matched = [handler for handler in sniffers if handler.matches(head)]
+        if len(matched) < 2:
+            return next(iter(matched), None)
+
+        key = '|'.join(handler.id for handler in matched)
+        preferred = next((handler for handler in matched if handler.id == self._prefer.get(key)), None)
+        if preferred is None:
+            names = ', '.join(f'`{handler.id}`' for handler in matched)
+            message = f'The format handlers {names} all match `{url}`. Name one handler ID in resource_prefer[{key!r}].'
+            raise ResourceReadError('unsupported', message)
+
+        return preferred
+
+    def _format(self, key: str, run: RunContext[Any]) -> FormatHandler | None:
+        handler = self._formats.get(key)
         if handler is None or not self._active(handler, run):
             return None
 

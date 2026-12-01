@@ -48,10 +48,15 @@ class FileSchemeHandler(SchemeHandler, Protocol):
 
 
 class FormatHandler(Protocol):
-    """Render the bytes of one content format.
+    """Detect and render the bytes of one content format.
 
     `media_types` are lowercase media types. `extensions` are lowercase file extensions with the leading dot.
     `render` must keep pages, rows, and columns in `limits`, and set `next_offset` after a cut.
+
+    The handler detects its own content. `sniff_bytes` is the number of head bytes that `matches` needs, at most 8192.
+    A handler with `sniff_bytes == 0` does not detect content, and the router never calls its `matches`.
+    `matches` can use a maintained detector, such as `puremagic` in Python or the Rust `infer` crate.
+    A ZIP-based format must look inside the container, not only at the `PK\\x03\\x04` signature.
     """
 
     @property
@@ -69,6 +74,14 @@ class FormatHandler(Protocol):
     @property
     @abstractmethod
     def operations(self) -> tuple[str, ...]: ...
+
+    @property
+    @abstractmethod
+    def sniff_bytes(self) -> int: ...
+
+    @abstractmethod
+    def matches(self, head: bytes) -> bool:
+        """Return `True` when `head`, the first bytes of a source, has the content format of this handler."""
 
     @abstractmethod
     async def render(

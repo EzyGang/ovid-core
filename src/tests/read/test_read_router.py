@@ -111,52 +111,81 @@ async def test_unknown_schemes_and_missing_formats_are_unsupported() -> None:
         await router.read(target, LIMITS, context)
 
 
-async def test_scheme_bytes_use_the_media_type_then_the_url_extension() -> None:
+async def test_scheme_bytes_use_the_media_type_then_the_url_extension_then_detection() -> None:
     by_type = FakeScheme('typed', 'typed', resource=Resource(data=PDF, content_type='Application/PDF; v=1'))
     by_extension = FakeScheme('named', 'named', resource=Resource(data=PDF, content_type='application/octet-stream'))
+    by_content = FakeScheme('raw', 'raw', resource=Resource(data=PDF, content_type='application/octet-stream'))
     pages = FakePages()
-    router = ResourceRouter(schemes=(by_type, by_extension), formats=(pages,))
+    router = ResourceRouter(schemes=(by_type, by_extension, by_content), formats=(pages,))
     context = read_context()
 
     typed = await router.read(router.target('typed://a', ResourceRequest(), context.run), LIMITS, context)
     named = await router.read(router.target('named://a.PDF', ResourceRequest(), context.run), LIMITS, context)
+    sniffed = await router.read(router.target('raw://a', ResourceRequest(), context.run), LIMITS, context)
 
-    assert (typed.text, typed.immutable, named.text) == ('one\ntwo', True, 'one\ntwo')
+    assert (typed.text, typed.immutable, named.text, sniffed.text) == ('one\ntwo', True, 'one\ntwo', 'one\ntwo')
     assert [(source.name, source.media_type, source.size) for source in pages.calls] == [
         ('typed://a', 'application/pdf', len(PDF)),
         ('named://a.PDF', 'application/octet-stream', len(PDF)),
+        ('raw://a', 'application/octet-stream', len(PDF)),
     ]
+    assert pages.heads == [b'%PDF-']
 
 
-async def test_magic_detection_reads_only_the_head_of_a_lazy_source() -> None:
-    text = b'plain text\n' * 100
+async def test_detection_reads_only_the_sniff_bytes_of_a_lazy_source() -> None:
+    text = b'plain text\n' * 1000
     files = FakeFiles({'report': PDF, 'notes': text, 'huge': PDF})
     pages = FakePages()
     router = ResourceRouter(schemes=(files,), formats=(pages,))
+    wide = FakeFiles({'notes': text})
+    wide_router = ResourceRouter(schemes=(wide,), formats=(FakePages(sniff_bytes=100_000),))
     context = read_context()
 
     sniffed = await router.read(router.target('report', ResourceRequest(), context.run), LIMITS, context)
     plain = await router.read(router.target('notes', ResourceRequest(), context.run), LIMITS, context)
     large = router.target('huge', ResourceRequest(), context.run)
+    await wide_router.read(wide_router.target('notes', ResourceRequest(), context.run), LIMITS, context)
 
     assert sniffed.text == 'one\ntwo'
-    assert files.streams['report'].bytes_read == 2 * len(PDF)
+    assert files.streams['report'].bytes_read == 5 + len(PDF)
     assert (plain.text, plain.immutable) == (text.decode(), False)
-    assert files.streams['notes'].bytes_read == 16
+    assert files.streams['notes'].bytes_read == 5
+    assert wide.streams['notes'].bytes_read == 8192
     assert [url for url, _ in files.resolved] == ['notes']
     with pytest.raises(ResourceReadError, match='over the input limit of 4 bytes'):
         await router.read(large, ResourceLimits(input_bytes=4), context)
-    assert files.streams['huge'].bytes_read == len(PDF)
+    assert files.streams['huge'].bytes_read == 5
 
 
-async def test_local_files_skip_magic_bytes_without_a_magic_format() -> None:
-    files = FakeFiles({'data': b'a,b'})
-    router = ResourceRouter(schemes=(files,), formats=(FakeSheet(),))
+async def test_several_matching_formats_need_resource_prefer_with_the_joined_handler_ids() -> None:
+    pages = FakePages()
+    alternative = FakePages(id='alt.pages', media_types=('application/x-alt',), extensions=('.alt',))
+    files = FakeFiles({'report': PDF})
     context = read_context()
+    plain = ResourceRouter(schemes=(files,), formats=(pages, alternative))
+    preferred = ResourceRouter(schemes=(files,), formats=(pages, alternative), prefer={'alt.pages|pages': 'alt.pages'})
 
-    resource = await router.read(router.target('data', ResourceRequest(), context.run), LIMITS, context)
+    with pytest.raises(ResourceReadError, match=r"`alt.pages`, `pages` all match `report`.*\['alt.pages\|pages'\]"):
+        await plain.read(plain.target('report', ResourceRequest(), context.run), LIMITS, context)
+    resource = await preferred.read(preferred.target('report', ResourceRequest(), context.run), LIMITS, context)
 
-    assert resource.text == 'a,b'
+    assert resource.text == 'one\ntwo'
+    assert (len(alternative.calls), pages.calls) == (1, [])
+
+
+async def test_formats_without_sniff_bytes_are_never_asked() -> None:
+    sheet = FakeSheet()
+    alone = FakeFiles({'data': b'a,b'})
+    mixed = FakeFiles({'data': b'a,b'})
+    context = read_context()
+    alone_router = ResourceRouter(schemes=(alone,), formats=(sheet,))
+    mixed_router = ResourceRouter(schemes=(mixed,), formats=(sheet, FakePages()))
+
+    first = await alone_router.read(alone_router.target('data', ResourceRequest(), context.run), LIMITS, context)
+    second = await mixed_router.read(mixed_router.target('data', ResourceRequest(), context.run), LIMITS, context)
+
+    assert (first.text, second.text) == ('a,b', 'a,b')
+    assert (alone.streams, sheet.heads) == ({}, [])
 
 
 async def test_format_operations_must_be_declared() -> None:

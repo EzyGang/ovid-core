@@ -92,13 +92,19 @@ class FakeFiles:
 
 @dataclass(frozen=True, slots=True)
 class FakePages:
-    """Render form-feed separated pages, and keep the window within `limits.pages`."""
+    """Detect a `%PDF-` head, render form-feed separated pages, and keep the window within `limits.pages`."""
 
     id: str = 'pages'
     media_types: tuple[str, ...] = ('application/pdf',)
     extensions: tuple[str, ...] = ('.pdf',)
     operations: tuple[str, ...] = ('outline',)
+    sniff_bytes: int = 5
     calls: list[ResourceSource] = field(default_factory=list)
+    heads: list[bytes] = field(default_factory=list)
+
+    def matches(self, head: bytes) -> bool:
+        self.heads.append(head)
+        return head.startswith(b'%PDF-')
 
     async def render(
         self,
@@ -125,12 +131,18 @@ class FakePages:
 
 @dataclass(frozen=True, slots=True)
 class FakeSheet:
-    """Render comma separated rows, and keep the window within `limits.rows` and `limits.columns`."""
+    """Render comma separated rows, and keep the window within `limits.rows` and `limits.columns`. It does not sniff."""
 
     id: str = 'sheet'
     media_types: tuple[str, ...] = ('text/csv',)
     extensions: tuple[str, ...] = ('.csv',)
     operations: tuple[str, ...] = ()
+    sniff_bytes: int = 0
+    heads: list[bytes] = field(default_factory=list)
+
+    def matches(self, head: bytes) -> bool:
+        self.heads.append(head)
+        return True
 
     async def render(
         self,

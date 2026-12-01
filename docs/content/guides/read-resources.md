@@ -149,6 +149,10 @@ class SpreadsheetFormatHandler:
     media_types = ('text/csv',)
     extensions = ('.csv',)
     operations = ()
+    sniff_bytes = 0
+
+    def matches(self, head: bytes) -> bool:
+        return False
 
     async def render(
         self,
@@ -175,6 +179,13 @@ class SpreadsheetFormatHandler:
 `operations` names the values that the `operation` argument accepts.
 The router refuses an operation that the handler does not declare.
 
+The format handler detects its own content, and Ovid Core keeps no signature table.
+`sniff_bytes` is the number of head bytes that `matches(head)` needs.
+A handler with `sniff_bytes = 0` does not detect content, and the router never calls its `matches`.
+`matches` returns `True` when the head has the format of the handler.
+It can use a maintained detector, for example `puremagic` in Python or the `infer` crate in Rust.
+A ZIP-based format, such as DOCX or XLSX, must look inside the container, not only at the `PK\x03\x04` signature.
+
 `ResourceSource` gives the bytes of one local file or of one scheme resource.
 It has a `name`, a `size`, and an optional `media_type`.
 It holds bytes or a `ResourceStream`.
@@ -185,10 +196,15 @@ A `ResourceStream` implements `head(size)` and `read()`, and creating it must no
 The router selects a format handler in this sequence:
 
 1. For a `file`-backed scheme, it uses the extension of the path.
-2. If no format handler has that extension, it reads the first 16 bytes with `source.head(16)`. It compares them with a fixed table of PDF, ZIP container, OLE2, PNG, JPEG, and GIF signatures. Only the format handler reads all bytes.
-3. If no format handler has the detected media type, it calls `resolve`. Thus text files stay on the path of the file handler.
-4. For a scheme resource with `data`, it uses the `content_type` of the resource, and then the extension of the URL.
+2. If no format handler has that extension, it calls `open_source` and reads the head once. The head size is the largest `sniff_bytes` of the active sniffing handlers, and at most 8192 bytes.
+3. It calls `matches(head)` on each active handler with `sniff_bytes > 0`, in handler ID order. Only the selected format handler reads all bytes.
+4. If no handler matches, it calls `resolve`. Thus text files stay on the path of the file handler.
+5. For a scheme resource with `data`, it uses the `content_type` of the resource, then the extension of the URL, and then the same detection on the head of the data.
 
+When two or more handlers match, the router uses `resource_prefer`.
+The key is the IDs of the matching handlers, sorted and joined with `|`, for example `acme.docx|other.docx`.
+The value is the ID of the handler that renders the content.
+Without a matching entry, the read gives `unsupported` diagnostic text that names the matching handlers and the key.
 A scheme resource with `data` and no matching format handler gives `unsupported` diagnostic text.
 A format result is always immutable.
 
@@ -231,6 +247,7 @@ definition = AgentDefinition[AppDependencies, str](
 ```
 
 A key is a scheme name, a media type, or an extension with the leading dot.
+For content detection, a key is the sorted IDs of the matching format handlers, joined with `|`, as [Format handlers](#format-handlers) describes.
 Agent construction also fails for an invalid scheme, an invalid media type, an invalid extension, or a handler ID that is registered two times.
 
 ## Limits
