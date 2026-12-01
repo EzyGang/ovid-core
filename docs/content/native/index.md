@@ -252,3 +252,4 @@ The following guides contain direct API and agent-tool examples:
 - [workspace search](search.md)
 - [warm indexed FFF search](fff.md)
 - [AST search and rewrites](ast.md)
+- [documents and tables](documents.md)
