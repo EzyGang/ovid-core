@@ -131,6 +131,8 @@ When construction fails, the session closes all extensions that it created, in r
 
 An edit mode provider can name extension IDs in `required_operations`, next to `WorkspaceOperation` members.
 
+A document reader is a workspace extension that `DocumentsCapability` finds through `session.features`. Refer to [Write a document reader](documents.md#write-a-document-reader).
+
 `close()` closes the extensions in reverse registration order. Then it closes the native services and the native handle. When the `close()` of an extension fails, the session still closes the other extensions and the native handle. Then it raises the first error.
 
 ## Write a Rust extension

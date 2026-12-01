@@ -87,6 +87,7 @@ Each capability contributes a bounded set of tools:
 - `FffCapability` contributes `find_files`, indexed `grep`, and `multi_grep`.
 - `FffCapability` can also contribute native `glob`.
 - `AstCapability` contributes `ast_grep`, `ast_edit_preview`, and `ast_edit_apply`.
+- `DocumentsCapability` contributes `inspect_file`, `extract_document`, and `read_table`. Refer to [Documents and tables](documents.md).
 
 `WorkspaceFilesCapability` and `SearchCapability` tools are in the tool list from the first model request.
 `AstCapability` and `FffCapability` are deferred capabilities.
@@ -120,6 +121,7 @@ The name is the same as the capability ID:
 | `SearchCapability` | `ovid_native.search` |
 | `FffCapability` | `ovid_native.fff` |
 | `AstCapability` | `ovid_native.ast` |
+| `DocumentsCapability` | `ovid_native.documents` |
 
 Give the types to `AgentFactory` in the `capability_types` argument.
 Then `OvidConfig.capabilities` can add them.
@@ -165,6 +167,7 @@ It sees the wire name of the tool.
 | `SearchCapability` | `ovid_native.search` | `ovid_native.search.glob`, `ovid_native.search.grep` | `glob`, `grep` |
 | `FffCapability` | `ovid_native.fff` | `ovid_native.fff.glob`, `ovid_native.fff.find_files`, `ovid_native.fff.grep`, `ovid_native.fff.multi_grep` | `glob`, `find_files`, `grep`, `multi_grep` |
 | `AstCapability` | `ovid_native.ast` | `ovid_native.ast.grep`, `ovid_native.ast.edit_preview`, `ovid_native.ast.edit_apply` | `ast_grep`, `ast_edit_preview`, `ast_edit_apply` |
+| `DocumentsCapability` | `ovid_native.documents` | `ovid_native.documents.inspect_file`, `ovid_native.documents.extract_document`, `ovid_native.documents.read_table` | `inspect_file`, `extract_document`, `read_table` |
 
 The dynamic toolset IDs are `ovid_native.files.edit_mode`, `ovid_native.search.source`, `ovid_native.fff.source`, and `ovid_native.ast.source`.
 
