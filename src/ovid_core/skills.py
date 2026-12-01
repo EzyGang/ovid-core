@@ -65,10 +65,10 @@ class SkillSchemeHandler:
         target = (folder / path).resolve()
         if not target.is_relative_to(folder.resolve()):
             raise ResourceReadError('denied', f'The path `{path}` is outside the folder of the Agent Skill `{name}`')
+        if not target.is_file():
+            raise ResourceReadError('not_found', f'The Agent Skill `{name}` has no file `{path}`')
         try:
             text = target.read_text(encoding='utf-8')
-        except FileNotFoundError, IsADirectoryError:
-            raise ResourceReadError('not_found', f'The Agent Skill `{name}` has no file `{path}`') from None
         except UnicodeDecodeError:
             raise ResourceReadError('unsupported', f'The file `{path}` is not UTF-8 text') from None
 
