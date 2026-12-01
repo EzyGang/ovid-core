@@ -15,6 +15,7 @@ nav = [
   { "Guides" = [
     { "Build an agent" = "guides/build-an-agent.md" },
     { "Extend an agent" = "guides/extend-an-agent.md" },
+    { "Read resources" = "guides/read-resources.md" },
     { "Use Relay between agents" = "guides/use-relay.md" },
     { "Track phased work with Todo" = "guides/use-todos.md" },
     { "Embed and expose agents" = "guides/embed-agents.md" },

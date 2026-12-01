@@ -239,10 +239,12 @@ Construct them from UUID values or parse them with Pydantic.
 Use `RunId.new()` or `ConversationId.new()` to generate random UUIDs.
 `str(value)` returns the canonical UUID string.
 
-Import `RunContext[Deps]` from `ovid_core.runtime.context`. It is a frozen dataclass with `deps`, `run_id`, `conversation_id`, `usage` and `run_step`.
+Import `RunContext[Deps]` from `ovid_core.runtime.context`. It is a frozen dataclass with `deps`, `run_id`, `conversation_id`, `usage`, `run_step` and `inactive_capabilities`.
 `usage` defaults to zero `Usage()`.
 `run_step: int = 0` is the number of the current model request in the run, from Pydantic AI `RunContext.run_step`.
 The first model request of a run has step `1`, and each run starts again at step `1`.
+`inactive_capabilities: frozenset[str] = frozenset()` contains the IDs of the run capabilities whose contributions are not live in the current step.
+For example, it contains a deferred capability that the model has not loaded.
 
 ## Events
 

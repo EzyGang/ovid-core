@@ -18,6 +18,9 @@ from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.config.models import OvidConfig
 from ovid_core.credentials.resolvers import CredentialResolver, ProviderAPIKeyResolver
 from ovid_core.mcp.capability import create_mcp_capability
+from ovid_core.read.capability import ReadCapability
+from ovid_core.read.handlers import FormatHandler, SchemeHandler
+from ovid_core.read.router import ResourceRouter
 from ovid_core.routing.factory import ModelFactory
 from ovid_core.routing.router import ModelRouter
 
@@ -32,6 +35,8 @@ class AgentFactory:
         provider_api_key: ProviderAPIKeyResolver | None = None,
         credential_resolver: CredentialResolver | None = None,
         capability_types: Sequence[type[BaseCapability[Any]]] = (),
+        resource_schemes: Sequence[SchemeHandler] = (),
+        content_formats: Sequence[FormatHandler] = (),
     ) -> None:
         if model_factory is None:
             from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory
@@ -54,6 +59,8 @@ class AgentFactory:
         self._credential_resolver = credential_resolver
         self._configured: tuple[BaseCapability[Any], ...] | None = None
         self._configured_lock = asyncio.Lock()
+        self._resource_schemes = tuple(resource_schemes)
+        self._content_formats = tuple(content_formats)
 
     async def prepare[Deps, Output](
         self,
@@ -77,7 +84,7 @@ class AgentFactory:
             model=definition.model if model is None else model,
             capabilities=(*configured_capabilities, *caller_capabilities),
         )
-        effective_definition = _bind_definition(unbound_definition)
+        effective_definition = self._routed(_bind_definition(unbound_definition))
         resolved = await self._router.resolve(effective_definition.model)
         capability_sources = tuple(zip(effective_definition.capabilities, sources, strict=True))
         context = build_agent_context(
@@ -98,12 +105,8 @@ class AgentFactory:
         if not capabilities:
             return prepared
 
-        definition = _bind_definition(
-            replace(
-                prepared.definition,
-                capabilities=(*prepared.definition.capabilities, *capabilities),
-            )
-        )
+        extended = replace(prepared.definition, capabilities=(*prepared.definition.capabilities, *capabilities))
+        definition = self._routed(_bind_definition(extended))
         sources: tuple[AgentExtensionSource, ...] = (
             *(descriptor.source for descriptor in prepared.context.capabilities),
             *('caller' for _ in capabilities),
@@ -149,6 +152,21 @@ class AgentFactory:
         resolved = await self._router.resolve(model)
 
         return self._compiler.compile(effective_definition, resolved)
+
+    def _routed[Deps, Output](self, definition: AgentDefinition[Deps, Output]) -> AgentDefinition[Deps, Output]:
+        """Build the resource router of one agent, and give it to each `ReadCapability`."""
+        router = ResourceRouter(
+            schemes=(*self._resource_schemes, *definition.resource_schemes),
+            formats=(*self._content_formats, *definition.content_formats),
+            capabilities=definition.capabilities,
+            prefer=definition.resource_prefer,
+        )
+        capabilities = tuple(
+            replace(capability, _router=router) if isinstance(capability, ReadCapability) else capability
+            for capability in definition.capabilities
+        )
+
+        return replace(definition, capabilities=capabilities)
 
     async def _configured_capabilities[Deps](self) -> tuple[BaseCapability[Deps], ...]:
         async with self._configured_lock:

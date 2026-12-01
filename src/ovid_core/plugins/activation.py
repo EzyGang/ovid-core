@@ -15,6 +15,7 @@ from ovid_core.plugins.registrar import (
     ServiceConfiguratorBuilder,
     ServiceProviderBuilder,
 )
+from ovid_core.read.handlers import RESERVED_SCHEMES, FormatHandler, SchemeHandler
 from ovid_core.sessions.hooks import BaseSessionHook
 
 
@@ -28,6 +29,8 @@ class PluginActivation:
     capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
     session_hooks: tuple[BaseSessionHook, ...]
+    resource_schemes: tuple[SchemeHandler, ...]
+    content_formats: tuple[FormatHandler, ...]
     startup: tuple[PluginCallback, ...]
     shutdown: tuple[PluginCallback, ...]
 
@@ -58,6 +61,8 @@ class ScopedPluginRegistrar:
         self._capability_types: list[type[BaseCapability[Any]]] = []
         self._skill_directories: list[Path] = []
         self._session_hooks: list[BaseSessionHook] = []
+        self._resource_schemes: list[SchemeHandler] = []
+        self._content_formats: list[FormatHandler] = []
         self._startup: list[PluginCallback] = []
         self._shutdown: list[PluginCallback] = []
 
@@ -85,6 +90,18 @@ class ScopedPluginRegistrar:
 
     def skills(self, path: Path) -> None:
         self._skill_directories.append(path)
+
+    def resource_scheme(self, handler: SchemeHandler) -> None:
+        self._namespaced(handler.id, kind='resource scheme')
+        if handler.scheme in RESERVED_SCHEMES:
+            message = f'Plugin {self._plugin_id!r} cannot register the reserved scheme {handler.scheme!r}'
+            raise PluginError(message, plugin_id=self._plugin_id, phase='register')
+
+        self._resource_schemes.append(handler)
+
+    def content_format(self, handler: FormatHandler) -> None:
+        self._namespaced(handler.id, kind='content format')
+        self._content_formats.append(handler)
 
     def service_provider(self, *, id: str, factory: ServiceProviderBuilder) -> None:
         identifier = self._namespaced(id, kind='service provider')
@@ -126,6 +143,8 @@ class ScopedPluginRegistrar:
             capability_types=tuple(self._capability_types),
             skill_directories=tuple(self._skill_directories),
             session_hooks=tuple(self._session_hooks),
+            resource_schemes=tuple(self._resource_schemes),
+            content_formats=tuple(self._content_formats),
             startup=tuple(self._startup),
             shutdown=tuple(self._shutdown),
         )
