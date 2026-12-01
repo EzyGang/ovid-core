@@ -1075,15 +1075,17 @@ Import from `ovid_core.capabilities.integrations`.
 | Config | Fields and defaults |
 | --- | --- |
 | `ThinkingCapabilityConfig` | `effort=True`. Accepts `bool`, `minimal`, `low`, `medium`, `high`, or `xhigh`. |
-| `WebSearchCapabilityConfig` | optional `search_context_size`, allowed/blocked domains, positive `max_uses`, and `external_web_access`. |
-| `WebFetchCapabilityConfig` | optional allowed/blocked domains, positive `max_uses`, `enable_citations`, and positive `max_content_tokens`. |
+| `WebSearchCapabilityConfig` | `strategy='native'` (`native`, `local`, `auto`), optional `search_context_size`, allowed/blocked domains, positive `max_uses`, and `external_web_access`. `local` always uses the upstream DuckDuckGo search and needs `ovid-core[web-search]`. `auto` uses the provider-run search when the model supports it, and the DuckDuckGo search otherwise. The domain lists, `max_uses`, and `external_web_access=False` need `native`. `local` rejects `search_context_size`. |
+| `WebFetchCapabilityConfig` | `strategy='native'` (`native`, `local`, `auto`), optional allowed/blocked domains, positive `max_uses`, `enable_citations`, and positive `max_content_tokens`. `local` always uses the upstream local fetch and needs `ovid-core[web-fetch]`. The local fetch blocks private, link-local, and cloud metadata addresses, applies the domain lists, and returns Markdown. `auto` uses the provider-run fetch when the model supports it, and the local fetch otherwise. `max_uses` needs `native`. `local` rejects `enable_citations` and `max_content_tokens`. |
 | `ImageGenerationCapabilityConfig` | optional `action` (`generate`, `edit`, `auto`), `output_format`, `quality`, and supported `size`. |
 | `XSearchCapabilityConfig` | optional allowed/excluded handles, date range, image/video understanding, and output inclusion. |
 | `ToolSearchCapabilityConfig` | optional `strategy` (`keywords`, `bm25`, `regex`) and `max_results=10`. |
 | `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. |
 | `AnthropicCompactionCapabilityConfig` | `token_threshold=150000` with minimum 50000, optional instructions, and `pause_after_compaction=False`. |
 
-The adapter rejects a provider capability unsupported by the selected upstream provider.
+The adapter rejects a provider capability that the selected upstream provider does not support.
+Web search and web fetch with the `local` or `auto` strategy are exceptions, because they use a local tool when the provider has no native tool.
+If the necessary extra is not installed, agent construction raises `AgentConstructionError`, and the message names the extra.
 
 ## Agent Skills
 

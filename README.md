@@ -93,6 +93,13 @@ Add AG-UI support with:
 uv add 'ovid-core[server-ag-ui]'
 ```
 
+Add the local web search or the local web fetch with:
+
+```bash
+uv add 'ovid-core[web-search]'
+uv add 'ovid-core[web-fetch]'
+```
+
 ## Quick start
 
 The application constructs one final `OvidConfig`. It can parse TOML, JSON, YAML, or another source before validation.

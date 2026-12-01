@@ -115,6 +115,7 @@ _.decode
 _.select_one_filter
 _.reject_overlapping_names
 _.validate_mode
+_.validate_strategy
 create_mcp_capability
 mcp_servers
 principal

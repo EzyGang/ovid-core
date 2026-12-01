@@ -3,16 +3,7 @@ from typing import Any, cast
 
 from fastmcp.client.transports import StdioTransport
 from pydantic_ai import RunContext
-from pydantic_ai.capabilities import (
-    AbstractCapability,
-    Capability,
-    ImageGeneration,
-    Thinking,
-    ToolSearch,
-    WebFetch,
-    WebSearch,
-    XSearch,
-)
+from pydantic_ai.capabilities import AbstractCapability, Capability, ImageGeneration, Thinking, ToolSearch, XSearch
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset
@@ -24,6 +15,7 @@ from ovid_core.adapters.pydantic_ai.capabilities import _pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.skills import adapt_skills_capability
+from ovid_core.adapters.pydantic_ai.web import adapt_web_fetch, adapt_web_search, optional_list
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.capabilities.budget import RequestBudgetCapability
 from ovid_core.capabilities.deferred import DeferredToolAnswerCapability
@@ -75,23 +67,9 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
     if isinstance(config, ThinkingCapabilityConfig):
         capability = Thinking(effort=config.effort)
     elif isinstance(config, WebSearchCapabilityConfig):
-        capability = WebSearch(
-            native=True,
-            search_context_size=config.search_context_size,
-            allowed_domains=_list(config.allowed_domains),
-            blocked_domains=_list(config.blocked_domains),
-            max_uses=config.max_uses,
-            external_web_access=config.external_web_access,
-        )
+        capability = adapt_web_search(config)
     elif isinstance(config, WebFetchCapabilityConfig):
-        capability = WebFetch(
-            native=True,
-            allowed_domains=_list(config.allowed_domains),
-            blocked_domains=_list(config.blocked_domains),
-            max_uses=config.max_uses,
-            enable_citations=config.enable_citations,
-            max_content_tokens=config.max_content_tokens,
-        )
+        capability = adapt_web_fetch(config)
     elif isinstance(config, ImageGenerationCapabilityConfig):
         capability = ImageGeneration(
             native=True,
@@ -103,8 +81,8 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
     elif isinstance(config, XSearchCapabilityConfig):
         capability = XSearch(
             native=True,
-            allowed_x_handles=_list(config.allowed_x_handles),
-            excluded_x_handles=_list(config.excluded_x_handles),
+            allowed_x_handles=optional_list(config.allowed_x_handles),
+            excluded_x_handles=optional_list(config.excluded_x_handles),
             from_date=config.from_date,
             to_date=config.to_date,
             enable_image_understanding=config.enable_image_understanding,
@@ -237,7 +215,3 @@ def _resolved_values(plain: dict[str, str], credentials: tuple[tuple[str, Any], 
     values.update((name, secret.get_secret_value()) for name, secret in credentials)
 
     return values or None
-
-
-def _list(values: tuple[str, ...] | None) -> list[str] | None:
-    return list(values) if values is not None else None

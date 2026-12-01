@@ -18,20 +18,48 @@ class ThinkingCapabilityConfig(BaseModel):
 
 class WebSearchCapabilityConfig(BaseModel):
     kind: Literal['web_search'] = 'web_search'
+    strategy: Literal['native', 'local', 'auto'] = 'native'
     search_context_size: Literal['low', 'medium', 'high'] | None = None
     allowed_domains: tuple[str, ...] | None = None
     blocked_domains: tuple[str, ...] | None = None
     max_uses: int | None = Field(default=None, ge=1)
     external_web_access: bool | None = None
 
+    @model_validator(mode='after')
+    def validate_strategy(self) -> Self:
+        restricted = (
+            self.allowed_domains is not None
+            or self.blocked_domains is not None
+            or self.max_uses is not None
+            or self.external_web_access is False
+        )
+        if self.strategy != 'native' and restricted:
+            raise ValueError(
+                'web search domain lists, max_uses and external_web_access=False require the native strategy'
+            )
+        if self.strategy == 'local' and self.search_context_size is not None:
+            raise ValueError('local web search cannot use search_context_size')
+
+        return self
+
 
 class WebFetchCapabilityConfig(BaseModel):
     kind: Literal['web_fetch'] = 'web_fetch'
+    strategy: Literal['native', 'local', 'auto'] = 'native'
     allowed_domains: tuple[str, ...] | None = None
     blocked_domains: tuple[str, ...] | None = None
     max_uses: int | None = Field(default=None, ge=1)
     enable_citations: bool | None = None
     max_content_tokens: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode='after')
+    def validate_strategy(self) -> Self:
+        if self.strategy != 'native' and self.max_uses is not None:
+            raise ValueError('web fetch max_uses requires the native strategy')
+        if self.strategy == 'local' and (self.enable_citations is not None or self.max_content_tokens is not None):
+            raise ValueError('local web fetch cannot use enable_citations or max_content_tokens')
+
+        return self
 
 
 class ImageGenerationCapabilityConfig(BaseModel):

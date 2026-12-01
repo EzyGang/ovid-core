@@ -104,6 +104,13 @@ uv add 'ovid-core[server-ag-ui]'
 
 The AG-UI package also installs the server dependencies.
 
+Install the optional local web search or local web fetch:
+
+```bash
+uv add 'ovid-core[web-search]'
+uv add 'ovid-core[web-fetch]'
+```
+
 Ovid Core requires Python 3.14 or a later version.
 
 ## Application responsibilities
