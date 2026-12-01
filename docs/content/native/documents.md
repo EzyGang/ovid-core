@@ -88,7 +88,7 @@ Binding raises `WorkspaceConfigurationError` in these conditions:
 
 The format keys are case-insensitive. For each call, the tool uses the reader of the MIME type of the file, and then the reader of the file extension. The tool selects the first reader that supports the operation.
 
-The MIME type comes from the file extension. When the extension gives no type, a small table of magic bytes identifies PDF, PNG, JPEG, GIF, ZIP, and OLE files.
+The MIME type comes from the file extension and the built-in table of the Python `mimetypes` module. The host MIME tables and the Windows registry have no effect, so the guess is the same on every operating system. When the extension gives no type, a small table of magic bytes identifies PDF, PNG, JPEG, GIF, ZIP, and OLE files.
 
 ### Shared policy
 
