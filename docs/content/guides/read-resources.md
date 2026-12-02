@@ -36,6 +36,7 @@ The router contains the handlers of the factory, of the definition, and of the c
 - One dynamic instruction that lists the active schemes and the registered content formats.
 
 The instruction lists a scheme only when its `prompt_doc()` returns text.
+The tool description names no scheme. It tells the model that the instruction lists the schemes and formats of the agent.
 The instruction is absent when there is no scheme or format to list.
 
 ## Read a path or a URL
@@ -292,10 +293,14 @@ Other exceptions stay tool errors.
 ## Agent Skills
 
 `SkillsCapability` contributes a `virtual` and immutable `skill` scheme handler.
-`skill://<name>` returns the `SKILL.md` text of the named skill.
+`skill://<name>` returns the `SKILL.md` text of the named skill, followed by a list of the other files in the folder of the skill.
+The list gives sorted relative POSIX paths that the model can pass to `skill://<name>/<path>`.
+It contains only regular files inside the folder, so it leaves out a symbolic link to a file outside the folder.
+It shows at most 50 files, and then a line says that the folder has more files.
+The handler stops the walk after the 51st file. There is no list when `SKILL.md` is the only file.
 `skill://<name>/<path>` returns a text file in the folder of the skill.
 The handler uses the configured directories in precedence order and the `include` or `exclude` selection.
-A path outside the folder of the skill gives `denied`.
+A path outside the folder of the skill gives `denied`. This includes an absolute path and a symbolic link to a file outside the folder.
 Two `SkillsCapability` values on one agent claim the `skill` scheme two times, so agent construction needs `resource_prefer`.
 
 ## The native read tool

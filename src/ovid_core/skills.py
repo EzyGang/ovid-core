@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +34,10 @@ class SkillLibraryConfig(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class SkillSchemeHandler:
-    """Read `skill://<name>` as the `SKILL.md` text of a selected skill, and `skill://<name>/<path>` in its folder."""
+    """Read `skill://<name>` as the `SKILL.md` text of a selected skill with a list of the other files in its folder.
+
+    `skill://<name>/<path>` reads one file in the folder.
+    """
 
     config: SkillLibraryConfig
     id: str = 'skill'
@@ -42,16 +46,18 @@ class SkillSchemeHandler:
 
     def prompt_doc(self) -> str:
         return (
-            'reads the `SKILL.md` file of the Agent Skill `<name>`. `skill://<name>/<path>` reads a file in its folder.'
+            'reads the `SKILL.md` file of the Agent Skill `<name>` and lists the other files in its folder. '
+            '`skill://<name>/<path>` reads one of these files.'
         )
 
     async def resolve(self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]) -> Resource:
         del request, context
         name, _, path = url.split('://', 1)[1].partition('/')
 
-        return await asyncio.to_thread(self._read, name, path or 'SKILL.md')
+        return await asyncio.to_thread(self._read, name, path)
 
-    def _read(self, name: str, path: str) -> Resource:
+    def _read(self, name: str, requested: str) -> Resource:
+        path = requested or 'SKILL.md'
         config = self.config
         if config.include is not None:
             selected = name in config.include
@@ -72,7 +78,38 @@ class SkillSchemeHandler:
         except UnicodeDecodeError:
             raise ResourceReadError('unsupported', f'The file `{path}` is not UTF-8 text') from None
 
-        return Resource(text=text, content_type='text/markdown' if target.suffix == '.md' else 'text/plain')
+        if requested:
+            return Resource(text=text, content_type='text/markdown' if target.suffix == '.md' else 'text/plain')
+
+        listing = _other_files(name, folder.resolve())
+        separator = '' if text.endswith('\n') or not listing else '\n'
+        return Resource(text=f'{text}{separator}{listing}', content_type='text/markdown')
+
+
+def _other_files(name: str, root: Path) -> str:
+    """List at most 50 other regular files of a skill folder, and stop the walk after the 51st file."""
+    cap = 50
+    found: list[str] = []
+    for current, directories, files in os.walk(root):
+        directories.sort()
+        for file in sorted(files):
+            path = Path(current) / file
+            if path == root / 'SKILL.md' or not path.is_file() or not path.resolve().is_relative_to(root):
+                continue
+            found.append(path.relative_to(root).as_posix())
+            if len(found) > cap:
+                break
+        if len(found) > cap:
+            break
+    if not found:
+        return ''
+
+    lines = [f'\nOther files in this skill folder. Read one with `skill://{name}/<path>`:']
+    lines.extend(f'- {path}' for path in sorted(found[:cap]))
+    if len(found) > cap:
+        lines.append(f'The folder has more than {cap} other files.')
+
+    return '\n'.join((*lines, ''))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

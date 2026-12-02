@@ -10,7 +10,8 @@ from ovid_core.tools.models import ToolEffect, ToolResult
 
 
 READ_DESCRIPTION = (
-    'Read a local path or a resource URL, for example `notes.md` or `skill://<name>`. '
+    'Read a local path or a resource URL. '
+    'The instructions list the URL schemes and content formats that this agent can read. '
     'Use `offset` and `limit` to read one window of lines, pages, or rows. '
     'When the result names a next window, call `read` again with that offset.'
 )

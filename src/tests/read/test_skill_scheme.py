@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -19,14 +20,24 @@ def _library(root: Path, *names: str) -> Path:
     return root
 
 
+def _symlink(link: Path, target: Path) -> None:
+    try:
+        os.symlink(target, link)
+    except OSError:
+        pytest.skip('This OS does not let the test process create symbolic links')
+
+
 async def _read(handler: SkillSchemeHandler, url: str) -> str:
     return (await handler.resolve(url, ResourceRequest(), read_context())).text
 
 
-async def test_skill_url_returns_the_skill_text_and_files_in_its_folder(tmp_path: Path) -> None:
+async def test_skill_url_returns_the_skill_text_with_a_sorted_list_of_the_other_files(tmp_path: Path) -> None:
     first = _library(tmp_path / 'first', 'demo')
     second = _library(tmp_path / 'second', 'demo', 'other')
-    (first / 'demo' / 'notes.txt').write_text('notes')
+    folder = first / 'demo'
+    (folder / 'references').mkdir()
+    for path in ('notes.txt', 'references/guide.md', 'a.md'):
+        (folder / path).write_text(path)
     capability = SkillsCapability[None](id='skills', config=SkillLibraryConfig(directories=(first, second)))
     handler = capability.contributions.resource_schemes[0]
     assert isinstance(handler, SkillSchemeHandler)
@@ -34,22 +45,53 @@ async def test_skill_url_returns_the_skill_text_and_files_in_its_folder(tmp_path
     skill = await handler.resolve('skill://demo', ResourceRequest(), read_context())
     notes = await handler.resolve('skill://demo/notes.txt', ResourceRequest(), read_context())
 
-    assert (skill.text, skill.content_type) == (SKILL.format(name='demo'), 'text/markdown')
-    assert (notes.text, notes.content_type) == ('notes', 'text/plain')
+    assert (skill.text, skill.content_type) == (
+        f'{SKILL.format(name="demo")}\n'
+        'Other files in this skill folder. Read one with `skill://demo/<path>`:\n'
+        '- a.md\n- notes.txt\n- references/guide.md\n',
+        'text/markdown',
+    )
+    assert (notes.text, notes.content_type) == ('notes.txt', 'text/plain')
     assert await _read(handler, 'skill://other') == SKILL.format(name='other')
     assert (handler.scheme, handler.spec.backing, handler.spec.immutable) == ('skill', 'virtual', True)
-    assert handler.prompt_doc().startswith('reads the `SKILL.md` file')
+    assert handler.prompt_doc().startswith('reads the `SKILL.md` file of the Agent Skill `<name>` and lists the other')
     assert capability.descriptor(source='caller').resource_schemes == ('skill',)
 
 
-async def test_skill_path_outside_the_skill_folder_is_denied(tmp_path: Path) -> None:
-    library = _library(tmp_path / 'library', 'demo', 'other')
+async def test_skill_file_list_stops_at_the_cap(tmp_path: Path) -> None:
+    library = _library(tmp_path, 'demo')
+    (library / 'demo' / 'SKILL.md').write_text('Body')
+    for index in range(52):
+        (library / 'demo' / f'f{index:02}.txt').write_text('x')
     handler = SkillSchemeHandler(SkillLibraryConfig(directories=(library,)))
 
-    with pytest.raises(ResourceReadError) as raised:
-        await _read(handler, 'skill://demo/../other/SKILL.md')
+    lines = (await _read(handler, 'skill://demo')).splitlines()
 
-    assert raised.value.kind == 'denied'
+    assert lines[:4] == [
+        'Body',
+        '',
+        'Other files in this skill folder. Read one with `skill://demo/<path>`:',
+        '- f00.txt',
+    ]
+    assert lines[4:] == [*(f'- f{index:02}.txt' for index in range(1, 50)), 'The folder has more than 50 other files.']
+
+
+async def test_symlinks_and_absolute_paths_out_of_the_skill_folder_are_denied_and_not_listed(tmp_path: Path) -> None:
+    library = _library(tmp_path / 'library', 'demo', 'other')
+    secret = tmp_path / 'secret.txt'
+    secret.write_text('secret')
+    handler = SkillSchemeHandler(SkillLibraryConfig(directories=(library,)))
+    escapes = ['skill://demo/../other/SKILL.md', f'skill://demo/{secret.as_posix()}']
+
+    for url in escapes:
+        with pytest.raises(ResourceReadError) as raised:
+            await _read(handler, url)
+        assert raised.value.kind == 'denied'
+    _symlink(library / 'demo' / 'leak.txt', secret)
+    with pytest.raises(ResourceReadError) as leaked:
+        await _read(handler, 'skill://demo/leak.txt')
+    assert leaked.value.kind == 'denied'
+    assert await _read(handler, 'skill://demo') == SKILL.format(name='demo')
 
 
 @pytest.mark.parametrize(
