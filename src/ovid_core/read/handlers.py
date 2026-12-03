@@ -5,7 +5,7 @@ from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest, Res
 from ovid_core.tools.base import ToolExecutionContext
 
 
-RESERVED_SCHEMES = frozenset({'file', 'skill'})
+RESERVED_SCHEMES = frozenset({'file', 'skill', 'http', 'https'})
 
 
 class SchemeHandler(Protocol):

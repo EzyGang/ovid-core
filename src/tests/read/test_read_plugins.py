@@ -56,6 +56,8 @@ async def test_plugin_host_exposes_the_committed_handlers(mocker: MockerFixture)
         (FakeScheme('pr', 'pr'), "resource scheme ID 'pr' must start with 'acme.'"),
         (FakeScheme('acme.files', 'file', spec=ResourceSpec(backing='virtual')), "reserved scheme 'file'"),
         (FakeScheme('acme.skill', 'skill'), "reserved scheme 'skill'"),
+        (FakeScheme('acme.http', 'http'), "reserved scheme 'http'"),
+        (FakeScheme('acme.https', 'https'), "reserved scheme 'https'"),
     ],
 )
 def test_plugin_scheme_needs_a_namespaced_id_and_an_unreserved_scheme(handler: FakeScheme, message: str) -> None:

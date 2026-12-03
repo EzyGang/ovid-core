@@ -388,10 +388,11 @@ The adapter maps supported configurations to Pydantic AI capabilities. Availabil
 Web search and web fetch have a `strategy` field:
 
 - `native` (the default) uses only the provider-run tool.
-- `local` always uses the upstream local tool. Web search uses DuckDuckGo. Web fetch blocks private addresses and returns Markdown.
-- `auto` uses the provider-run tool when the model supports it, and the local tool otherwise.
+- `local` never uses the provider-run tool. Web search uses the upstream DuckDuckGo tool. Web fetch adds no tool. It contributes the `http` and `https` schemes of the `read` tool.
+- `auto` uses the provider-run tool when the model supports it. Web search uses the DuckDuckGo tool otherwise. Web fetch always contributes the `read` schemes.
 
-The local tools need the `ovid-core[web-search]` or `ovid-core[web-fetch]` extra.
+The local web search needs the `ovid-core[web-search]` extra, and the web fetch schemes need the `ovid-core[web-fetch]` extra.
+For the web fetch schemes, approval, and errors, see [Read resources](read-resources.md#web-pages).
 
 Available configuration covers thinking, web search, web fetch, image generation, X search, tool search, OpenAI compaction, and Anthropic compaction. See the [extension API](../api/extensions.md#provider-capabilities) for every field.
 

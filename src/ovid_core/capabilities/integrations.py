@@ -6,6 +6,7 @@ from pydantic import Field, model_validator
 
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.models import BaseModel
+from ovid_core.read.models import ResourceReadTier
 
 
 type ThinkingEffort = bool | Literal['minimal', 'low', 'medium', 'high', 'xhigh']
@@ -51,6 +52,7 @@ class WebFetchCapabilityConfig(BaseModel):
     max_uses: int | None = Field(default=None, ge=1)
     enable_citations: bool | None = None
     max_content_tokens: int | None = Field(default=None, ge=1)
+    read_tier: ResourceReadTier = 'ask'
 
     @model_validator(mode='after')
     def validate_strategy(self) -> Self:
@@ -58,6 +60,8 @@ class WebFetchCapabilityConfig(BaseModel):
             raise ValueError('web fetch max_uses requires the native strategy')
         if self.strategy == 'local' and (self.enable_citations is not None or self.max_content_tokens is not None):
             raise ValueError('local web fetch cannot use enable_citations or max_content_tokens')
+        if self.strategy == 'native' and self.read_tier == 'automatic':
+            raise ValueError('web fetch read_tier requires the local or auto strategy')
 
         return self
 
@@ -134,9 +138,21 @@ type ProviderCapabilityConfig = Annotated[
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderCapability[Deps](BaseCapability[Deps]):
+    """Turn on one provider integration. The adapter builds the Pydantic AI capability from `config`.
+
+    A `WebFetchCapabilityConfig` with the `local` or `auto` strategy contributes the `http` and `https` schemes.
+    """
+
     config: ProviderCapabilityConfig
-    contributions: CapabilityContributions[Deps] = field(
-        default=CapabilityContributions(),
-        init=False,
-        repr=False,
-    )
+    contributions: CapabilityContributions[Deps] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        from ovid_core.adapters.pydantic_ai.web_read import web_scheme_handlers
+
+        config = self.config
+        schemes = (
+            web_scheme_handlers(config)
+            if isinstance(config, WebFetchCapabilityConfig) and config.strategy != 'native'
+            else ()
+        )
+        object.__setattr__(self, 'contributions', CapabilityContributions[Deps](resource_schemes=schemes))
