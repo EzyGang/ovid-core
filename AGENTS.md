@@ -101,6 +101,10 @@ uv generates `uv.lock`.
 Update it with uv after changing dependencies.
 Never edit it by hand.
 
+Release changes go on an `rc/<version>` branch, including the `version` bump in `pyproject.toml`.
+The owner tags `v<version>` on that branch and runs the manual "Build and Publish" workflow on the tag, which publishes to PyPI.
+Then the `rc/<version>` branch merges into `main`.
+
 ## Python rules
 
 ### Types and models
