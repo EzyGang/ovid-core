@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from pydantic import Field, JsonValue, NonNegativeInt, SecretStr
 
@@ -9,6 +9,10 @@ from ovid_core.models import BaseModel
 from ovid_core.runtime.context import RunContext
 from ovid_core.services import AgentServiceRequirement, AgentServices
 from ovid_core.tools.base import BaseTool, BaseToolset
+
+
+if TYPE_CHECKING:
+    from ovid_core.read.handlers import FormatHandler, SchemeHandler
 
 
 type AgentExtensionSource = Literal['caller', 'configuration']
@@ -20,6 +24,8 @@ class AgentCapabilityDescriptor(BaseModel):
     defer_loading: bool
     instructions: tuple[str, ...]
     dynamic_instructions: NonNegativeInt = 0
+    resource_schemes: tuple[str, ...] = ()
+    content_formats: tuple[str, ...] = ()
     source: AgentExtensionSource
 
 
@@ -38,6 +44,8 @@ class CapabilityContributions[Deps]:
     toolsets: tuple[BaseToolset[Deps], ...] = ()
     hooks: tuple[BaseToolHook[Deps], ...] = ()
     model_settings: ModelSettingsSource[Deps] = CapabilityModelSettings()
+    resource_schemes: tuple[SchemeHandler, ...] = ()
+    content_formats: tuple[FormatHandler, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -49,7 +57,8 @@ class BaseCapability[Deps]:
     requirements: tuple[AgentServiceRequirement, ...] = ()
 
     def descriptor(self, *, source: AgentExtensionSource) -> AgentCapabilityDescriptor:
-        instructions = self.contributions.instructions
+        contributions = self.contributions
+        instructions = contributions.instructions
         static = tuple(instruction for instruction in instructions if isinstance(instruction, str))
 
         return AgentCapabilityDescriptor(
@@ -58,6 +67,8 @@ class BaseCapability[Deps]:
             defer_loading=self.defer_loading,
             instructions=static,
             dynamic_instructions=len(instructions) - len(static),
+            resource_schemes=tuple(handler.scheme for handler in contributions.resource_schemes),
+            content_formats=tuple(handler.id for handler in contributions.content_formats),
             source=source,
         )
 

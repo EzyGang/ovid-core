@@ -130,7 +130,12 @@ class AgentDefinition[Deps, Output]:
     policy: AgentRunPolicy = AgentRunPolicy()
     observability: ObservabilityConfig = ObservabilityConfig()
     services: AgentServices = AgentServices()
+    resource_schemes: tuple[SchemeHandler, ...] = ()
+    content_formats: tuple[FormatHandler, ...] = ()
+    resource_prefer: Mapping[str, str] = field(default_factory=dict)
 ```
+
+`resource_schemes`, `content_formats` and `resource_prefer` configure the `read` tool of a `ReadCapability`, as [Read resources](../guides/read-resources.md) describes.
 
 The definition contains all immutable construction input.
 
@@ -461,6 +466,8 @@ factory = AgentFactory(
     provider_api_key=None,
     credential_resolver=None,
     capability_types=(),
+    resource_schemes=(),
+    content_formats=(),
 )
 agent = await factory.build(definition, model=None)
 ```
@@ -475,6 +482,7 @@ The factory converts `config.mcp_servers` and `config.capabilities` to capabilit
 `credential_resolver` resolves credential references inside MCP environment variables, MCP headers, and capability spec arguments.
 `capability_types` adds plugin and application capability types to the spec type registry.
 For the spec rules, see [Capabilities from configuration](extensions.md#capabilities-from-configuration).
+`resource_schemes` and `content_formats` add resource handlers to every agent that the factory prepares, for example the handlers from `PluginHost`.
 
 The optional `model` argument overrides the definition model for the constructed agent.
 

@@ -1,0 +1,310 @@
+# Read resources
+
+The `read` tool reads local paths and resource URLs through one router.
+Applications, capabilities, and plugins add URL schemes and content formats with handlers.
+The model learns one tool name for all of them.
+
+`ReadCapability` is an explicit capability.
+Installing Ovid Core does not add it to an agent.
+The tool only reads. It does not write or edit a resource.
+
+## Mount the read tool
+
+Add `ReadCapability` to the capabilities of the agent:
+
+```python
+from ovid_core.agents import AgentDefinition
+from ovid_core.read import ReadCapability, ResourceLimits
+
+
+definition = AgentDefinition[AppDependencies, str](
+    model=model,
+    deps_type=AppDependencies,
+    output_type=str,
+    capabilities=(ReadCapability[AppDependencies](limits=ResourceLimits(output_chars=40_000)),),
+    resource_schemes=(TicketSchemeHandler(),),
+)
+```
+
+`AgentFactory.prepare` builds one `ResourceRouter` for each prepared agent.
+The router contains the handlers of the factory, of the definition, and of the capabilities.
+`AgentFactory.extend_prepared` builds the router again with the new capabilities.
+
+`ReadCapability` contributes these values:
+
+- The `read` tool, with `ToolEffect(kind='read', replay='safe')` and no static approval.
+- One dynamic instruction that lists the active schemes and the registered content formats.
+
+The instruction lists a scheme only when its `prompt_doc()` returns text.
+The tool description names no scheme. It tells the model that the instruction lists the schemes and formats of the agent.
+The instruction is absent when there is no scheme or format to list.
+
+## Read a path or a URL
+
+The `read` tool has these arguments:
+
+| Argument | Meaning |
+| --- | --- |
+| `path` | A local path or a resource URL. |
+| `offset` | The first line, page, or row, counted from 1. |
+| `limit` | The number of lines, pages, or rows. |
+| `sheet` | The sheet of a spreadsheet. The format handler reads it. |
+| `operation` | An operation of the format handler, for example `outline`. |
+
+The router reads the scheme from a `scheme://` prefix.
+A scheme is a lowercase RFC 3986 scheme with two or more characters, for example `pr` or `acme.vault`.
+The router compares schemes without case.
+A path without a scheme goes to the `file` scheme handler.
+Thus `C:\notes.txt` is a path, not a URL with the scheme `c`.
+
+The `file` scheme handler receives the path without `file://`.
+The other scheme handlers receive the full URL.
+
+A scheme with `selectors='lines'` accepts a line selector at the end of the path:
+
+| Selector | Lines |
+| --- | --- |
+| `:N` | Line `N`. |
+| `:N-M` | Lines `N` to `M`. |
+| `:N+K` | `K` lines from line `N`. |
+
+The router removes the selector and converts it to `offset` and `limit`.
+An explicit `offset` or `limit` argument replaces the value from the selector.
+A scheme with `selectors='none'` or `selectors='opaque'` receives the URL as written.
+
+The result text contains the URL, the content type, the window, and the content.
+After a cut, it also names the call that reads the next window, for example `read(path='notes.md', offset=201)`.
+The result metadata contains the URL, the scheme, the content type, `immutable`, `offset`, `next_offset`, `total`, `truncated`, and `dropped_files`.
+It contains the metadata of the handler in its `resource` field.
+The files of the resource go to `ToolResult.files`, and the model receives them after the text.
+
+## Scheme handlers
+
+A scheme handler implements the `SchemeHandler` protocol:
+
+```python
+from ovid_core.read import Resource, ResourceRequest, ResourceSpec
+from ovid_core.tools import ToolExecutionContext
+
+
+class TicketSchemeHandler:
+    id = 'tickets'
+    scheme = 'ticket'
+    spec = ResourceSpec(backing='virtual', selectors='lines', immutable=True)
+
+    async def resolve(
+        self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]
+    ) -> Resource:
+        ticket = await load_ticket(url.split('://', 1)[1])
+        return Resource(text=ticket.body, content_type='text/markdown')
+
+    def prompt_doc(self) -> str | None:
+        return '`ticket://<id>` reads the text of one ticket.'
+```
+
+`id` is a stable handler ID, and it must be unique in one agent.
+`scheme` is the lowercase scheme without `://`.
+`ResourceSpec` declares these facts:
+
+| Field | Values |
+| --- | --- |
+| `backing` | `file` for local files, `virtual` for content that the handler makes, `remote` for content on another host. |
+| `selectors` | `lines`, `none`, or `opaque`. The default is `none`. |
+| `immutable` | The default `immutable` value of the resources. The default is `False`. |
+| `read_tier` | `automatic` or `ask`. The default is `ask` for `remote` and `automatic` for the other backings. |
+
+A `file`-backed scheme handler also implements `FileSchemeHandler.open_source(url, limits, context)`.
+It returns a `ResourceSource` for the file, so a format handler can render the file.
+`open_source` must not read the file eagerly.
+It returns a source with a `ResourceStream` that reads lazily.
+Agent construction fails with `AgentConstructionError` when a `file`-backed handler has no `open_source` method.
+
+`resolve` returns a `Resource`:
+
+| Field | Meaning |
+| --- | --- |
+| `text` | The text content. |
+| `data` | Bytes for a format handler. Set a binary `content_type` with them. |
+| `files` | `ToolFile` values for the model. |
+| `content_type` | The media type. The default is `text/plain`. |
+| `metadata` | JSON metadata of the handler. |
+| `immutable` | `None` uses the `immutable` value of the scheme. |
+| `offset`, `next_offset`, `total` | The paging facts, in lines, pages, or rows. |
+| `truncated` | `True` when a limit cut the window. |
+| `dropped_files` | The number of files that the router dropped. The router sets this field. |
+
+Leave `offset` as `None` to let the router select the line window of `text`.
+Then `offset`, `next_offset`, and `total` count lines.
+Set `offset` when the handler selected the window itself.
+
+## Format handlers
+
+A format handler implements the `FormatHandler` protocol:
+
+```python
+from ovid_core.read import Resource, ResourceLimits, ResourceRequest, ResourceSource
+
+
+class SpreadsheetFormatHandler:
+    id = 'sheets'
+    media_types = ('text/csv',)
+    extensions = ('.csv',)
+    operations = ()
+    sniff_bytes = 0
+
+    def matches(self, head: bytes) -> bool:
+        return False
+
+    async def render(
+        self,
+        source: ResourceSource,
+        request: ResourceRequest,
+        limits: ResourceLimits,
+        context: ToolExecutionContext[Any],
+    ) -> Resource:
+        rows = parse_rows(await source.read())
+        start = request.offset or 1
+        window = rows[start - 1 : start - 1 + limits.rows]
+        end = start - 1 + len(window)
+        return Resource(
+            text=render_rows(window, columns=limits.columns),
+            offset=start,
+            total=len(rows),
+            next_offset=end + 1 if end < len(rows) else None,
+            truncated=end < len(rows),
+        )
+```
+
+`media_types` contains lowercase media types.
+`extensions` contains lowercase extensions with the leading dot.
+`operations` names the values that the `operation` argument accepts.
+The router refuses an operation that the handler does not declare.
+
+The format handler detects its own content, and Ovid Core keeps no signature table.
+`sniff_bytes` is the number of head bytes that `matches(head)` needs.
+A handler with `sniff_bytes = 0` does not detect content, and the router never calls its `matches`.
+`matches` returns `True` when the head has the format of the handler.
+It can use a maintained detector, for example `puremagic` in Python or the `infer` crate in Rust.
+A ZIP-based format, such as DOCX or XLSX, must look inside the container, not only at the `PK\x03\x04` signature.
+
+`ResourceSource` gives the bytes of one local file or of one scheme resource.
+It has a `name`, a `size`, and an optional `media_type`.
+It holds bytes or a `ResourceStream`.
+`await source.head(size)` returns at most `size` bytes from the start, and does not read the rest of a stream.
+`await source.read()` returns all bytes, also after a call to `head`.
+A `ResourceStream` implements `head(size)` and `read()`, and creating it must not read the source.
+
+The router selects a format handler in this sequence:
+
+1. For a `file`-backed scheme, it uses the extension of the path.
+2. If no format handler has that extension, it calls `open_source` and reads the head once. The head size is the largest `sniff_bytes` of the active sniffing handlers, and at most 8192 bytes.
+3. It calls `matches(head)` on each active handler with `sniff_bytes > 0`, in handler ID order. Only the selected format handler reads all bytes.
+4. If no handler matches, it calls `resolve`. Thus text files stay on the path of the file handler.
+5. For a scheme resource with `data`, it uses the `content_type` of the resource, then the extension of the URL, and then the same detection on the head of the data.
+
+When two or more handlers match, the router uses `resource_prefer`.
+The key is the IDs of the matching handlers, sorted and joined with `|`, for example `acme.docx|other.docx`.
+The value is the ID of the handler that renders the content.
+Without a matching entry, the read gives `unsupported` diagnostic text that names the matching handlers and the key.
+A scheme resource with `data` and no matching format handler gives `unsupported` diagnostic text.
+A format result is always immutable.
+
+## Register handlers
+
+Register handlers in one of these places:
+
+- A capability adds them to `CapabilityContributions.resource_schemes` and `CapabilityContributions.content_formats`.
+- An application gives them to `AgentDefinition.resource_schemes` and `AgentDefinition.content_formats`.
+- An application gives them to the `resource_schemes` and `content_formats` arguments of `AgentFactory`. The factory uses them for every agent that it prepares.
+- A plugin registers them with `ScopedPluginRegistrar.resource_scheme()` and `ScopedPluginRegistrar.content_format()`. For the plugin rules, see [Plugins](../api/plugins.md#register-contributions).
+
+`AgentCapabilityDescriptor.resource_schemes` contains the scheme names of a capability.
+`AgentCapabilityDescriptor.content_formats` contains its format handler IDs.
+
+A handler that a capability contributes follows the state of that capability.
+When the capability is not active, for example a deferred capability that the model has not loaded, the scheme gives `unsupported` diagnostic text.
+The instruction does not list the scheme or the formats of that capability.
+The router reads this state from `RunContext.inactive_capabilities`.
+
+Ovid Core reserves the `file` and `skill` schemes.
+Plugins cannot register them.
+Capabilities and applications can register them.
+A file handler, for example from `ovid_native.files`, registers the `file` scheme.
+
+## Handler conflicts
+
+Two scheme handlers for one scheme make agent construction fail with `AgentConstructionError`.
+Two format handlers for one media type or one extension also make agent construction fail.
+To select one handler, map the key to the handler ID in `AgentDefinition.resource_prefer`:
+
+```python
+definition = AgentDefinition[AppDependencies, str](
+    model=model,
+    deps_type=AppDependencies,
+    output_type=str,
+    capabilities=(ReadCapability[AppDependencies](),),
+    resource_prefer={'pr': 'github.pr', 'application/pdf': 'acme.pdf', '.pdf': 'acme.pdf'},
+)
+```
+
+A key is a scheme name, a media type, or an extension with the leading dot.
+For content detection, a key is the sorted IDs of the matching format handlers, joined with `|`, as [Format handlers](#format-handlers) describes.
+Agent construction also fails for an invalid scheme, an invalid media type, an invalid extension, or a handler ID that is registered two times.
+
+## Limits
+
+`ReadCapability(limits=ResourceLimits(...))` sets the read limits:
+
+| Field | Default | Rule |
+| --- | --- | --- |
+| `input_bytes` | 20 MiB | The router refuses a source over this size before it calls the format handler. |
+| `pages` | 20 | The format handler returns no more pages. |
+| `rows` | 200 | The format handler returns no more rows. |
+| `columns` | 50 | The format handler returns no more columns. |
+| `file_bytes` | 5 MiB | The router drops a returned `BinaryContent` file over this size. |
+| `output_chars` | 50,000 | The router cuts the text at the last whole line in this limit. |
+
+A cut sets `truncated`.
+When the router selects the line window, a cut also sets `next_offset`.
+A call with that offset returns the next window.
+When the handler selected the window, the router keeps the `next_offset` of the handler.
+A single line longer than `output_chars` is cut inside the line.
+The router bounds the size of the input and the output, but not the code of the handler.
+Handlers run in the process with full permissions, like other plugins.
+
+## Approval
+
+A scheme with `read_tier='ask'` asks for approval for each read.
+When the call is not approved, the `read` tool raises `ToolApprovalRequired` with `metadata={'scheme': ..., 'url': ...}`.
+The run then defers the call through the existing approval path.
+The approved call runs again with `approved=True` and returns the resource.
+A scheme with `read_tier='automatic'` does not ask, so local reads do not ask.
+
+## Errors
+
+A handler raises `ResourceReadError(kind, message)` for an expected failure.
+The kinds are `not_found`, `unsupported`, `damaged`, `encrypted`, `too_large`, and `denied`.
+The `read` tool gives the model diagnostic text in a successful result, for example ``Cannot read `vault://a` (encrypted): The vault is locked``.
+The router uses the same text for an unknown scheme, a missing format handler, and the input limit.
+
+A local path without a `file` scheme handler gives this diagnostic text: ``Local file reads need a file handler, for example `ovid_native.files` ``.
+Other exceptions stay tool errors.
+
+## Agent Skills
+
+`SkillsCapability` contributes a `virtual` and immutable `skill` scheme handler.
+`skill://<name>` returns the `SKILL.md` text of the named skill, followed by a list of the other files in the folder of the skill.
+The list gives sorted relative POSIX paths that the model can pass to `skill://<name>/<path>`.
+It contains only regular files inside the folder, so it leaves out a symbolic link to a file outside the folder.
+It shows at most 50 files, and then a line says that the folder has more files.
+The handler stops the walk after the 51st file. There is no list when `SKILL.md` is the only file.
+`skill://<name>/<path>` returns a text file in the folder of the skill.
+The handler uses the configured directories in precedence order and the `include` or `exclude` selection.
+A path outside the folder of the skill gives `denied`. This includes an absolute path and a symbolic link to a file outside the folder.
+Two `SkillsCapability` values on one agent claim the `skill` scheme two times, so agent construction needs `resource_prefer`.
+
+## The native read tool
+
+The `ovid_native.files` capability also has a tool with the wire name `read`.
+An agent with both tools fails with the duplicate tool error `ExtensionCollisionError` when it runs.
+Mount only one of the two tools.

@@ -203,3 +203,9 @@ replay
 _.idempotency_key
 tokens_before
 tokens_after
+pages
+rows
+columns
+_.default_read_tier
+_.resource_scheme
+_.content_format

@@ -210,6 +210,7 @@ def test_every_concrete_ovid_core_tool_declares_its_effect() -> None:
         importlib.import_module(module.name)
 
     assert concrete_ovid_tools(BaseTool) == {
+        'read': READ_SAFE,
         'relay_send': ToolEffect(kind='external', replay='unsafe'),
         'relay_wait': ToolEffect(kind='external', replay='unsafe'),
         'relay_pending': ToolEffect(kind='external', replay='unsafe'),

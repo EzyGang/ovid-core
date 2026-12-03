@@ -604,6 +604,10 @@ type ModelSettingsSource[Deps] = CapabilityModelSettings | Callable[[RunContext[
 - `toolsets: tuple[BaseToolset[Deps], ...] = ()`
 - `hooks: tuple[BaseToolHook[Deps], ...] = ()`
 - `model_settings: ModelSettingsSource[Deps] = CapabilityModelSettings()`
+- `resource_schemes: tuple[SchemeHandler, ...] = ()`
+- `content_formats: tuple[FormatHandler, ...] = ()`
+
+The `read` tool uses the resource handlers. For the handler contracts, see [Read resources](../guides/read-resources.md).
 
 The adapter calls each callable source before each model request, with the Ovid `RunContext` of that request.
 `RunContext.run_step` is `1` for the first model request of a run and increases by one for each next request.
@@ -628,6 +632,7 @@ the resolved service providers.
 `descriptor(source=...)` returns the `AgentCapabilityDescriptor` with the deferred-loading state and the instructions.
 Its `instructions` field contains only the static strings.
 Its `dynamic_instructions` field counts the callable instruction sources, and it defaults to `0`.
+Its `resource_schemes` field contains the scheme names, and its `content_formats` field contains the format handler IDs.
 
 A capability with `defer_loading=True` owns every tool that it contributes, directly or through a toolset.
 The model cannot see or call these tools before it loads the capability with the `load_capability` tool.

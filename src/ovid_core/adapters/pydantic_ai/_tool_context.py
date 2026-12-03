@@ -56,6 +56,7 @@ def run_context_from_pydantic[Deps](ctx: PydanticRunContext[Deps]) -> RunContext
             conversation_id=ConversationId.model_validate(ctx.conversation_id),
             usage=usage,
             run_step=ctx.run_step,
+            inactive_capabilities=frozenset(ctx.capabilities.keys() - ctx.active_capability_ids),
         )
     except ValidationError as error:
         raise ToolExecutionError('Pydantic AI supplied invalid tool execution context') from error

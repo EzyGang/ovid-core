@@ -1,0 +1,89 @@
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
+
+from ovid_core.agents import AgentDefinition
+from ovid_core.capabilities import BaseCapability, CapabilityContributions
+from ovid_core.errors import ExtensionCollisionError
+from ovid_core.read import ReadArguments, ReadCapability, ReadTool, ResourceLimits, ResourceRouter
+from ovid_core.routing.models import ModelRef
+from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.skills import SkillLibraryConfig, SkillsCapability
+from ovid_core.tools import ToolPresentation
+from tests.support.agent_helpers import agent_factory
+from tests.support.resource_consumer import (
+    FakeScheme,
+    HandlerCapability,
+    mounted_read,
+    read_context,
+    read_definition,
+    read_factory,
+)
+
+
+SKILL = '---\nname: demo\ndescription: The demo skill.\n---\nUse demo.\n'
+
+
+async def test_agent_run_reads_skills_and_hides_an_unloaded_deferred_capability(tmp_path: Path) -> None:
+    (tmp_path / 'demo').mkdir()
+    (tmp_path / 'demo' / 'SKILL.md').write_text(SKILL)
+    paths = ('skill://demo', 'lazy://a')
+    returns: list[str] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        parts = [part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+        returns[:] = [part.model_response_str() for part in parts]
+        if len(parts) < len(paths):
+            assert 'read' in [tool.name for tool in info.function_tools]
+            return ModelResponse(parts=(ToolCallPart('read', {'path': paths[len(parts)]}, f'read-{len(parts)}'),))
+
+        return ModelResponse(parts=(TextPart('done'),))
+
+    lazy = replace(HandlerCapability(id='lazy', schemes=(FakeScheme('lazy', 'lazy'),)), defer_loading=True)
+    definition = AgentDefinition[None, str](
+        model=ModelRef(name='primary'),
+        deps_type=type(None),
+        output_type=str,
+        capabilities=(
+            SkillsCapability[None](id='skills', config=SkillLibraryConfig(directories=(tmp_path,))),
+            lazy,
+            ReadCapability[None](),
+        ),
+    )
+    agent = await agent_factory({'primary': FunctionModel(respond, model_name='reader')}).build(definition)
+
+    result = await agent.run('Read the skill.', deps=None, conversation_id=ConversationId.new())
+
+    assert result.output == 'done'
+    assert returns == [
+        f'URL: skill://demo\nContent type: text/markdown\nWindow: from 1 of 5\n\n{SKILL}',
+        'Cannot read `lazy://a` (unsupported): The `lazy` scheme needs the capability `lazy`. Load it first.',
+    ]
+
+
+async def test_extended_agent_routes_the_handlers_of_the_new_capabilities() -> None:
+    factory = read_factory()
+    prepared = await factory.prepare(read_definition())
+    capability = HandlerCapability(schemes=(FakeScheme('docs', 'docs'),))
+
+    extended = factory.extend_prepared(prepared, (capability,))
+    result = await mounted_read(extended).contributions.tools[0].execute(read_context(), ReadArguments(path='docs://a'))
+
+    assert factory.extend_prepared(prepared, ()) is prepared
+    assert str(result.content).endswith('scheme text')
+    assert [descriptor.id for descriptor in extended.context.capabilities] == ['read', 'handlers']
+
+
+async def test_a_second_tool_named_read_raises_the_duplicate_tool_error() -> None:
+    native = ReadTool[None](ResourceRouter(), ResourceLimits())
+    native.id = 'ovid_native.files.read'
+    native.presentation = ToolPresentation(wire_name='read')
+    files = BaseCapability[None](id='files', contributions=CapabilityContributions[None](tools=(native,)))
+    agent = await agent_factory({'primary': TestModel()}).build(read_definition(files))
+
+    with pytest.raises(ExtensionCollisionError, match="Tool name 'read' comes from capability 'files'"):
+        await agent.run('Read.', deps=None)

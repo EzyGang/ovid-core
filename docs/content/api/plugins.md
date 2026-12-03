@@ -135,6 +135,8 @@ The registrar has these methods:
 | `service_provider(id=..., factory=...)` | A service provider factory. |
 | `service_configurator(id=..., provider_id=..., factory=...)` | A service configurator factory for one provider. |
 | `session_hooks(*hooks)` | One or more [session hooks](sessions.md#plugin-session-hooks). |
+| `resource_scheme(handler)` | A [scheme handler](../guides/read-resources.md#scheme-handlers) for the `read` tool. |
+| `content_format(handler)` | A [format handler](../guides/read-resources.md#format-handlers) for the `read` tool. |
 | `on_startup(callback)` | An async callback that runs after all enabled plugins register. |
 | `on_shutdown(callback)` | An async callback that runs when the activation ends. |
 
@@ -142,6 +144,14 @@ Every capability, service provider, and service configurator ID must start with 
 For example, the `jira` plugin can register `jira.search`, but not `search` or `confluence.search`.
 The registrar raises `PluginError` with `phase='register'` for an ID outside that namespace.
 A capability factory must build a capability with its own registered ID.
+
+The ID of each scheme handler and each format handler must also start with `<plugin_id>.`.
+The scheme name and the format keys do not need the prefix.
+For example, the `acme` plugin can register the handler `acme.pr` for the short scheme `pr`, so the model reads `pr://123`.
+A plugin cannot register the schemes `file` and `skill`, because Ovid Core reserves them.
+The registrar raises `PluginError` with `phase='register'` for a handler ID outside the namespace or for a reserved scheme.
+Two handlers for one scheme, media type, or extension make agent construction fail, unless the application selects one handler.
+For this rule, see [Handler conflicts](../guides/read-resources.md#handler-conflicts).
 
 A capability type must declare a serialization name, and the name must start with `<plugin_id>.`.
 For example, the `jira` plugin can register a type with the name `jira.tickets`.
@@ -215,10 +225,13 @@ Activation does these steps in this sequence:
 | `capability_types` | The capability types of all enabled plugins, in plugin order and registration order. |
 | `skill_directories` | The skill directories of all enabled plugins, in plugin order. |
 | `session_hooks` | The session hooks of all enabled plugins, in plugin order and registration order. |
+| `resource_schemes` | The scheme handlers of all enabled plugins, in plugin order and registration order. |
+| `content_formats` | The format handlers of all enabled plugins, in plugin order and registration order. |
 | `registrar` | The `PluginRegistrar` that holds the committed factories with their namespaced IDs. |
 
 Give the capabilities to `AgentDefinition.capabilities`.
 Give the skill directories to `SkillLibraryConfig`.
+Give the resource handlers to the `resource_schemes` and `content_formats` arguments of `AgentFactory`.
 Give the capability types to the `capability_types` argument of `AgentFactory`.
 Then `OvidConfig.capabilities` can name them.
 `PluginConfig.contributions` does not select capability types.
@@ -242,7 +255,7 @@ Activation raises `PluginError` with `plugin_id` and `phase`.
 | --- | --- |
 | `'load'` | The plugin is not in the allowlist, is not installed, or `load_plugin()` fails. |
 | `'config'` | The configuration is not valid, the plugin accepts no configuration, or `contributions` names an unknown capability. The message names the fields. |
-| `'register'` | `register` raises an exception, an ID or a capability type name is outside the plugin namespace, a capability type has no serialization name, or an ID is a duplicate. |
+| `'register'` | `register` raises an exception, an ID or a capability type name is outside the plugin namespace, a capability type has no serialization name, a plugin registers a reserved scheme, or an ID is a duplicate. |
 | `'startup'` | A startup callback raises an exception. |
 | `'shutdown'` | A shutdown callback raises an exception. |
 
