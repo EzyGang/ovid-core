@@ -101,6 +101,9 @@ uv generates `uv.lock`.
 Update it with uv after changing dependencies.
 Never edit it by hand.
 
+The manual "Build and Publish" workflow publishes to PyPI from `main` and creates the tag `v<version>`.
+Increase `version` in `pyproject.toml` in a pull request before a release.
+
 ## Python rules
 
 ### Types and models

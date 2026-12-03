@@ -35,7 +35,6 @@ Installing the package does not start a server or add tools to an agent. Your ap
 - [Server support](#server-support)
 - [Application ownership](#application-ownership)
 - [Development](#development)
-- [Releases](#releases)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -251,17 +250,6 @@ uv run task docs-run
 ```
 
 Ovid Core requires 100% branch coverage for its Python integration layer.
-
-## Releases
-
-The [Build and Publish](.github/workflows/build-and-publish.yml) workflow publishes Ovid Core to [PyPI](https://pypi.org/project/ovid-core/). To make a release:
-
-1. Increase `version` in `pyproject.toml` in a pull request, and merge it into `main`.
-2. Run the "Build and Publish" workflow from `main` in GitHub Actions.
-
-The workflow stops when the run is not on `main` or when the tag `v<version>` exists. It builds the source distribution and the wheel. The publish job runs in the `release` environment and uses PyPI Trusted Publishing, so the repository keeps no PyPI token. After the upload, the workflow creates the tag `v<version>` on the built commit and a GitHub release with the distributions and their Sigstore signatures.
-
-Release Ovid Core before Ovid Native when Ovid Native needs a new Ovid Core version.
 
 ## Contributing
 
