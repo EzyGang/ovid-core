@@ -2,7 +2,6 @@ name: Build and Publish
 
 on:
   workflow_dispatch:
-  # A pull request that changes the build inputs runs the build job and its distribution check.
   pull_request:
     branches:
       - main
@@ -30,11 +29,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The release check reads the existing tags.
           fetch-depth: 0
           persist-credentials: false
-      # A release starts only from main, and each version releases one time.
-      # A pull request only builds, so it skips these release rules.
       - name: Check the release version
         id: version
         run: |
@@ -83,9 +79,7 @@ jobs:
     environment:
       name: release
     permissions:
-      # Trusted Publishing and Sigstore signing.
       id-token: write
-      # The tag and the GitHub release.
       contents: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
@@ -100,7 +94,6 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           print-hash: true
-      # The tag points to the commit that this run built.
       - name: Create the release tag
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
       - name: Create the GitHub release
