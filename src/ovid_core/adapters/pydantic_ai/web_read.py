@@ -11,7 +11,7 @@ from ovid_core.adapters.pydantic_ai.web import optional_list
 from ovid_core.capabilities.integrations import WebFetchCapabilityConfig
 from ovid_core.errors import AgentConstructionError
 from ovid_core.read.errors import ResourceReadError
-from ovid_core.read.models import Resource, ResourceRequest, ResourceSpec
+from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest, ResourceSpec
 from ovid_core.tools.base import ToolExecutionContext
 
 
@@ -35,8 +35,10 @@ class WebSchemeHandler:
     def prompt_doc(self) -> str:
         return 'reads a web page as Markdown text. A PDF or an image goes to the format handler of its media type.'
 
-    async def resolve(self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]) -> Resource:
-        del request, context
+    async def resolve(
+        self, url: str, request: ResourceRequest, limits: ResourceLimits, context: ToolExecutionContext[Any]
+    ) -> Resource:
+        del request, limits, context
         try:
             result = await self.fetch(url)
         except ModelRetry as error:

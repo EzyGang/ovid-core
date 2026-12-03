@@ -13,6 +13,8 @@ class SchemeHandler(Protocol):
 
     `id` is stable and unique in one agent. `scheme` is the lowercase URL scheme without `://`.
     The `file` scheme handler receives a path. The other handlers receive the full URL.
+    `resolve` receives the read limits. A resource with an `offset` should keep its text within `limits.output_chars`.
+    The router cuts a longer framed text as a safety net. It never cuts an unframed text.
     """
 
     @property
@@ -28,7 +30,9 @@ class SchemeHandler(Protocol):
     def spec(self) -> ResourceSpec: ...
 
     @abstractmethod
-    async def resolve(self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]) -> Resource: ...
+    async def resolve(
+        self, url: str, request: ResourceRequest, limits: ResourceLimits, context: ToolExecutionContext[Any]
+    ) -> Resource: ...
 
     @abstractmethod
     def prompt_doc(self) -> str | None:
@@ -52,6 +56,7 @@ class FormatHandler(Protocol):
 
     `media_types` are lowercase media types. `extensions` are lowercase file extensions with the leading dot.
     `render` must keep pages, rows, and columns in `limits`, and set `next_offset` after a cut.
+    It should keep its text within `output_chars`. The router cuts a longer text as a safety net.
 
     The handler detects its own content. `sniff_bytes` is the number of head bytes that `matches` needs, at most 8192.
     A handler with `sniff_bytes == 0` does not detect content, and the router never calls its `matches`.

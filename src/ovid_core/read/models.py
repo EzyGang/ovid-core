@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Self
 
 from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt, model_validator
 
@@ -54,9 +54,14 @@ class Resource(BaseModel):
     """Give the content of one resource window to the `read` tool.
 
     Set `data` and a binary `content_type` to send bytes to the format handler for that type.
-    Leave `offset` as `None` to let the router select the line window of `text`.
-    Set `offset` when the handler selected the window itself, in lines, pages, or rows.
-    `immutable` is `None` to use the scheme default. The router sets `truncated` and `dropped_files`.
+    Leave `offset` as `None` to let the router select the line window of `text` and cut it to `output_chars`.
+    Set `offset` when the handler selected the window itself, in lines, pages, or rows. The handler should keep the
+    text within `output_chars`. For a framed resource, the router cuts a longer text as a safety net and sets
+    `over_limit`. It keeps the `offset` and `next_offset` of the handler.
+    Set `framed` to `False` when `text` is a complete presentation that names its own continuation. The `read` tool
+    then returns the text without the URL, content type, and window header. An unframed resource must set `offset`,
+    and its handler must keep the text within `output_chars`, because the router does not cut it.
+    `immutable` is `None` to use the scheme default. The router sets `truncated`, `dropped_files`, and `over_limit`.
     """
 
     text: str = ''
@@ -70,6 +75,14 @@ class Resource(BaseModel):
     total: NonNegativeInt | None = None
     truncated: bool = False
     dropped_files: NonNegativeInt = 0
+    over_limit: bool = False
+    framed: bool = True
+
+    @model_validator(mode='after')
+    def require_handler_window(self) -> Self:
+        if not self.framed and self.offset is None:
+            raise ValueError('An unframed resource must select its own window with offset')
+        return self
 
 
 class ResourceStream(Protocol):

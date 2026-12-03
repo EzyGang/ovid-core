@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ovid_core.read import ResourceReadError, ResourceRequest
+from ovid_core.read import ResourceLimits, ResourceReadError, ResourceRequest
 from ovid_core.skills import SkillLibraryConfig, SkillsCapability, SkillSchemeHandler
 from tests.support.resource_consumer import read_context
 
@@ -28,7 +28,7 @@ def _symlink(link: Path, target: Path) -> None:
 
 
 async def _read(handler: SkillSchemeHandler, url: str) -> str:
-    return (await handler.resolve(url, ResourceRequest(), read_context())).text
+    return (await handler.resolve(url, ResourceRequest(), ResourceLimits(), read_context())).text
 
 
 async def test_skill_url_returns_the_skill_text_with_a_sorted_list_of_the_other_files(tmp_path: Path) -> None:
@@ -42,8 +42,8 @@ async def test_skill_url_returns_the_skill_text_with_a_sorted_list_of_the_other_
     handler = capability.contributions.resource_schemes[0]
     assert isinstance(handler, SkillSchemeHandler)
 
-    skill = await handler.resolve('skill://demo', ResourceRequest(), read_context())
-    notes = await handler.resolve('skill://demo/notes.txt', ResourceRequest(), read_context())
+    skill = await handler.resolve('skill://demo', ResourceRequest(), ResourceLimits(), read_context())
+    notes = await handler.resolve('skill://demo/notes.txt', ResourceRequest(), ResourceLimits(), read_context())
 
     assert (skill.text, skill.content_type) == (
         f'{SKILL.format(name="demo")}\n'

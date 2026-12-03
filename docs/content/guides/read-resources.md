@@ -74,6 +74,7 @@ A scheme with `selectors='none'` or `selectors='opaque'` receives the URL as wri
 
 The result text contains the URL, the content type, the window, and the content.
 After a cut, it also names the call that reads the next window, for example `read(path='notes.md', offset=201)`.
+A resource with `framed=False` is a complete presentation, as [Complete presentations](#complete-presentations) describes.
 The result metadata contains the URL, the scheme, the content type, `immutable`, `offset`, `next_offset`, `total`, `truncated`, and `dropped_files`.
 It contains the metadata of the handler in its `resource` field.
 The files of the resource go to `ToolResult.files`, and the model receives them after the text.
@@ -83,7 +84,7 @@ The files of the resource go to `ToolResult.files`, and the model receives them 
 A scheme handler implements the `SchemeHandler` protocol:
 
 ```python
-from ovid_core.read import Resource, ResourceRequest, ResourceSpec
+from ovid_core.read import Resource, ResourceLimits, ResourceRequest, ResourceSpec
 from ovid_core.tools import ToolExecutionContext
 
 
@@ -93,7 +94,7 @@ class TicketSchemeHandler:
     spec = ResourceSpec(backing='virtual', selectors='lines', immutable=True)
 
     async def resolve(
-        self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]
+        self, url: str, request: ResourceRequest, limits: ResourceLimits, context: ToolExecutionContext[Any]
     ) -> Resource:
         ticket = await load_ticket(url.split('://', 1)[1])
         return Resource(text=ticket.body, content_type='text/markdown')
@@ -104,6 +105,7 @@ class TicketSchemeHandler:
 
 `id` is a stable handler ID, and it must be unique in one agent.
 `scheme` is the lowercase scheme without `://`.
+`resolve` receives the `ResourceLimits` of the `read` tool.
 `ResourceSpec` declares these facts:
 
 | Field | Values |
@@ -132,10 +134,27 @@ Agent construction fails with `AgentConstructionError` when a `file`-backed hand
 | `offset`, `next_offset`, `total` | The paging facts, in lines, pages, or rows. |
 | `truncated` | `True` when a limit cut the window. |
 | `dropped_files` | The number of files that the router dropped. The router sets this field. |
+| `framed` | `False` when `text` is a complete presentation. The default is `True`. |
 
 Leave `offset` as `None` to let the router select the line window of `text`.
-Then `offset`, `next_offset`, and `total` count lines.
+Then `offset`, `next_offset`, and `total` count lines, and the router cuts the text to `output_chars`.
 Set `offset` when the handler selected the window itself.
+Then the handler should keep the text within `limits.output_chars`, and the router does not select a line window again.
+For a framed resource, the router cuts a text over `output_chars` at that limit as a safety net.
+The cut sets `truncated` and `over_limit`, and keeps the `offset` and `next_offset` of the handler.
+The result text then also says: `The handler returned more than the output limit of N characters; the text was cut.`
+
+### Complete presentations
+
+Set `framed=False` when the text of the handler is a complete presentation that names its own continuation.
+The `read` tool then returns the text of the handler as the result text, without the URL, content type, and window header.
+It also does not add the cut notice or the next-window call, because the text names its continuation.
+It adds the line about dropped files, because only the router knows about them.
+The result metadata does not change.
+A resource with `framed=False` must set `offset`, so the router never cuts or windows its text.
+Thus the handler of an unframed resource must keep its text within `output_chars`.
+A `Resource` with `framed=False` and no `offset` fails validation.
+The `file` handler of `ovid_native.files` uses complete presentations for text and directory reads.
 
 ## Format handlers
 
@@ -262,14 +281,16 @@ Agent construction also fails for an invalid scheme, an invalid media type, an i
 | `rows` | 200 | The format handler returns no more rows. |
 | `columns` | 50 | The format handler returns no more columns. |
 | `file_bytes` | 5 MiB | The router drops a returned `BinaryContent` file over this size. |
-| `output_chars` | 50,000 | The router cuts the text at the last whole line in this limit. |
+| `output_chars` | 50,000 | The router cuts the text that it windows at the last whole line in this limit. A handler that sets `offset` keeps its text in this limit. The router cuts a longer framed text as a safety net. |
 
 A cut sets `truncated`.
 When the router selects the line window, a cut also sets `next_offset`.
 A call with that offset returns the next window.
-When the handler selected the window, the router keeps the `next_offset` of the handler.
-A single line longer than `output_chars` is cut inside the line.
-The router bounds the size of the input and the output, but not the code of the handler.
+When the handler selected the window, the router keeps the `offset`, `truncated`, and `next_offset` of the handler.
+It cuts only a framed text over `output_chars`, and then it sets `truncated` and `over_limit`.
+A format handler always selects its window, so it keeps pages, rows, columns, and text in the limits.
+When the router selects the window, a single line longer than `output_chars` is cut inside the line.
+The router bounds the size of the input and of the text that it windows, but not the code of the handler.
 Handlers run in the process with full permissions, like other plugins.
 
 ## Approval
@@ -355,8 +376,10 @@ A failed fetch gives diagnostic text with one of these kinds:
 
 The message shows the URL without user information, query, or fragment, and it contains no request or response header.
 
-## The native read tool
+## Workspace files
 
-The `ovid_native.files` capability also has a tool with the wire name `read`.
-An agent with both tools fails with the duplicate tool error `ExtensionCollisionError` when it runs.
-Mount only one of the two tools.
+`WorkspaceFilesCapability` from `ovid_native.files` contributes the `file` scheme handler `ovid_native.files`.
+It has no `read` tool of its own, so mount it together with `ReadCapability`.
+The handler keeps the native line selectors, `;` targets, directory trees, and observation receipts.
+A format result of a workspace file records no receipt and cannot authorize an edit.
+For the selectors and the byte reads, see [Safe workspace files](../native/files.md#read-through-the-read-tool).

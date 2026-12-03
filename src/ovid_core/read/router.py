@@ -144,7 +144,7 @@ class ResourceRouter:
         limits: ResourceLimits,
         context: ToolExecutionContext[Any],
     ) -> Resource:
-        resource = await target.handler.resolve(target.url, target.request, context)
+        resource = await target.handler.resolve(target.url, target.request, limits, context)
         if resource.data is None:
             immutable = target.handler.spec.immutable if resource.immutable is None else resource.immutable
             return resource.model_copy(update={'immutable': immutable})

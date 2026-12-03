@@ -59,19 +59,27 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
         )
 
     def _text(self, target: ResourceTarget, resource: Resource) -> str:
-        total = '' if resource.total is None else f' of {resource.total}'
-        lines = [
-            f'URL: {target.path}',
-            f'Content type: {resource.content_type}',
-            f'Window: from {resource.offset}{total}',
-            '',
-            resource.text,
-        ]
-        if resource.truncated:
-            lines.append('A read limit cut this window.')
-        if resource.next_offset is not None:
-            limit = '' if target.request.limit is None else f', limit={target.request.limit}'
-            lines.append(f'Read the next window with read(path={target.path!r}, offset={resource.next_offset}{limit}).')
+        lines = [resource.text]
+        if resource.framed:
+            total = '' if resource.total is None else f' of {resource.total}'
+            lines = [
+                f'URL: {target.path}',
+                f'Content type: {resource.content_type}',
+                f'Window: from {resource.offset}{total}',
+                '',
+                resource.text,
+            ]
+            if resource.truncated:
+                lines.append('A read limit cut this window.')
+            if resource.over_limit:
+                chars = self._limits.output_chars
+                lines.append(
+                    f'The handler returned more than the output limit of {chars} characters; the text was cut.'
+                )
+            if resource.next_offset is not None:
+                limit = '' if target.request.limit is None else f', limit={target.request.limit}'
+                path = target.path
+                lines.append(f'Read the next window with read(path={path!r}, offset={resource.next_offset}{limit}).')
         if resource.dropped_files:
             limit = self._limits.file_bytes
             lines.append(f'Dropped {resource.dropped_files} returned files over the file limit of {limit} bytes.')
