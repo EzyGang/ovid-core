@@ -37,8 +37,10 @@ class FakeScheme:
     error: Exception | None = None
     calls: list[tuple[str, ResourceRequest]] = field(default_factory=list)
 
-    async def resolve(self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]) -> Resource:
-        del context
+    async def resolve(
+        self, url: str, request: ResourceRequest, limits: ResourceLimits, context: ToolExecutionContext[Any]
+    ) -> Resource:
+        del limits, context
         self.calls.append((url, request))
         if self.error is not None:
             raise self.error
@@ -76,8 +78,10 @@ class FakeFiles:
     resolved: list[tuple[str, ResourceRequest]] = field(default_factory=list)
     streams: dict[str, CountingStream] = field(default_factory=dict)
 
-    async def resolve(self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]) -> Resource:
-        del context
+    async def resolve(
+        self, url: str, request: ResourceRequest, limits: ResourceLimits, context: ToolExecutionContext[Any]
+    ) -> Resource:
+        del limits, context
         self.resolved.append((url, request))
         return Resource(text=self.files[url].decode())
 

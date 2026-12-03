@@ -1,6 +1,7 @@
 from base64 import b64encode
 
 import pytest
+from pydantic import ValidationError
 
 from ovid_core.errors import ToolApprovalRequired
 from ovid_core.messages.content import BinaryContent, ImageUrl
@@ -159,3 +160,38 @@ async def test_returned_files_reach_the_result_and_files_over_the_cap_are_droppe
     assert result.files == (small, linked)
     assert result.metadata['dropped_files'] == 1
     assert str(result.content).endswith('figure\nDropped 1 returned files over the file limit of 8 bytes.')
+
+
+async def test_format_text_over_the_output_limit_is_cut_and_keeps_the_handler_window() -> None:
+    capability = HandlerCapability(schemes=(FakeFiles({'report.pdf': PDF}),), formats=(FakePages(),))
+    tool = await read_tool(capability, limits=ResourceLimits(pages=2, output_chars=5))
+
+    result = await tool.execute(read_context(), ReadArguments(path='report.pdf'))
+
+    assert result.content == (
+        'URL: report.pdf\nContent type: text/plain\nWindow: from 1 of 5\n\none\nt\n'
+        'A read limit cut this window.\n'
+        'The handler returned more than the output limit of 5 characters; the text was cut.\n'
+        "Read the next window with read(path='report.pdf', offset=3)."
+    )
+    assert (result.metadata['offset'], result.metadata['next_offset'], result.metadata['truncated']) == (1, 3, True)
+
+
+async def test_an_unframed_resource_is_the_whole_text_and_names_its_own_continuation() -> None:
+    text = '[notes.txt]\n1:one\n[Read limit reached. Continue with notes.txt:2-3]'
+    large = BinaryContent(data=b64encode(b'x' * 9), media_type='image/png')
+    plain = Resource(text=text, offset=1, next_offset=2, truncated=True, framed=False)
+    with_file = plain.model_copy(update={'files': (large,)})
+    capability = HandlerCapability(
+        schemes=(FakeScheme('plain', 'plain', resource=plain), FakeScheme('file', 'withfile', resource=with_file))
+    )
+    tool = await read_tool(capability, limits=ResourceLimits(file_bytes=8, output_chars=10))
+
+    result = await tool.execute(read_context(), ReadArguments(path='plain://notes'))
+    dropped = await tool.execute(read_context(), ReadArguments(path='withfile://notes'))
+
+    assert result.content == text
+    assert (result.metadata['next_offset'], result.metadata['truncated']) == (2, True)
+    assert dropped.content == f'{text}\nDropped 1 returned files over the file limit of 8 bytes.'
+    with pytest.raises(ValidationError, match='must select its own window'):
+        Resource(text=text, framed=False)
