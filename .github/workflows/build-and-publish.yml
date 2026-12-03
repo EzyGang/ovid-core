@@ -29,7 +29,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Install uv and Python
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -41,15 +40,8 @@ jobs:
         run: |
           version="$(uv version --short)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
-            exit 0
-          fi
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "Run this workflow from main, not from $GITHUB_REF." >&2
-            exit 1
-          fi
-          if [ -n "$(git tag --list "v$version")" ]; then
-            echo "The tag v$version exists. Increase the version in pyproject.toml." >&2
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "Run this workflow on the tag v$version, not on $GITHUB_REF." >&2
             exit 1
           fi
       - name: Build distributions
@@ -94,15 +86,14 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           print-hash: true
-      - name: Create the release tag
-        run: gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
-      - name: Create the GitHub release
-        run: gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$VERSION" --generate-notes
-      # The action attaches signatures only on `release` events. This run attaches them with `gh`.
+      # The action attaches files only on `release` events, so this run attaches them to the release of the tag.
       - name: Sign the distributions
         uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
         with:
           inputs: ./dist/*.tar.gz ./dist/*.whl
           release-signing-artifacts: false
-      - name: Attach the signatures to the GitHub release
-        run: gh release upload "v$VERSION" dist/*.sigstore.json --repo "$GITHUB_REPOSITORY"
+      - name: Attach the distributions to the GitHub release
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release upload "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY"
+          fi
