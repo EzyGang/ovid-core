@@ -5,7 +5,9 @@ Files use the same `NativeWorkspaceSession` as native search, FFF, and AST opera
 
 Installation does not activate file access.
 Applications must bind a workspace service and add `WorkspaceFilesCapability` explicitly.
-`WorkspaceFilesCapability(defer_loading=True)` hides the file tools until the model calls `load_capability` with the ID `ovid_native.files`.
+The capability has no `read` tool. It registers the `file` scheme handler of the Ovid Core `read` tool.
+Add `ReadCapability` to read workspace files. Without it, the agent has no `read` tool.
+`WorkspaceFilesCapability(defer_loading=True)` hides the file tools and the `file` scheme until the model calls `load_capability` with the ID `ovid_native.files`.
 
 ## Activate the files capability
 
@@ -13,6 +15,7 @@ Applications must bind a workspace service and add `WorkspaceFilesCapability` ex
 from pathlib import Path
 
 from ovid_core.agents import AgentDefinition
+from ovid_core.read import ReadCapability
 from ovid_core.routing.models import ModelRef
 from ovid_core.services import AgentServices
 from ovid_core.tools import ToolApproval
@@ -30,18 +33,18 @@ definition = AgentDefinition[AppDependencies, str](
     deps_type=AppDependencies,
     output_type=str,
     services=AgentServices((workspace_binding(workspace),)),
-    capabilities=(WorkspaceFilesCapability(),),
+    capabilities=(WorkspaceFilesCapability(), ReadCapability()),
     tool_approval=ToolApproval(required=False),
 )
 ```
 
-The capability contributes:
+The two capabilities contribute:
 
-| Tool | Default approval | Effect | Purpose |
-| --- | --- | --- | --- |
-| `read` | Not required | `read`, `safe` | Read bounded text lines or list one workspace directory |
-| `write` | Required | `workspace_write`, `unsafe` | Create a file or replace a completely observed file |
-| `edit` | Required | `workspace_write`, `unsafe` | Apply the current edit mode |
+| Tool | Source | Default approval | Effect | Purpose |
+| --- | --- | --- | --- | --- |
+| `read` | `ReadCapability` | Not required | `read`, `safe` | Read bounded text lines or one workspace directory tree |
+| `write` | `WorkspaceFilesCapability` | Required | `workspace_write`, `unsafe` | Create a file or replace a completely observed file |
+| `edit` | `WorkspaceFilesCapability` | Required | `workspace_write`, `unsafe` | Apply the current edit mode |
 
 The Effect column shows the `ToolEffect` of each tool.
 The four built-in `edit` tools (`ovid_native.files.edit.replace`, `ovid_native.files.edit.patch`, `ovid_native.files.edit.apply_patch`, and `ovid_native.files.edit.hashline`) all declare `workspace_write` and `unsafe`.
@@ -50,8 +53,8 @@ The `edit` tool comes from the dynamic toolset `ovid_native.files.edit_mode`.
 Its `AgentToolsetDescriptor.approval` declares the same approval as the `edit` tools, so an application can show it before the run starts.
 
 The table shows the default wire names.
-The `read` and `write` tool IDs are `ovid_native.files.read` and `ovid_native.files.write`.
-The `wire_names` and `descriptions` keys are `read`, `write`, `edit.hashline`, `edit.replace`, `edit.patch`, and `edit.apply_patch`.
+The `write` tool ID is `ovid_native.files.write`.
+The `wire_names` and `descriptions` keys are `write`, `edit.hashline`, `edit.replace`, `edit.patch`, and `edit.apply_patch`.
 The default instructions name the default wire names, so set `instructions` when you rename a tool.
 Refer to [Tool identity and tool text](index.md#tool-identity-and-tool-text).
 
@@ -104,6 +107,9 @@ Evicted tags never become valid again.
 
 Empty ranges request a bounded full-file presentation.
 You can request several non-overlapping ranges together.
+`max_rendered_bytes` bounds the rendered lines of one read.
+Each line costs its UTF-8 bytes, its `N:HH|` prefix, and one line break.
+The read stops before the first line that does not fit, and the observation receipt covers only the returned lines.
 Directory reads use `WorkspaceDirectoryReadRequest` and support depth one or two.
 Reads reject these inputs:
 
@@ -112,17 +118,7 @@ Reads reject these inputs:
 - absolute paths and root traversal
 - descendant symlink traversal
 
-The model-facing `read` tool returns expected path, selector, and workspace read errors as diagnostic text in a successful result.
-Each requested target has its own diagnostic text, thus one bad target does not hide the other targets.
-A read of several targets ends with `[N of M targets failed]` when at least one target failed.
-A file that is too large to edit has the notice `[Not editable: N bytes exceeds the LIMIT-byte edit limit]` after its lines.
-The tool result `metadata` still holds the full structured result of each target, for user interfaces.
-Its `observations` list holds the receipt of each editable file that the result rendered.
-Ovid Core never sends `metadata` to the model.
-By default, a different failure of a native tool does not stop the run.
-Ovid Core returns the failure to the model as a `failed` tool result that contains the exception type and text.
-Refer to [Tool failure results](../api/extensions.md#tool-failure-results) for the full rules.
-Direct workspace provider calls still raise typed exceptions, and cancellation still propagates.
+Direct workspace provider calls raise typed exceptions, and cancellation propagates.
 
 Accepted `.` components and both path separators use one normalized `/`-separated identity.
 The ledger, result, event, and conflict use this identity.
@@ -130,6 +126,77 @@ The ledger, result, event, and conflict use this identity.
 Large files remain bounded.
 A file above `max_observation_file_bytes` cannot produce an authorizing observation.
 Therefore, the file cannot authorize an edit.
+
+## Read through the read tool
+
+The `file` scheme handler `ovid_native.files` serves plain paths and `file://` URLs for the Ovid Core `read` tool.
+The router gives the handler the path without `file://`, so `file://src/app.py:1-10` and `src/app.py:1-10` give the same result.
+The handler declares `selectors='opaque'`.
+Thus the router does not change the selector, and the handler parses it:
+
+| Selector | Lines |
+| --- | --- |
+| `:N` or `:N-` | The lines from line `N`. An open range shows at most 300 lines. |
+| `:N-M` | Lines `N` to `M`. |
+| `:N+K` | `K` lines from line `N`. |
+| `:N-M,P-Q` | Several ranges that do not overlap. |
+
+Semicolons separate targets, for example `src/a.py:1-20; src/b.py`.
+One call reads at most 32 targets and 3,000 lines.
+A path to a directory gives a tree of its direct entries.
+The `offset` and `limit` arguments of the `read` tool give one line range.
+A path with a selector and an `offset` or a `limit` gives diagnostic text.
+
+A text or directory read is a complete presentation (`framed=False`).
+Thus the result text is the native text only, without the header of the `read` tool:
+
+```text
+[src/app.py#7C1D]
+1:4F|import sys
+2:A0|
+[Read limit reached. Continue with src/app.py:3-80]
+```
+
+The handler names its own continuation, so the `read` tool adds no next-window call.
+The handler keeps the text within the `output_chars` limit of `ReadCapability`:
+
+- It gives each target an equal share of `output_chars`.
+- It keeps room in each share for the `[path#TAG]` line and the notices.
+- It reads the file with the rest of the share as `max_rendered_bytes`.
+- It shortens a directory tree to the rest of the share.
+
+A line that does not fit ends the read with a continuation selector.
+The receipt covers only the returned lines, so an edit of a line after the cut fails.
+The router does not cut this text again.
+
+The handler returns expected path, selector, and workspace read errors as diagnostic text in a successful result.
+Each requested target has its own diagnostic text, thus one bad target does not hide the other targets.
+A read of several targets ends with `[N of M targets failed]` when at least one target failed.
+A file that is too large to edit has the notice `[Not editable: N bytes exceeds the LIMIT-byte edit limit]` after its lines.
+The `resource` field of the result metadata holds the full structured result of each target, for user interfaces.
+Its `observations` list holds the receipt of each editable file that the result rendered.
+Ovid Core never sends `metadata` to the model.
+By default, a different failure of a native tool does not stop the run.
+Ovid Core returns the failure to the model as a `failed` tool result that contains the exception type and text.
+Refer to [Tool failure results](../api/extensions.md#tool-failure-results) for the full rules.
+
+### Content formats
+
+A [format handler](../guides/read-resources.md#format-handlers) can render a workspace file, for example a PDF.
+The router selects a format handler by the file extension, or by the head bytes when a handler detects content.
+When no format handler claims the file, the handler reads the file as text.
+Thus a text file keeps the text path, and a binary file without a format handler gives diagnostic text.
+
+The format handler receives the bytes from `WorkspaceFilesProvider.read_bytes(WorkspaceBytesReadRequest(...))`:
+
+- The byte read uses the same path containment as a text read.
+- A complete read rejects a file over `max_bytes` with `WorkspaceLimitError` before it reads the file. The handler uses the `input_bytes` limit of `ReadCapability`.
+- A `prefix=True` read returns at most the first `max_bytes` bytes. The router reads only these head bytes to detect the content.
+- A byte read records no observation.
+
+A format read keeps the header of the `read` tool, because the format handler gives a framed resource.
+A format result is immutable and has no observation receipt.
+Thus a `read` of a format file never authorizes an edit, and a later edit of the file fails.
 
 ## Create or replace a complete file
 
@@ -418,7 +485,7 @@ The journal has these limits:
 The observation ledger is in memory.
 A new workspace session starts with an empty ledger.
 Thus, after a restart, an old `[path#TAG]` anchor fails with "observation was not retained".
-Read, `grep`, FFF `grep`, `multi_grep`, `ast_grep`, and edit results keep their receipts in the tool result `metadata`.
+`read`, `grep`, FFF `grep`, `multi_grep`, `ast_grep`, and edit results keep their receipts in the tool result `metadata`.
 The key is `observations`, and it holds a list of objects with these fields:
 
 - `path`: the normalized workspace path
@@ -428,6 +495,7 @@ The key is `observations`, and it holds a list of objects with these fields:
 - `complete_presentation`: `True` when the receipt covered the full file
 
 Source tools write this key in the Hashline and the plain presentations.
+A `read` result keeps the key in the `resource` field of its metadata.
 
 ```python
 from ovid_native.files.rehydration import receipts_from_tool_results
@@ -438,6 +506,7 @@ report = await workspace.observations.rehydrate(requests)
 
 Give the metadata values in transcript order.
 `receipts_from_tool_results` reads plain JSON and ignores values without a valid `observations` list.
+For a `read` result, it reads the list in the `resource` field.
 For a result that was stored before tool metadata moved out of the content, the caller gives the `metadata` object from the stored envelope.
 
 `rehydrate` processes the newest requests first.
@@ -469,6 +538,9 @@ Observation validation uses this metadata to reconstruct the identified bytes.
 Native search, AST, and FFF can use a provider's absolute read-only `WorkspaceView`.
 FFF retains one view for the index lifetime.
 Content results include its revision.
+
+A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.runtime_info()` is `23`.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.

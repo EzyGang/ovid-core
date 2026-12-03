@@ -7,16 +7,21 @@ from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest
 def bounded(resource: Resource, request: ResourceRequest, limits: ResourceLimits) -> Resource:
     """Apply the line window, the output text limit, and the returned-file limit to one resource.
 
-    The router selects the line window of a resource whose `offset` is `None`. A text cut keeps whole lines.
+    The router selects the line window of a resource whose `offset` is `None`, and a text cut keeps whole lines.
+    The handler of an unframed resource bounds its text, so the router does not cut it.
+    A framed resource with an `offset` keeps its window, and the router cuts a text over `output_chars` as a safety net.
     """
     files = tuple(
         file for file in resource.files if not (isinstance(file, BinaryContent) and len(file.data) > limits.file_bytes)
     )
     update: dict[str, Any] = {'files': files, 'dropped_files': len(resource.files) - len(files)}
-    lines = resource.text.splitlines(keepends=True)
+    if resource.offset is not None and (not resource.framed or len(resource.text) <= limits.output_chars):
+        return resource.model_copy(update=update)
     if resource.offset is not None:
-        text, _, cut = _fitted(lines, limits.output_chars)
-        return resource.model_copy(update={**update, 'text': text, 'truncated': resource.truncated or cut})
+        cut = {'text': resource.text[: limits.output_chars], 'truncated': True, 'over_limit': True}
+        return resource.model_copy(update={**update, **cut})
+
+    lines = resource.text.splitlines(keepends=True)
 
     start = request.offset or 1
     stop = len(lines) if request.limit is None else min(len(lines), start - 1 + request.limit)

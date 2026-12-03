@@ -10,7 +10,7 @@ from pydantic import Field, model_validator
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.models import BaseModel
 from ovid_core.read.errors import ResourceReadError
-from ovid_core.read.models import Resource, ResourceRequest, ResourceSpec
+from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest, ResourceSpec
 from ovid_core.tools.base import ToolExecutionContext
 
 
@@ -50,8 +50,10 @@ class SkillSchemeHandler:
             '`skill://<name>/<path>` reads one of these files.'
         )
 
-    async def resolve(self, url: str, request: ResourceRequest, context: ToolExecutionContext[Any]) -> Resource:
-        del request, context
+    async def resolve(
+        self, url: str, request: ResourceRequest, limits: ResourceLimits, context: ToolExecutionContext[Any]
+    ) -> Resource:
+        del request, limits, context
         name, _, path = url.split('://', 1)[1].partition('/')
 
         return await asyncio.to_thread(self._read, name, path)

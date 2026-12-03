@@ -82,7 +82,7 @@ definition = AgentDefinition[AppDependencies, str](
 
 Each capability contributes a bounded set of tools:
 
-- `WorkspaceFilesCapability` contributes `read`, `write`, and one selected edit tool.
+- `WorkspaceFilesCapability` contributes `write`, one selected edit tool, and the `file` scheme handler of the Ovid Core `read` tool. Add `ReadCapability` from `ovid_core.read` to get the `read` tool.
 - `SearchCapability` contributes `glob` and `grep`.
 - `FffCapability` contributes `find_files`, indexed `grep`, and `multi_grep`.
 - `FffCapability` can also contribute native `glob`.
@@ -161,7 +161,7 @@ It sees the wire name of the tool.
 
 | Capability | Capability ID | Tool IDs | Default wire names |
 | --- | --- | --- | --- |
-| `WorkspaceFilesCapability` | `ovid_native.files` | `ovid_native.files.read`, `ovid_native.files.write`, `ovid_native.files.edit.hashline`, `ovid_native.files.edit.replace`, `ovid_native.files.edit.patch`, `ovid_native.files.edit.apply_patch` | `read`, `write`, `edit` |
+| `WorkspaceFilesCapability` | `ovid_native.files` | `ovid_native.files.write`, `ovid_native.files.edit.hashline`, `ovid_native.files.edit.replace`, `ovid_native.files.edit.patch`, `ovid_native.files.edit.apply_patch` | `write`, `edit` |
 | `SearchCapability` | `ovid_native.search` | `ovid_native.search.glob`, `ovid_native.search.grep` | `glob`, `grep` |
 | `FffCapability` | `ovid_native.fff` | `ovid_native.fff.glob`, `ovid_native.fff.find_files`, `ovid_native.fff.grep`, `ovid_native.fff.multi_grep` | `glob`, `find_files`, `grep`, `multi_grep` |
 | `AstCapability` | `ovid_native.ast` | `ovid_native.ast.grep`, `ovid_native.ast.edit_preview`, `ovid_native.ast.edit_apply` | `ast_grep`, `ast_edit_preview`, `ast_edit_apply` |
