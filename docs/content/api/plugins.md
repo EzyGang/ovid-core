@@ -148,7 +148,7 @@ A capability factory must build a capability with its own registered ID.
 The ID of each scheme handler and each format handler must also start with `<plugin_id>.`.
 The scheme name and the format keys do not need the prefix.
 For example, the `acme` plugin can register the handler `acme.pr` for the short scheme `pr`, so the model reads `pr://123`.
-A plugin cannot register the schemes `file` and `skill`, because Ovid Core reserves them.
+A plugin cannot register the schemes `file`, `skill`, `http`, and `https`, because Ovid Core reserves them.
 The registrar raises `PluginError` with `phase='register'` for a handler ID outside the namespace or for a reserved scheme.
 Two handlers for one scheme, media type, or extension make agent construction fail, unless the application selects one handler.
 For this rule, see [Handler conflicts](../guides/read-resources.md#handler-conflicts).

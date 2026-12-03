@@ -245,7 +245,7 @@ When the capability is not active, for example a deferred capability that the mo
 The instruction does not list the scheme or the formats of that capability.
 The router reads this state from `RunContext.inactive_capabilities`.
 
-Ovid Core reserves the `file` and `skill` schemes.
+Ovid Core reserves the `file`, `skill`, `http`, and `https` schemes.
 Plugins cannot register them.
 Capabilities and applications can register them.
 A file handler, for example from `ovid_native.files`, registers the `file` scheme.
@@ -323,6 +323,58 @@ The handler stops the walk after the 51st file. There is no list when `SKILL.md`
 The handler uses the configured directories in precedence order and the `include` or `exclude` selection.
 A path outside the folder of the skill gives `denied`. This includes an absolute path and a symbolic link to a file outside the folder.
 Two `SkillsCapability` values on one agent claim the `skill` scheme two times, so agent construction needs `resource_prefer`.
+
+## Web pages
+
+A `ProviderCapability` with a `WebFetchCapabilityConfig` and the `local` or `auto` strategy contributes `http` and `https` scheme handlers:
+
+```python
+from ovid_core.capabilities import ProviderCapability, WebFetchCapabilityConfig
+from ovid_core.read import ReadCapability
+
+
+web = ProviderCapability[AppDependencies](
+    id='web_fetch',
+    config=WebFetchCapabilityConfig(strategy='local', allowed_domains=('docs.python.org',)),
+)
+capabilities = (web, ReadCapability[AppDependencies]())
+```
+
+The handlers use the upstream local fetch of Pydantic AI, so they need the `ovid-core[web-fetch]` extra.
+Without the extra, the construction of the `ProviderCapability` raises `AgentConstructionError`, and the message names the extra.
+The `local` strategy adds no separate fetch tool, so the model reads a web page with `read`.
+The `auto` strategy also gives the provider-run fetch to a model that supports it.
+The `native` strategy contributes no scheme.
+
+The scheme handlers have `ResourceSpec(backing='remote', selectors='none', immutable=True)`.
+They receive the full URL, so `https://host:8080/x` keeps its port and the router reads no line selector.
+The fetch applies these rules:
+
+- It refuses private, link-local, and cloud metadata addresses on each redirect.
+- It applies `allowed_domains` and `blocked_domains`.
+- It uses the upstream timeout of 30 seconds and the upstream download limit of 50 MiB.
+
+A text response becomes Markdown text with the `text/markdown` content type, and the router pages it.
+A JSON response becomes a JSON code block with the `application/json` content type.
+The handler puts a `Title:` line before the text when the page has a title.
+Other responses, for example a PDF or an image, go to the format handler of their media type.
+Without a format handler, the read gives `unsupported` diagnostic text.
+
+A web read asks for approval, because the default `read_tier` of a `remote` scheme is `ask`.
+Set `WebFetchCapabilityConfig(read_tier='automatic')` to read web pages without approval.
+The configuration refuses `read_tier='automatic'` with the `native` strategy.
+A URL can carry data out of the agent, so the `ask` default limits this path.
+
+A failed fetch gives diagnostic text with one of these kinds:
+
+| Failure | Kind |
+| --- | --- |
+| A refused address or a blocked domain. | `denied` |
+| The HTTP status 404 or 410. | `not_found` |
+| A response over the download limit. | `too_large` |
+| A timeout, another HTTP status, or another fetch or conversion failure. | `unsupported` |
+
+The message shows the URL without user information, query, or fragment, and it contains no request or response header.
 
 ## Workspace files
 

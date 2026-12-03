@@ -1075,13 +1075,13 @@ Import from `ovid_core.capabilities.integrations`.
 
 `ThinkingEffort = bool | Literal['minimal', 'low', 'medium', 'high', 'xhigh']`.
 
-`ProviderCapability[Deps]` extends `BaseCapability`, requires a `config: ProviderCapabilityConfig`, and has adapter-owned empty contributions. `ProviderCapabilityConfig` is a discriminated union on `kind`:
+`ProviderCapability[Deps]` extends `BaseCapability` and requires a `config: ProviderCapabilityConfig`. Its only contributions are the `http` and `https` scheme handlers of a web fetch with the `local` or `auto` strategy. `ProviderCapabilityConfig` is a discriminated union on `kind`:
 
 | Config | Fields and defaults |
 | --- | --- |
 | `ThinkingCapabilityConfig` | `effort=True`. Accepts `bool`, `minimal`, `low`, `medium`, `high`, or `xhigh`. |
 | `WebSearchCapabilityConfig` | `strategy='native'` (`native`, `local`, `auto`), optional `search_context_size`, allowed/blocked domains, positive `max_uses`, and `external_web_access`. `local` always uses the upstream DuckDuckGo search and needs `ovid-core[web-search]`. `auto` uses the provider-run search when the model supports it, and the DuckDuckGo search otherwise. The domain lists, `max_uses`, and `external_web_access=False` need `native`. `local` rejects `search_context_size`. |
-| `WebFetchCapabilityConfig` | `strategy='native'` (`native`, `local`, `auto`), optional allowed/blocked domains, positive `max_uses`, `enable_citations`, and positive `max_content_tokens`. `local` always uses the upstream local fetch and needs `ovid-core[web-fetch]`. The local fetch blocks private, link-local, and cloud metadata addresses, applies the domain lists, and returns Markdown. `auto` uses the provider-run fetch when the model supports it, and the local fetch otherwise. `max_uses` needs `native`. `local` rejects `enable_citations` and `max_content_tokens`. |
+| `WebFetchCapabilityConfig` | `strategy='native'` (`native`, `local`, `auto`), optional allowed/blocked domains, positive `max_uses`, `enable_citations`, positive `max_content_tokens`, and `read_tier='ask'` (`ask`, `automatic`). `native` uses only the provider-run fetch. `local` adds no fetch tool. It contributes the `http` and `https` schemes of the `read` tool, which use the upstream local fetch and need `ovid-core[web-fetch]`. `auto` contributes the same schemes, and also gives the provider-run fetch to a model that supports it. The local fetch blocks private, link-local, and cloud metadata addresses on each redirect, and applies the domain lists. `read_tier` sets the approval of web reads, and `automatic` needs `local` or `auto`. `max_uses` needs `native`. `local` rejects `enable_citations` and `max_content_tokens`. For the web reads, see [Read resources](../guides/read-resources.md#web-pages). |
 | `ImageGenerationCapabilityConfig` | optional `action` (`generate`, `edit`, `auto`), `output_format`, `quality`, and supported `size`. |
 | `XSearchCapabilityConfig` | optional allowed/excluded handles, date range, image/video understanding, and output inclusion. |
 | `ToolSearchCapabilityConfig` | optional `strategy` (`keywords`, `bm25`, `regex`) and `max_results=10`. |
@@ -1089,8 +1089,10 @@ Import from `ovid_core.capabilities.integrations`.
 | `AnthropicCompactionCapabilityConfig` | `token_threshold=150000` with minimum 50000, optional instructions, and `pause_after_compaction=False`. |
 
 The adapter rejects a provider capability that the selected upstream provider does not support.
-Web search and web fetch with the `local` or `auto` strategy are exceptions, because they use a local tool when the provider has no native tool.
-If the necessary extra is not installed, agent construction raises `AgentConstructionError`, and the message names the extra.
+Web search with the `local` or `auto` strategy is an exception, because it uses a local tool when the provider has no native tool.
+Web fetch with the `auto` strategy is also an exception, because the `read` tool reads web pages when the provider has no native fetch.
+If the necessary extra is not installed, Ovid Core raises `AgentConstructionError`, and the message names the extra.
+Web search raises it at agent construction. Web fetch raises it when the application creates the `ProviderCapability`.
 
 ## Agent Skills
 

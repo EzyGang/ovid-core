@@ -1,5 +1,5 @@
 import sys
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
@@ -14,6 +14,7 @@ from ovid_core import AgentConstructionError
 from ovid_core.adapters.pydantic_ai import adapt_integration_capability
 from ovid_core.capabilities import ProviderCapability, WebFetchCapabilityConfig, WebSearchCapabilityConfig
 from ovid_core.messages import ToolReturnPart
+from ovid_core.read import ReadCapability
 from tests.support.agent_helpers import agent_factory
 
 
@@ -39,9 +40,6 @@ def test_default_web_configs_build_the_native_only_upstream_capability(
 @pytest.mark.parametrize(
     ('config', 'profile', 'function_tools', 'native_tools'),
     [
-        (WebFetchCapabilityConfig(strategy='local'), None, {'web_fetch'}, set()),
-        (WebFetchCapabilityConfig(strategy='auto'), _NO_NATIVE_TOOLS, {'web_fetch'}, set()),
-        (WebFetchCapabilityConfig(strategy='auto'), None, set(), {'web_fetch'}),
         (WebSearchCapabilityConfig(strategy='local'), None, {'duckduckgo_search'}, set()),
         (WebSearchCapabilityConfig(strategy='auto'), _NO_NATIVE_TOOLS, {'duckduckgo_search'}, set()),
         (WebSearchCapabilityConfig(strategy='auto'), None, set(), {'web_search'}),
@@ -70,28 +68,59 @@ async def test_web_strategies_select_the_tools_that_the_model_sees(
     assert seen == [(function_tools, native_tools)]
 
 
-async def test_local_web_fetch_refuses_private_addresses_without_failing_the_run() -> None:
-    calls = (
-        ToolCallPart('web_fetch', {'url': 'http://127.0.0.1/'}, 'loopback'),
-        ToolCallPart('web_fetch', {'url': 'http://169.254.169.254/'}, 'metadata'),
+@pytest.mark.parametrize(
+    ('strategy', 'profile', 'native_tools', 'schemes'),
+    [
+        ('native', None, {'web_fetch'}, []),
+        ('local', None, set(), ['http', 'https']),
+        ('auto', None, {'web_fetch'}, ['http', 'https']),
+        ('auto', _NO_NATIVE_TOOLS, set(), ['http', 'https']),
+    ],
+)
+async def test_web_fetch_strategies_select_the_native_tool_and_the_read_schemes(
+    strategy: Literal['native', 'local', 'auto'],
+    profile: ModelProfile | None,
+    native_tools: set[str],
+    schemes: list[str],
+) -> None:
+    seen: list[tuple[set[str], set[str], list[str]]] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        native = {tool.kind for tool in info.model_request_parameters.native_tools}
+        listed = [scheme for scheme in ('http', 'https') if f'- `{scheme}://`: ' in (info.instructions or '')]
+        seen.append(({tool.name for tool in info.function_tools}, native, listed))
+        return ModelResponse(parts=(TextPart('done'),))
+
+    capability = ProviderCapability[None](id='web_fetch', config=WebFetchCapabilityConfig(strategy=strategy))
+    agent = await agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
+        consumer.integration_definition((capability, ReadCapability[None]()))
     )
+    await agent.run('Use the web.', deps=None)
+
+    assert seen == [({'read'}, native_tools, schemes)]
+
+
+async def test_local_web_reads_deny_private_addresses_and_blocked_domains_without_failing_the_run() -> None:
+    paths = ('http://127.0.0.1/', 'http://169.254.169.254/', 'https://private.example/')
+    calls = tuple(ToolCallPart('read', {'path': path}, f'read-{index}') for index, path in enumerate(paths))
     responses = iter((ModelResponse(parts=calls), ModelResponse(parts=(TextPart('refused'),))))
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
         return next(responses)
 
-    capability = ProviderCapability[None](id='web_fetch', config=WebFetchCapabilityConfig(strategy='local'))
+    config = WebFetchCapabilityConfig(strategy='local', blocked_domains=('private.example',), read_tier='automatic')
+    capability = ProviderCapability[None](id='web_fetch', config=config)
     agent = await agent_factory({'primary': FunctionModel(respond)}).build(
-        consumer.integration_definition((capability,))
+        consumer.integration_definition((capability, ReadCapability[None]()))
     )
-    result = await agent.run('Fetch the private addresses.', deps=None)
+    result = await agent.run('Read the private addresses.', deps=None)
 
     returns = [part for message in result.messages for part in message.parts if isinstance(part, ToolReturnPart)]
     assert result.output == 'refused'
-    assert sorted((part.tool_call_id, part.outcome, 'is blocked' in str(part.content)) for part in returns) == [
-        ('loopback', 'retried', True),
-        ('metadata', 'retried', True),
+    assert sorted((part.outcome, str(part.content)) for part in returns) == [
+        ('success', f'Cannot read `{path}` (denied): The web fetch policy blocks `{path}`') for path in sorted(paths)
     ]
 
 
@@ -102,6 +131,7 @@ async def test_local_web_fetch_refuses_private_addresses_without_failing_the_run
         (WebFetchCapabilityConfig, {'strategy': 'auto', 'max_uses': 1}, 'max_uses requires the native'),
         (WebFetchCapabilityConfig, {'strategy': 'local', 'enable_citations': True}, 'local web fetch cannot'),
         (WebFetchCapabilityConfig, {'strategy': 'local', 'max_content_tokens': 1}, 'local web fetch cannot'),
+        (WebFetchCapabilityConfig, {'read_tier': 'automatic'}, 'read_tier requires the local or auto'),
         (WebSearchCapabilityConfig, {'strategy': 'local', 'allowed_domains': ['a.example']}, 'require the native'),
         (WebSearchCapabilityConfig, {'strategy': 'auto', 'blocked_domains': ['a.example']}, 'require the native'),
         (WebSearchCapabilityConfig, {'strategy': 'auto', 'max_uses': 1}, 'require the native'),
