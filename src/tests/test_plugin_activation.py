@@ -93,6 +93,17 @@ async def test_contributions_select_capabilities_in_registration_order(mocker: M
         assert [capability.id for capability in plugins.capabilities(services=AgentServices())] == ['jira.notes']
 
 
+async def test_host_exposes_service_configurator_ids_in_registration_order(mocker: MockerFixture) -> None:
+    catalog = plugin_catalog(mocker, RecordingPlugin(id='jira', events=[]))
+
+    async with PluginHost.activate(_config('jira'), catalog) as plugins:
+        ids = plugins.service_configurator_ids
+        services = plugins.registrar.select_service_factories(providers=('jira.store',), configurators=ids)
+
+    assert ids == ('jira.label', 'jira.audit')
+    assert [configurator.id for configurator in services.configurators] == list(ids)
+
+
 async def test_disabled_plugin_is_never_imported(catalog_module: PluginCatalog) -> None:
     async with PluginHost.activate(_config(jira=PluginConfig(enabled=False)), catalog_module) as plugins:
         assert plugins.capability_ids == ()

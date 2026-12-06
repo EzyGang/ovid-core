@@ -50,6 +50,7 @@ class RecordingPlugin:
         registrar.capability(DescribedCapabilityFactory(id=f'{self.id}.notes', built_id=f'{self.id}.notes'))
         registrar.service_provider(id=f'{self.id}.store', factory=self._store)
         registrar.service_configurator(id=f'{self.id}.label', provider_id=f'{self.id}.store', factory=self._label)
+        registrar.service_configurator(id=f'{self.id}.audit', provider_id=f'{self.id}.store', factory=self._label)
         registrar.skills(Path('/skills') / self.id)
         registrar.on_startup(self._start)
         registrar.on_shutdown(self._stop)

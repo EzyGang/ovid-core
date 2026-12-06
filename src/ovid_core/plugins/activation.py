@@ -26,6 +26,7 @@ type PluginCallback = Callable[[], Awaitable[None]]
 class PluginActivation:
     plugin_id: str
     capability_ids: tuple[str, ...]
+    service_configurator_ids: tuple[str, ...]
     capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
     session_hooks: tuple[BaseSessionHook, ...]
@@ -58,6 +59,7 @@ class ScopedPluginRegistrar:
         self._staged = PluginRegistrar()
         self._pending: list[Callable[[PluginRegistrar], None]] = []
         self._capability_ids: list[str] = []
+        self._service_configurator_ids: list[str] = []
         self._capability_types: list[type[BaseCapability[Any]]] = []
         self._skill_directories: list[Path] = []
         self._session_hooks: list[BaseSessionHook] = []
@@ -123,6 +125,7 @@ class ScopedPluginRegistrar:
                 ),
             )
         )
+        self._service_configurator_ids.append(identifier)
 
     def session_hooks(self, *hooks: BaseSessionHook) -> None:
         self._session_hooks.extend(hooks)
@@ -140,6 +143,7 @@ class ScopedPluginRegistrar:
         return PluginActivation(
             plugin_id=self._plugin_id,
             capability_ids=tuple(self._capability_ids),
+            service_configurator_ids=tuple(self._service_configurator_ids),
             capability_types=tuple(self._capability_types),
             skill_directories=tuple(self._skill_directories),
             session_hooks=tuple(self._session_hooks),
