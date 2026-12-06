@@ -222,6 +222,7 @@ Activation does these steps in this sequence:
 | --- | --- |
 | `capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. |
 | `capability_ids` | The IDs of the selected capabilities. |
+| `service_configurator_ids` | The IDs of the service configurators of all enabled plugins, in plugin order and registration order. |
 | `capability_types` | The capability types of all enabled plugins, in plugin order and registration order. |
 | `skill_directories` | The skill directories of all enabled plugins, in plugin order. |
 | `session_hooks` | The session hooks of all enabled plugins, in plugin order and registration order. |

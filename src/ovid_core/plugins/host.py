@@ -24,6 +24,7 @@ from ovid_core.sessions.hooks import BaseSessionHook
 class PluginHost:
     registrar: PluginRegistrar
     capability_ids: tuple[str, ...]
+    service_configurator_ids: tuple[str, ...]
     capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
     session_hooks: tuple[BaseSessionHook, ...]
@@ -44,6 +45,9 @@ class PluginHost:
             yield cls(
                 registrar=registrar,
                 capability_ids=tuple(identifier for item in activations for identifier in item.capability_ids),
+                service_configurator_ids=tuple(
+                    identifier for item in activations for identifier in item.service_configurator_ids
+                ),
                 capability_types=tuple(entry for item in activations for entry in item.capability_types),
                 skill_directories=tuple(path for item in activations for path in item.skill_directories),
                 session_hooks=tuple(hook for item in activations for hook in item.session_hooks),
