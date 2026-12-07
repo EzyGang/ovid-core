@@ -37,7 +37,7 @@ from ovid_core.messages import (
     UserPromptPart,
 )
 from ovid_core.routing import ModelRef
-from ovid_core.runtime import ToolCallEvent, ToolResultEvent
+from ovid_core.runtime import RunContext, ToolCallEvent, ToolResultEvent
 from tests.support.agent_helpers import agent_factory
 
 
@@ -134,7 +134,8 @@ async def test_history_processor_receives_native_parts_and_returns_them_unchange
     received: list[tuple[AgentMessage, ...]] = []
     sent: list[list[ModelMessage]] = []
 
-    async def record(messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+    async def record(ctx: RunContext[None], messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+        del ctx
         received.append(messages)
 
         return messages

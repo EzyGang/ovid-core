@@ -145,7 +145,10 @@ async def test_step_commits_hold_each_message_once_when_a_history_processor_drop
             return
         yield {0: DeltaToolCall(name='safe', json_args='{"value": 1}', tool_call_id=f'c{len(responses)}')}
 
-    async def drop_prompts(messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+    async def drop_prompts(
+        ctx: RunContext[AgentDependencies], messages: tuple[AgentMessage, ...]
+    ) -> tuple[AgentMessage, ...]:
+        del ctx
         if len(messages) < 4:
             return messages
 
