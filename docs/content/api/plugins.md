@@ -178,7 +178,7 @@ These fields control activation:
 - A plugin without a `PluginConfig` entry is not enabled.
 - `PluginConfig(enabled=False)` disables a plugin. Ovid Core does not import it.
 - `OvidConfig.plugin_allowlist` is `None` or a tuple of plugin IDs. An enabled plugin must be in a tuple allowlist.
-- `PluginConfig.config` is the JSON configuration. The `config_model` of the plugin validates it.
+- `PluginConfig.config` is the JSON configuration. The `config_model` of the plugin validates it. A top-level `SecretStr` field is a secret, and an application can keep its value in a secret store.
 - `PluginConfig.contributions` is `None` or a tuple of capability IDs. `None` selects all capabilities of the plugin.
 
 ```python
