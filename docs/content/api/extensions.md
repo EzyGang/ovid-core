@@ -911,8 +911,18 @@ These values change only the tool definitions presented to the model. Put broade
 
 ## History processing
 
-`HistoryProcessorCapability[Deps]` accepts an asynchronous `MessageHistoryProcessor`.
-The processor receives normalized Ovid messages before each model request and returns the effective history.
+`HistoryProcessorCapability[Deps]` accepts an asynchronous `MessageHistoryProcessor[Deps]`.
+Before each model request, the processor receives the run context and the normalized Ovid messages.
+It returns the effective history.
+
+```python
+type MessageHistoryProcessor[Deps] = Callable[
+    [RunContext[Deps], tuple[AgentMessage, ...]],
+    Awaitable[tuple[AgentMessage, ...]],
+]
+```
+
+The `RunContext` gives `deps`, `run_id`, `conversation_id`, `usage` and `run_step` of the run.
 
 The adapter runs history processing after other request capabilities, so provider-native preprocessing remains authoritative.
 Processed history becomes `RunResult.history` and can be committed through `ConversationHistoryStore`.

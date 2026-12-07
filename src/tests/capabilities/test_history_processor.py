@@ -5,11 +5,13 @@ from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import HistoryProcessorCapability
 from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
 from ovid_core.routing import ModelRef
+from ovid_core.runtime import ConversationId, RunContext, RunId
 from tests.support.agent_helpers import agent_factory
 
 
 async def test_history_processor_replaces_active_history_between_model_requests() -> None:
-    async def compact(messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+    async def compact(ctx: RunContext[None], messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+        del ctx
         if len(messages) < 3:
             return messages
         return (
@@ -41,7 +43,8 @@ async def test_history_processor_replaces_active_history_between_model_requests(
 
 
 async def test_history_processor_replacement_keeps_app_entries_after_the_replacement() -> None:
-    async def keep_last(messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+    async def keep_last(ctx: RunContext[None], messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+        del ctx
         return messages[-1:]
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -65,3 +68,29 @@ async def test_history_processor_replacement_keeps_app_entries_after_the_replace
 
     assert [message.parts for message in result.history[:2]] == [(entry,), (UserPromptPart(content='New.'),)]
     assert [message.role for message in result.history] == ['request', 'request', 'response']
+
+
+async def test_history_processor_receives_the_run_identifiers_through_the_context() -> None:
+    run_id = RunId.new()
+    conversation_id = ConversationId.new()
+    contexts: list[RunContext[None]] = []
+
+    async def record(ctx: RunContext[None], messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+        contexts.append(ctx)
+        return messages
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        return ModelResponse(parts=(TextPart('Done.'),))
+
+    definition = AgentDefinition[None, str](
+        model=ModelRef(name='primary'),
+        deps_type=type(None),
+        output_type=str,
+        capabilities=(HistoryProcessorCapability(id='history', processor=record),),
+    )
+    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+
+    await agent.run('Go.', deps=None, run_id=run_id, conversation_id=conversation_id)
+
+    assert [(ctx.run_id, ctx.conversation_id) for ctx in contexts] == [(run_id, conversation_id)]
