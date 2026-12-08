@@ -37,8 +37,10 @@ Pydantic AI manages model lifetimes.
 Credential versions share the configured concurrency limiter.
 
 The factory preserves `CredentialError` exceptions.
+When the key is `None`, the Pydantic AI provider reads its own environment variables.
+If the provider then raises `UserError`, the factory raises `CredentialError` with the Pydantic AI message and no cause.
 It converts other construction failures to `ModelResolutionError`.
-Each converted exception omits the original message and cause.
+Each converted `ModelResolutionError` omits the original message and cause.
 
 Gateway-prefixed providers use the upstream gateway factory, so the application key remains scoped to the gateway endpoint.
 
