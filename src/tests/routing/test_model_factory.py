@@ -1,3 +1,4 @@
+import os
 from typing import cast
 
 import pytest
@@ -122,6 +123,24 @@ async def test_model_construction_preserves_application_credential_failure() -> 
         await DefaultModelFactory(provider_api_key=unavailable).build(
             model_id='primary', config=ModelConfig(provider='openai', model='gpt-4o')
         )
+
+
+async def test_a_missing_provider_environment_variable_is_a_credential_failure(mocker: MockerFixture) -> None:
+    mocker.patch.dict(os.environ, {}, clear=True)
+
+    async def environment(_model_id: str, _provider: str) -> SecretStr | None:
+        return None
+
+    with pytest.raises(CredentialError, match='GROQ_API_KEY') as captured:
+        await DefaultModelFactory(provider_api_key=environment).build(
+            model_id='primary', config=ModelConfig(provider='groq', model='llama-3.3-70b-versatile')
+        )
+    assert captured.value.__cause__ is None
+    mocker.patch.dict(os.environ, {'GROQ_API_KEY': 'environment-secret'})
+    handle = await DefaultModelFactory(provider_api_key=environment).build(
+        model_id='primary', config=ModelConfig(provider='groq', model='llama-3.3-70b-versatile')
+    )
+    assert handle.model_name == 'llama-3.3-70b-versatile'
 
 
 @pytest.mark.asyncio

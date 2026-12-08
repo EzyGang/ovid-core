@@ -6,10 +6,10 @@ from typing import Any, cast
 from genai_prices import Usage as PriceUsage
 from genai_prices import calc_price
 from pydantic import SecretStr
-from pydantic_ai import ConcurrencyLimiter
+from pydantic_ai import ConcurrencyLimiter, UserError
 from pydantic_ai.models import Model, infer_model, known_model_names
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
-from pydantic_ai.providers import Provider, infer_provider_class
+from pydantic_ai.providers import Provider, infer_provider, infer_provider_class
 from pydantic_ai.providers.gateway import gateway_provider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
@@ -73,7 +73,7 @@ class DefaultModelFactory:
 def _configured_model(api_key: SecretStr | None, *, config: ModelConfig) -> Model:
     identifier = _model_identifier(config)
     if api_key is None:
-        runtime = infer_model(identifier)
+        runtime = infer_model(identifier, provider_factory=_provider_from_environment)
     else:
         runtime = infer_model(identifier, provider_factory=partial(_provider_with_api_key, api_key=api_key))
     if config.settings:
@@ -124,6 +124,13 @@ def _split_known_model(identifier: str) -> KnownModel:
         return KnownModel(provider='test', model='test')
     provider, model = identifier.split(':', maxsplit=1)
     return KnownModel(provider=provider, model=model)
+
+
+def _provider_from_environment(provider: str) -> Provider[Any]:
+    try:
+        return infer_provider(provider)
+    except UserError as error:
+        raise CredentialError(str(error)) from None
 
 
 def _provider_with_api_key(provider: str, *, api_key: SecretStr) -> Provider[Any]:
