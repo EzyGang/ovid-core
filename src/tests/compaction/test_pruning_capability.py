@@ -1,5 +1,3 @@
-from typing import Any
-
 import pytest
 
 from ovid_core.compaction import (
@@ -12,22 +10,6 @@ from ovid_core.messages import AgentMessage, ToolReturnPart
 from ovid_core.messages.models import same_committed_message
 from ovid_core.read import ResourceLimits, ResourceReadError, ResourceRequest
 from tests.support.resource_consumer import read_context
-
-
-@pytest.mark.parametrize(
-    ('values', 'message'),
-    [
-        ({'trigger_tokens': 10}, 'exactly one of trigger_ratio and trigger_tokens'),
-        ({'trigger_ratio': None}, 'exactly one of trigger_ratio and trigger_tokens'),
-        ({'trigger_ratio': 1.5}, 'greater than 0 and at most 1'),
-        ({'trigger_ratio': None, 'trigger_tokens': 10, 'context_window': 100}, 'context_window requires trigger_ratio'),
-        ({'keep_recent_tokens': 0}, 'must be positive'),
-        ({'cold_after_seconds': 0}, 'must be positive'),
-    ],
-)
-def test_capability_rejects_invalid_values(values: dict[str, Any], message: str) -> None:
-    with pytest.raises(ValueError, match=message):
-        ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore(), **values)
 
 
 async def test_the_store_keeps_the_first_original_and_the_scheme_returns_it_as_text_or_json() -> None:

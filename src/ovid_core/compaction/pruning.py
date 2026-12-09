@@ -8,7 +8,6 @@ from typing import Any, Literal, Protocol
 from pydantic import Field, JsonValue, NonNegativeInt
 
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
-from ovid_core.compaction.capability import check_trigger
 from ovid_core.messages.models import AgentMessage, ToolCallPart, ToolReturnPart
 from ovid_core.models import BaseModel
 from ovid_core.read.errors import ResourceReadError
@@ -95,37 +94,17 @@ class PruneOutcome(BaseModel):
 class ContextPruningCapability[Deps](BaseCapability[Deps]):
     """Replace old and superseded tool results with short placeholders, and keep the provider prompt cache prefix.
 
-    With `automatic=False`, only `prune_now` prunes. Set exactly one of `trigger_ratio` and `trigger_tokens`.
-    Without `context_window`, the adapter uses the context window of the request model for `trigger_ratio`.
+    With `automatic=False`, only `prune_now` prunes. The planner applies fixed rules, and two of them scale with the
+    context window of the request model. The adapter does not prune automatically when that window is unknown.
     The capability gives the `pruned://` scheme. The model can read it only when the agent also has `ReadCapability`.
     """
 
     originals: PrunedResultStore
     automatic: bool = True
-    trigger_ratio: float | None = 0.5
-    trigger_tokens: int | None = None
-    context_window: int | None = None
-    keep_recent_tokens: int = 40_000
-    warm_tail_tokens: int = 8_000
-    min_reclaim_tokens: int = 16_000
-    min_result_tokens: int = 500
-    cold_after_seconds: float = 5_400
-    supersede_tools: frozenset[str] = frozenset({'read'})
-    exclude_tools: frozenset[str] = frozenset()
     stubs: Mapping[str, PruneStub] = MappingProxyType({})
     contributions: CapabilityContributions[Deps] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        check_trigger('context pruning', self.trigger_ratio, self.trigger_tokens, self.context_window)
-        sizes = (
-            self.keep_recent_tokens,
-            self.warm_tail_tokens,
-            self.min_reclaim_tokens,
-            self.min_result_tokens,
-            self.cold_after_seconds,
-        )
-        if any(value <= 0 for value in sizes):
-            raise ValueError('context pruning token and time values must be positive')
 
         contributions = CapabilityContributions[Deps](resource_schemes=(PrunedResultSchemeHandler(self.originals),))
         object.__setattr__(self, 'contributions', contributions)

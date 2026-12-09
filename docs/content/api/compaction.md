@@ -147,30 +147,36 @@ The gates below decide when an edit is worth its cache write.
 | `id` | | The capability ID. It is required. |
 | `originals` | | The `PrunedResultStore` that keeps the original of each pruned result. It is required. |
 | `automatic` | `True` | Prune before each model request. With `False`, only `prune_now` prunes. |
-| `trigger_ratio` | `0.5` | The fraction of the context window that starts a pressure batch. |
-| `trigger_tokens` | `None` | The estimated number of history tokens that starts a pressure batch. |
-| `context_window` | `None` | The context window for `trigger_ratio`. `None` uses the window of the request model. |
-| `keep_recent_tokens` | `40_000` | The size of the protected recent tail, in estimated tokens. |
-| `warm_tail_tokens` | `8_000` | The largest number of tokens after a superseded read that a warm prune rewrites. |
-| `min_reclaim_tokens` | `16_000` | The smallest number of tokens that a pressure batch must free. |
-| `min_result_tokens` | `500` | The smallest tool result that the capability prunes. |
-| `cold_after_seconds` | `5_400` | The time after the last response when the capability treats the prompt cache as expired. |
-| `supersede_tools` | `frozenset({'read'})` | The tools whose results a later result of the same resource supersedes. |
-| `exclude_tools` | `frozenset()` | The tools whose results the capability never prunes. |
 | `stubs` | `{}` | A mapping from a tool name to a `PruneStub` that writes the summary of a pruned result. |
 
-Set exactly one of `trigger_ratio` and `trigger_tokens`.
-The constructor raises `ValueError` for an invalid combination or value.
 An agent accepts only one pruning capability, because a second `pruned` scheme handler raises `AgentConstructionError`.
 
-The defaults have these reasons:
+### Fixed rules
 
-- `trigger_ratio` 0.5 starts a batch well before a summary at the end of the window is necessary.
-- `keep_recent_tokens` 40,000 is the protected window of oh-my-pi.
-- `warm_tail_tokens` 8,000 is the warm window of oh-my-pi. A warm prune then costs at most one cache write of 8,000 tokens.
-- `min_reclaim_tokens` 16,000 is the reclaim gate of hermes. A batch then frees enough room that the next batch is far away.
-- `cold_after_seconds` 5,400 is 90 minutes, which is longer than the one-hour cache retention of providers.
-- `min_result_tokens` 500 is more than ten times the size of a placeholder, so each prune frees real room.
+The capability applies fixed rules. Two of them are fractions of the context window of the model:
+
+| Rule | Value |
+| --- | --- |
+| Pressure trigger | 0.5 of the context window. |
+| Protected recent tail | 0.2 of the context window. |
+| Warm tail | 8,000 tokens after a superseded read. |
+| Minimum batch | 16,000 tokens that a pressure batch must free. |
+| Minimum result | 500 tokens. A smaller tool result is never pruned. |
+| Cold cache | 5,400 seconds after the last response. |
+
+Before a model request, the adapter takes the context window from the request model.
+When the window of the request model is unknown, the adapter does not prune automatically.
+`prune_now` receives the window from the application.
+
+The rules have these reasons:
+
+- The trigger of 0.5 starts a batch well before a summary at the end of the window is necessary.
+- The tail of 0.2 keeps 40,000 tokens of a 200,000-token window, which is the protected window of oh-my-pi.
+- The warm tail of 8,000 tokens is the warm window of oh-my-pi. A warm prune then costs at most one cache write of 8,000 tokens.
+- The minimum batch of 16,000 tokens is the reclaim gate of hermes. A batch then frees enough room that the next batch is far away.
+- The cold cache time of 5,400 seconds is 90 minutes, which is longer than the one-hour cache retention of providers.
+- The minimum result of 500 tokens is more than ten times the size of a placeholder, so each prune frees real room.
+- The two fractions scale with the window. The other rules are costs of one cache write or one placeholder, so they do not depend on the window.
 
 ### What the capability prunes
 
@@ -180,16 +186,15 @@ It never changes instructions, user prompts, tool calls, response parts, app ent
 A candidate is a tool result with these properties:
 
 - Its outcome is `success` or `failed`.
-- Its estimate is at least `min_result_tokens`, and it has no attached files.
-- Its tool is not in `exclude_tools`.
+- Its estimate is at least 500 tokens, and it has no attached files.
 - Its metadata is `None` or a dict without the `ovid_pruned` marker.
 
-A superseded read is a candidate of a tool in `supersede_tools` with `url` in its metadata.
-A later successful result of the same tool supersedes it when the later result reads the complete resource, or the same window of it.
+A superseded read is a candidate of the core `read` tool with `url` in its metadata.
+A later successful `read` result supersedes it when the later result reads the complete resource, or the same window of it.
 A read is complete when `offset` is `None` or 1, `next_offset` is `None`, and `truncated` is false.
 
 An aged result is a candidate before the protected tail.
-The protected tail is the newest messages whose estimates add up to at most `keep_recent_tokens`.
+The protected tail is the newest messages whose estimates add up to at most 0.2 of the context window.
 
 ### Gates
 
@@ -198,13 +203,13 @@ The capability uses the first gate that applies:
 | Gate | Condition | Prune |
 | --- | --- | --- |
 | `manual` | `prune_now` runs. | Every superseded read and every aged result. No trigger and no reclaim minimum apply. |
-| `cold_cache` | The last response is older than `cold_after_seconds`, or the request model is not the model of the last response. | Every superseded read. Above the trigger, also every aged result. |
-| `pressure` | The history estimate is at or above the trigger. | Every superseded read and every aged result in one batch, when the batch frees at least `min_reclaim_tokens`. |
-| `warm_tail` | No other gate applies. | Only a superseded read whose later messages add up to at most `warm_tail_tokens`. |
+| `cold_cache` | The last response is older than 5,400 seconds, or the request model is not the model of the last response. | Every superseded read. Above the trigger, also every aged result. |
+| `pressure` | The history estimate is at or above the trigger. | Every superseded read and every aged result in one batch, when the batch frees at least 16,000 tokens. |
+| `warm_tail` | No other gate applies. | Only a superseded read whose later messages add up to at most 8,000 tokens. |
 
 The history estimate is the input and output tokens of the last response plus an estimate of the later messages.
 A cold cache needs a full cache write in all cases, so the cold gate applies no reclaim minimum.
-After a batch, the next batch needs `min_reclaim_tokens` of new candidates behind the moving tail, so batches stay far apart without stored state.
+After a batch, the next batch needs 16,000 tokens of new candidates behind the moving tail, so batches stay far apart without stored state.
 
 ### Placeholders and originals
 
@@ -240,7 +245,8 @@ Thus the step commits keep the original result once, the stored history holds th
 
 ### Manual prune
 
-`await prune_now(capability, conversation_id=..., messages=history, now=datetime.now(UTC))` prunes a history between runs.
+`await prune_now(capability, conversation_id=..., messages=history, now=datetime.now(UTC), context_window=window)` prunes a history between runs.
+`context_window` is the window of the model that receives the history, in tokens. It sets the size of the protected tail.
 It needs no run context. It returns a `PruneOutcome` with the new `messages` and the fields of the event, with `gate='manual'`.
 When nothing is eligible, `gate` and `first_changed_index` are `None`, and `messages` is the same history.
 The function does not store the history. Commit `outcome.messages` to your conversation store.
@@ -252,7 +258,9 @@ from ovid_core.adapters.pydantic_ai import prune_now
 from ovid_core.compaction import ContextPruningCapability, InMemoryPrunedResultStore
 
 pruning = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore(), automatic=False)
-outcome = await prune_now(pruning, conversation_id=conversation_id, messages=history, now=datetime.now(UTC))
+outcome = await prune_now(
+    pruning, conversation_id=conversation_id, messages=history, now=datetime.now(UTC), context_window=200_000
+)
 ```
 
 ## Provider-native compaction

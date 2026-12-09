@@ -12,13 +12,14 @@ from tests.support.pruning_consumer import TEXT, definition, reader
 
 
 ENTRY = AppEntryPart(entry_type='bookmark', data={'line': 3})
+LARGE = TEXT * 5
 
 
 def _prior(conversation_id: ConversationId) -> tuple[AgentMessage, ...]:
     now = datetime.now(UTC)
     call = ToolCallPart(tool_name='read', arguments={'path': 'mem://b0.py'}, tool_call_id='p0')
     metadata = {'url': 'mem://b0.py', 'scheme': 'mem', 'offset': 1, 'next_offset': None, 'truncated': False}
-    result = ToolReturnPart(tool_name='read', content=TEXT, tool_call_id='p0', metadata=metadata)
+    result = ToolReturnPart(tool_name='read', content=LARGE, tool_call_id='p0', metadata=metadata)
     usage = RequestUsage()
     return tuple(
         message.model_copy(update={'conversation_id': conversation_id})
@@ -56,16 +57,10 @@ async def test_a_pressure_batch_inside_a_run_stores_each_original_once_and_keeps
     store = TranscriptStore()
     prior = _prior(conversation_id)
     await store.commit(conversation_id, prior, prior)
-    capability = ContextPruningCapability[None](
-        id='pruning',
-        originals=InMemoryPrunedResultStore(),
-        trigger_ratio=None,
-        trigger_tokens=1_000,
-        keep_recent_tokens=3_000,
-        min_reclaim_tokens=4_000,
-    )
+    capability = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
     paths = ['mem://b0.py', 'mem://b1.py', 'mem://b2.py', 'mem://b3.py']
-    agent = await agent_factory({'primary': reader(paths)}).build(definition(capability))
+    model = reader(paths, context_window=20_000)
+    agent = await agent_factory({'primary': model}).build(definition(capability, text=LARGE))
     registration = AgentRegistration(id='writer', description='Read files.', agent=agent, dependencies=_dependencies)
     request = AgentRunRequest(prompt='Go.', conversation_id=conversation_id)
 

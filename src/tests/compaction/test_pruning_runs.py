@@ -95,16 +95,18 @@ async def test_without_automatic_pruning_no_request_prunes_and_prune_now_prunes_
     async def observe(messages: list[ModelMessage]) -> None:
         received.append(messages)
 
-    capability = ContextPruningCapability[None](
-        id='pruning', originals=store, automatic=False, keep_recent_tokens=1_000
-    )
+    capability = ContextPruningCapability[None](id='pruning', originals=store, automatic=False)
     agent = await agent_factory({'primary': reader([first, first, second], observe)}).build(definition(capability))
 
     async with agent.stream('Read.', deps=None, conversation_id=conversation_id) as stream:
         [event async for event in stream]
     result = stream.result
-    outcome = await prune_now(capability, conversation_id=conversation_id, messages=result.history, now=NOW)
-    again = await prune_now(capability, conversation_id=conversation_id, messages=outcome.messages, now=NOW)
+    outcome = await prune_now(
+        capability, conversation_id=conversation_id, messages=result.history, now=NOW, context_window=5_000
+    )
+    again = await prune_now(
+        capability, conversation_id=conversation_id, messages=outcome.messages, now=NOW, context_window=5_000
+    )
     original = await store.get(conversation_id, 'c1')
 
     assert all(TEXT in content for content in returns(received[-1]).values())
@@ -115,6 +117,23 @@ async def test_without_automatic_pruning_no_request_prunes_and_prune_now_prunes_
     assert original is not None and TEXT in str(original.content)
     assert (again.gate, again.superseded, again.aged, again.first_changed_index) == (None, 0, 0, None)
     assert again.messages == outcome.messages
+
+
+async def test_a_model_without_a_known_context_window_never_prunes_automatically() -> None:
+    received: list[list[ModelMessage]] = []
+
+    async def observe(messages: list[ModelMessage]) -> None:
+        received.append(messages)
+
+    capability = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
+    model = reader(['mem://a.py', 'mem://a.py'], observe, context_window=None)
+    agent = await agent_factory({'primary': model}).build(definition(capability))
+
+    async with agent.stream('Read a.py twice.', deps=None) as stream:
+        events = [event async for event in stream]
+
+    assert payloads(events) == []
+    assert [TEXT in content for content in returns(received[-1]).values()] == [True, True]
 
 
 async def test_an_agent_accepts_only_one_pruning_capability() -> None:

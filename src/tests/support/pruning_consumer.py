@@ -23,22 +23,22 @@ async def ignore(messages: list[ModelMessage]) -> None:
     del messages
 
 
-def definition(*capabilities: BaseCapability[None]) -> AgentDefinition[None, str]:
-    """Mount the capabilities with the `read` tool and a `mem://` scheme that returns `TEXT` for every URL."""
+def definition(*capabilities: BaseCapability[None], text: str = TEXT) -> AgentDefinition[None, str]:
+    """Mount the capabilities with the `read` tool and a `mem://` scheme that returns `text` for every URL."""
     return AgentDefinition[None, str](
         model=ModelRef(name='primary'),
         deps_type=type(None),
         output_type=str,
         capabilities=(
             *capabilities,
-            HandlerCapability(schemes=(FakeScheme('mem', 'mem', resource=Resource(text=TEXT)),)),
+            HandlerCapability(schemes=(FakeScheme('mem', 'mem', resource=Resource(text=text)),)),
             ReadCapability[None](),
         ),
     )
 
 
-def reader(paths: list[str], observe: Observer = ignore) -> FunctionModel:
-    """Read the paths one per request, then answer `done`."""
+def reader(paths: list[str], observe: Observer = ignore, *, context_window: int | None = 1_000_000) -> FunctionModel:
+    """Read the paths one per request, then answer `done`. `None` gives a model without a known context window."""
 
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
         del info
@@ -50,7 +50,8 @@ def reader(paths: list[str], observe: Observer = ignore) -> FunctionModel:
         call = DeltaToolCall(name='read', json_args=json.dumps({'path': paths[done]}), tool_call_id=f'c{done + 1}')
         yield {0: call}
 
-    return FunctionModel(stream_function=stream, model_name='reader', profile=ModelProfile(context_window=1_000_000))
+    profile = None if context_window is None else ModelProfile(context_window=context_window)
+    return FunctionModel(stream_function=stream, model_name='reader', profile=profile)
 
 
 def returns(messages: list[ModelMessage]) -> dict[str, str]:

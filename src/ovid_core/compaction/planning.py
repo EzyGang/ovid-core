@@ -1,11 +1,12 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import accumulate
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import JsonValue, NonNegativeInt
 
-from ovid_core.compaction.pruning import ContextPruningCapability, PruneGate
+from ovid_core.compaction.pruning import PruneGate, PruneStub
 from ovid_core.messages.models import AgentMessage, OpaqueRequestPart, ToolCallPart, ToolReturnPart
 from ovid_core.models import BaseModel
 
@@ -31,6 +32,18 @@ class PrunePlan(BaseModel):
     rewritten_tokens: NonNegativeInt = 0
 
 
+@dataclass(frozen=True, slots=True)
+class _PruneRules:
+    """The fixed pruning rules. The two ratios are fractions of the context window of the request model."""
+
+    trigger_ratio: float = 0.5
+    keep_recent_ratio: float = 0.2
+    warm_tail_tokens: int = 8_000
+    min_reclaim_tokens: int = 16_000
+    min_result_tokens: int = 500
+    cold_after_seconds: float = 5_400
+
+
 type _Candidate = tuple[int, int, ToolReturnPart, int]
 
 
@@ -40,8 +53,10 @@ def plan_prune(
     now: datetime,
     route_changed: bool,
     manual: bool,
-    settings: ContextPruningCapability[Any],
+    context_window: int,
+    stubs: Mapping[str, PruneStub],
     estimate: TokenEstimate,
+    rules: _PruneRules = _PruneRules(),
 ) -> PrunePlan:
     """Select the tool results to prune with the first gate that applies: manual, cold cache, pressure, warm tail.
 
@@ -51,20 +66,27 @@ def plan_prune(
     """
     sizes = [estimate(message) for message in messages]
     totals = [*list(accumulate(reversed(sizes)))[::-1], 0]
-    candidates = _candidates(messages, settings, estimate)
-    superseded = [candidate for candidate in candidates if _superseded(candidate, messages, settings)]
-    tail = next(index for index, total in enumerate(totals) if total <= settings.keep_recent_tokens)
+    candidates = _candidates(messages, rules.min_result_tokens, estimate)
+    superseded = [candidate for candidate in candidates if _superseded(candidate, messages)]
+    keep_recent = int(rules.keep_recent_ratio * context_window)
+    tail = next(index for index, total in enumerate(totals) if total <= keep_recent)
     aged = [candidate for candidate in candidates if candidate[0] < tail and candidate not in superseded]
     gate, above, tokens = _gate(
-        messages, totals, now=now, route_changed=route_changed, manual=manual, settings=settings
+        messages,
+        totals,
+        now=now,
+        route_changed=route_changed,
+        manual=manual,
+        context_window=context_window,
+        rules=rules,
     )
 
     chosen = [*superseded, *aged] if manual or above else superseded
     if gate == 'warm_tail':
-        chosen = [candidate for candidate in superseded if totals[candidate[0] + 1] <= settings.warm_tail_tokens]
-    edits = tuple(_edit(candidate, candidate in superseded, messages, settings) for candidate in sorted(chosen))
+        chosen = [candidate for candidate in superseded if totals[candidate[0] + 1] <= rules.warm_tail_tokens]
+    edits = tuple(_edit(candidate, candidate in superseded, messages, stubs) for candidate in sorted(chosen))
     reclaimed = sum(edit.tokens - estimate(_pruned(messages[edit.message_index], (edit,))) for edit in edits)
-    if not edits or (gate == 'pressure' and reclaimed < settings.min_reclaim_tokens):
+    if not edits or (gate == 'pressure' and reclaimed < rules.min_reclaim_tokens):
         return PrunePlan(tokens_before=tokens)
 
     first = edits[0].message_index
@@ -84,18 +106,16 @@ def _gate(
     now: datetime,
     route_changed: bool,
     manual: bool,
-    settings: ContextPruningCapability[Any],
+    context_window: int,
+    rules: _PruneRules,
 ) -> tuple[PruneGate, bool, int]:
     """Return the gate, whether the history estimate reaches the trigger, and the history estimate."""
     last = next((index for index in reversed(range(len(messages))) if messages[index].role == 'response'), None)
     usage = messages[last].request_usage if last is not None else None
     tokens = totals[0] if last is None or usage is None else usage.input_tokens + usage.output_tokens + totals[last + 1]
-    trigger = settings.trigger_tokens
-    if settings.trigger_ratio is not None and settings.context_window is not None:
-        trigger = int(settings.trigger_ratio * settings.context_window)
-    above = trigger is not None and tokens >= trigger
+    above = tokens >= int(rules.trigger_ratio * context_window)
     timestamp = messages[last].timestamp if last is not None else None
-    cold = route_changed or (timestamp is not None and (now - timestamp).total_seconds() > settings.cold_after_seconds)
+    cold = route_changed or (timestamp is not None and (now - timestamp).total_seconds() > rules.cold_after_seconds)
 
     gate: PruneGate = 'manual' if manual else 'cold_cache' if cold else 'pressure' if above else 'warm_tail'
     return gate, above, tokens
@@ -123,9 +143,7 @@ def _pruned(message: AgentMessage, edits: Sequence[PruneEdit]) -> AgentMessage:
     return message.model_copy(update={'parts': parts})
 
 
-def _candidates(
-    messages: Sequence[AgentMessage], settings: ContextPruningCapability[Any], estimate: TokenEstimate
-) -> list[_Candidate]:
+def _candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate: TokenEstimate) -> list[_Candidate]:
     start = next(
         (
             index
@@ -143,21 +161,18 @@ def _candidates(
         if isinstance(part, ToolReturnPart)
         and part.outcome in ('success', 'failed')
         and part.content_file_digests is None
-        and part.tool_name not in settings.exclude_tools
         and (part.metadata is None or (isinstance(part.metadata, dict) and 'ovid_pruned' not in part.metadata))
     )
     sized = ((*place, estimate(AgentMessage(role='request', parts=(place[2],)))) for place in parts)
 
-    return [candidate for candidate in sized if candidate[3] >= settings.min_result_tokens]
+    return [candidate for candidate in sized if candidate[3] >= min_tokens]
 
 
-def _superseded(
-    candidate: _Candidate, messages: Sequence[AgentMessage], settings: ContextPruningCapability[Any]
-) -> bool:
-    """Return whether a later successful result of the same tool reads the same resource window or all of it."""
+def _superseded(candidate: _Candidate, messages: Sequence[AgentMessage]) -> bool:
+    """Return whether a later successful `read` result reads the same resource window or all of the resource."""
     index, position, part, _ = candidate
     metadata = part.metadata
-    if part.tool_name not in settings.supersede_tools or not isinstance(metadata, dict) or 'url' not in metadata:
+    if part.tool_name != 'read' or not isinstance(metadata, dict) or 'url' not in metadata:
         return False
 
     window = (metadata.get('scheme'), metadata['url'], metadata.get('offset'), metadata.get('next_offset'))
@@ -182,7 +197,7 @@ def _superseded(
 
 
 def _edit(
-    candidate: _Candidate, superseded: bool, messages: Sequence[AgentMessage], settings: ContextPruningCapability[Any]
+    candidate: _Candidate, superseded: bool, messages: Sequence[AgentMessage], stubs: Mapping[str, PruneStub]
 ) -> PruneEdit:
     """Build a placeholder from the call, the result metadata and the estimate, so it has the same bytes every time."""
     index, position, part, tokens = candidate
@@ -196,7 +211,7 @@ def _edit(
         ),
         None,
     )
-    stub = settings.stubs.get(part.tool_name)
+    stub = stubs.get(part.tool_name)
     summary = stub(call, part) if stub is not None and call is not None else None
     if summary is None and superseded:
         url = part.metadata['url'] if isinstance(part.metadata, dict) else None

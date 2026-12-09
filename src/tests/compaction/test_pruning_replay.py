@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.usage import RequestUsage
 from pydantic_ai_harness.compaction import ClearToolResults, DeduplicateFileReads, estimate_token_count
 from pytest_mock import MockerFixture
@@ -22,7 +23,7 @@ from tests.support.agent_helpers import agent_factory
 
 
 STEPS = 200
-TRIGGER = 100_000
+WINDOW = 200_000
 COLD_AFTER = 5_400
 START = datetime(2026, 12, 9, 9, tzinfo=UTC)
 
@@ -131,7 +132,8 @@ async def _replay(mocker: MockerFixture, *capabilities: BaseCapability[None]) ->
         capabilities=(*capabilities, SessionCapability(), ReadCapability[None]()),
         policy=AgentRunPolicy(limits=AgentUsageLimits(requests=STEPS + 1)),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond, model_name='replay')}).build(definition)
+    model = FunctionModel(respond, model_name='replay', profile=ModelProfile(context_window=WINDOW))
+    agent = await agent_factory({'primary': model}).build(definition)
     await agent.run('Fix the failing tests.', deps=None)
 
     return replay
@@ -145,11 +147,9 @@ async def test_pruning_sends_fewer_tokens_than_no_pruning_and_rewrites_less_than
 
     harness = (
         pydantic_ai_capability(DeduplicateFileReads[None](file_key=file_key)),
-        pydantic_ai_capability(ClearToolResults[None](max_tokens=TRIGGER)),
+        pydantic_ai_capability(ClearToolResults[None](max_tokens=WINDOW // 2)),
     )
-    pruning = ContextPruningCapability[None](
-        id='pruning', originals=InMemoryPrunedResultStore(), trigger_ratio=None, trigger_tokens=TRIGGER
-    )
+    pruning = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
 
     results = {
         'no pruning': await _replay(mocker),

@@ -47,13 +47,11 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
         request_context: ModelRequestContext,
     ) -> ModelRequestContext:
         settings = self._settings
-        if not settings.automatic:
+        model = request_context.model
+        window = resolve_context_window(model)
+        if not settings.automatic or window is None:
             return request_context
 
-        model = request_context.model
-        window = resolve_context_window(model) if settings.context_window is None else None
-        if settings.trigger_ratio is not None and window is not None:
-            settings = replace(settings, context_window=window)
         upstream = request_context.messages
         history = [message_from_pydantic(message) for message in upstream]
         last = next((message for message in reversed(upstream) if isinstance(message, ModelResponse)), None)
@@ -67,7 +65,8 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
             now=datetime.now(UTC),
             route_changed=route_changed,
             manual=False,
-            settings=settings,
+            context_window=window,
+            stubs=settings.stubs,
             estimate=_estimate,
         )
         if not plan.edits:
@@ -92,12 +91,22 @@ async def prune_now(
     conversation_id: ConversationId,
     messages: Sequence[AgentMessage],
     now: datetime,
+    context_window: int,
 ) -> PruneOutcome:
     """Prune every superseded read and every aged result outside the protected tail, without a trigger or a minimum.
 
+    `context_window` is the window of the model that receives the history. It sets the size of the protected tail.
     The originals go into the store of the capability before the history changes.
     """
-    plan = plan_prune(messages, now=now, route_changed=False, manual=True, settings=capability, estimate=_estimate)
+    plan = plan_prune(
+        messages,
+        now=now,
+        route_changed=False,
+        manual=True,
+        context_window=context_window,
+        stubs=capability.stubs,
+        estimate=_estimate,
+    )
     await _store_originals(capability, conversation_id, messages, plan)
 
     return _outcome(plan, apply_prune(messages, plan))

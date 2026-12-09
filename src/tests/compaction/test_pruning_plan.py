@@ -3,14 +3,8 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from ovid_core.compaction import (
-    ContextPruningCapability,
-    InMemoryPrunedResultStore,
-    PrunePlan,
-    PruneStub,
-    apply_prune,
-    plan_prune,
-)
+from ovid_core.compaction import PrunePlan, PruneStub, apply_prune, plan_prune
+from ovid_core.compaction.planning import _PruneRules
 from ovid_core.messages import (
     AgentMessage,
     AppEntryPart,
@@ -31,24 +25,14 @@ def _estimate(message: AgentMessage) -> int:
     return sum(len(str(getattr(part, 'content', ''))) for part in message.parts)
 
 
-def _settings(
-    *,
-    trigger_tokens: int = 1_000_000,
-    keep_recent_tokens: int = 3_000,
-    min_reclaim_tokens: int = 3_000,
-    exclude_tools: frozenset[str] = frozenset(),
-    stubs: dict[str, PruneStub] | None = None,
-) -> ContextPruningCapability[None]:
-    return ContextPruningCapability[None](
-        id='pruning',
-        originals=InMemoryPrunedResultStore(),
-        trigger_ratio=None,
-        trigger_tokens=trigger_tokens,
-        keep_recent_tokens=keep_recent_tokens,
+def _rules(
+    *, trigger_ratio: float = 1.0, keep_recent_ratio: float = 0.3, min_reclaim_tokens: int = 3_000
+) -> _PruneRules:
+    return _PruneRules(
+        trigger_ratio=trigger_ratio,
+        keep_recent_ratio=keep_recent_ratio,
         warm_tail_tokens=2_500,
         min_reclaim_tokens=min_reclaim_tokens,
-        exclude_tools=exclude_tools,
-        stubs=stubs or {},
     )
 
 
@@ -87,15 +71,18 @@ def _plan(
     *,
     manual: bool = False,
     route_changed: bool = False,
-    settings: ContextPruningCapability[None] | None = None,
+    rules: _PruneRules | None = None,
+    stubs: dict[str, PruneStub] | None = None,
 ) -> PrunePlan:
     return plan_prune(
         messages,
         now=NOW,
         route_changed=route_changed,
         manual=manual,
-        settings=settings or _settings(),
+        context_window=10_000,
+        stubs=stubs or {},
         estimate=_estimate,
+        rules=rules or _rules(),
     )
 
 
@@ -144,7 +131,7 @@ def test_below_the_trigger_a_deep_re_read_and_an_aged_result_prune_nothing() -> 
 def test_above_the_trigger_one_batch_prunes_every_aged_result_and_the_next_request_waits_for_new_reclaim() -> None:
     history = (PROMPT, *_turn('c1', 2_000, tool='bash'), *_turn('c2', 2_000, tool='bash'), *_turn('c3', 2_000))
 
-    plan = _plan(history, settings=_settings(trigger_tokens=1_000))
+    plan = _plan(history, rules=_rules(trigger_ratio=0.1))
     pruned = apply_prune(history, plan)
     later = (*pruned, *_turn('c4', 2_000, tool='bash'))
 
@@ -153,8 +140,8 @@ def test_above_the_trigger_one_batch_prunes_every_aged_result_and_the_next_reque
     assert (
         _contents(pruned)[0] == '[Pruned: bash result, about 2000 tokens. Read pruned://c1 to get the original output.]'
     )
-    assert _plan(later, settings=_settings(trigger_tokens=1_000)).edits == ()
-    assert _plan(history, settings=_settings(trigger_tokens=1_000, min_reclaim_tokens=10_000)).edits == ()
+    assert _plan(later, rules=_rules(trigger_ratio=0.1)).edits == ()
+    assert _plan(history, rules=_rules(trigger_ratio=0.1, min_reclaim_tokens=10_000)).edits == ()
 
 
 def test_a_cold_cache_or_a_route_change_prunes_every_superseded_read_and_aged_results_only_above_the_trigger() -> None:
@@ -167,7 +154,7 @@ def test_a_cold_cache_or_a_route_change_prunes_every_superseded_read_and_aged_re
     )
 
     cold = _plan(history)
-    route = _plan(history, route_changed=True, settings=_settings(trigger_tokens=10))
+    route = _plan(history, route_changed=True, rules=_rules(trigger_ratio=0.001))
     usage = AgentMessage(
         role='response', parts=(TextPart(content='ok'),), request_usage=RequestUsage(input_tokens=9_000), timestamp=NOW
     )
@@ -202,7 +189,6 @@ def test_partial_failed_small_marked_excluded_and_compacted_results_follow_the_c
         *_turn('d1', 1_000, metadata=_read('c.py'), outcome='denied'),
         *_turn('m1', 1_000, metadata='text'),
         *_turn('m2', 1_000, metadata={'ovid_pruned': {'reason': 'aged', 'tokens': 9}}),
-        *_turn('e1', 1_000, tool='secret'),
         *_turn('f2', 1_000, content_file_digests=('d',)),
         *_turn('n1', 1_000, metadata={'scheme': 'file'}),
         *_turn('s1', 1_000, tool='bash'),
@@ -212,9 +198,9 @@ def test_partial_failed_small_marked_excluded_and_compacted_results_follow_the_c
         *_turn('q2', 1_000, metadata=_read('b.py')),
         *_turn('q3', 1_000, metadata=_read('c.py', offset=2)),
     )
-    settings = _settings(keep_recent_tokens=1, exclude_tools=frozenset({'secret'}), stubs={'bash': stub})
+    stubs = {'bash': stub}
 
-    plan = _plan(history, manual=True, settings=settings)
+    plan = _plan(history, manual=True, rules=_rules(keep_recent_ratio=0.0001), stubs=stubs)
     edits = {
         part.tool_call_id: edit
         for edit in plan.edits

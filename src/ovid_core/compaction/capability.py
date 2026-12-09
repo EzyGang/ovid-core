@@ -9,20 +9,6 @@ from ovid_core.routing.models import ModelHandle, ModelRef
 type SummaryAugmenter = Callable[[tuple[AgentMessage, ...]], str]
 
 
-def check_trigger(
-    owner: str, trigger_ratio: float | None, trigger_tokens: int | None, context_window: int | None
-) -> None:
-    """Check the trigger values that compaction and context pruning share."""
-    if (trigger_ratio is None) == (trigger_tokens is None):
-        raise ValueError(f'{owner} requires exactly one of trigger_ratio and trigger_tokens')
-    if trigger_ratio is not None and not 0 < trigger_ratio <= 1:
-        raise ValueError(f'{owner} trigger_ratio must be greater than 0 and at most 1')
-    if context_window is not None and trigger_ratio is None:
-        raise ValueError(f'{owner} context_window requires trigger_ratio')
-    if any(value is not None and value < 1 for value in (trigger_tokens, context_window)):
-        raise ValueError(f'{owner} trigger_tokens and context_window must be positive')
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CompactionCapability[Deps](BaseCapability[Deps]):
     """Summarize the older messages before a model request when the history is larger than the trigger.
@@ -44,7 +30,14 @@ class CompactionCapability[Deps](BaseCapability[Deps]):
     contributions: CapabilityContributions[Deps] = field(default=CapabilityContributions(), init=False, repr=False)
 
     def __post_init__(self) -> None:
-        check_trigger('compaction', self.trigger_ratio, self.trigger_tokens, self.context_window)
+        if (self.trigger_ratio is None) == (self.trigger_tokens is None):
+            raise ValueError('compaction requires exactly one of trigger_ratio and trigger_tokens')
+        if self.trigger_ratio is not None and not 0 < self.trigger_ratio <= 1:
+            raise ValueError('compaction trigger_ratio must be greater than 0 and at most 1')
+        if self.context_window is not None and self.trigger_ratio is None:
+            raise ValueError('compaction context_window requires trigger_ratio')
+        if any(value is not None and value < 1 for value in (self.trigger_tokens, self.context_window)):
+            raise ValueError('compaction trigger_tokens and context_window must be positive')
         if self.keep_tokens is not None and self.keep_messages is not None:
             raise ValueError('compaction accepts at most one of keep_tokens and keep_messages')
         if any(value is not None and value < 0 for value in (self.keep_tokens, self.keep_messages)):
