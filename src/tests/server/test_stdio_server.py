@@ -112,7 +112,12 @@ async def test_stdio_streams_runs_discovers_and_dispatches_registered_commands(m
     assert lifecycle == ['startup', 'shutdown']
     assert initialized['type'] == 'initialized'
     assert initialized['agents'] == [{'id': 'writer', 'description': 'Write a short response.'}]
-    assert initialized['commands'] == [{'id': 'inspect', 'description': 'Inspect state.'}]
+    assert initialized['commands'] == [
+        {'id': 'inspect', 'description': 'Inspect state.'},
+        {'id': 'conversation-tree', 'description': 'List the entries of a conversation tree.'},
+        {'id': 'conversation-branch', 'description': 'Move the active leaf of a conversation to an entry.'},
+        {'id': 'conversation-fork', 'description': 'Copy the path to an entry into a new conversation.'},
+    ]
     assert [payload['type'] for payload in run_payloads][-1] == 'run_result'
     assert any(payload.get('event', {}).get('kind') == 'text_delta' for payload in run_payloads)
     assert command_result['result'] == {'arguments': {'value': 3}, 'status': 'ok'}

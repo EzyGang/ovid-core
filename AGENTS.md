@@ -187,7 +187,8 @@ Then the `rc/<version>` branch merges into `main`.
 - Server factories accept constructed, registered agents and explicit authorization and dependency callbacks.
 - Server conversation history is authoritative. Client prompts, approvals, tools, files, and protocol state do not grant permission.
 - Native HTTP and SSE use Ovid events. AG-UI delegates protocol work to Pydantic AI. Stdio uses versioned newline-delimited JSON and Ovid events.
-- Core defines no built-in commands, slash syntax, prompts, agent catalog, ACP, coding RPC, or UI.
+- Core defines no slash syntax, prompts, agent catalog, ACP, coding RPC, or UI.
+- The only built-in server commands are the conversation tree operations `conversation-tree`, `conversation-branch` and `conversation-fork`. The server adds them only when the store is a `ConversationTreeStore`. All other commands come from the application.
 - Applications own durable storage and session policy through the conversation store protocol.
 
 ## Testing and validation

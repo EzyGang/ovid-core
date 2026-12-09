@@ -1,10 +1,11 @@
 import asyncio
 import sys
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
-from ovid_core.persistence import ConversationStore
+from ovid_core.persistence import ConversationStore, ConversationTreeStore
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, LifecycleCallback
+from ovid_core.server.conversation_tree import _TREE_COMMANDS
 from ovid_core.server.lifespan import _server_lifespan
 from ovid_core.server.models import ServerConfig
 from ovid_core.server.registry import AgentRegistry
@@ -28,7 +29,8 @@ class StdioAgentServer:
         shutdown: LifecycleCallback | None,
     ) -> None:
         self._agents = agents if isinstance(agents, AgentRegistry) else tuple(agents)
-        self._commands = _command_map(commands)
+        self._builtins = _TREE_COMMANDS if isinstance(store, ConversationTreeStore) else {}
+        self._commands = _command_map(commands, self._builtins)
         self._authorize = authorize
         self._config = config
         self._runtime = _AgentServerRuntime(agents=agents, authorize=authorize, config=config, store=store)
@@ -50,6 +52,7 @@ class StdioAgentServer:
             connection = _StdioConnection(
                 agents=self._agents,
                 commands=self._commands,
+                builtins=self._builtins,
                 authorize=self._authorize,
                 config=self._config,
                 runtime=self._runtime,
@@ -88,11 +91,13 @@ def create_stdio_server(
     )
 
 
-def _command_map(commands: Sequence[CommandRegistration]) -> dict[str, CommandRegistration]:
+def _command_map(
+    commands: Sequence[CommandRegistration], builtins: Mapping[str, str]
+) -> dict[str, CommandRegistration]:
     mapped = {command.id: command for command in commands}
 
-    if len(mapped) != len(commands):
-        raise ValueError('command registration ids must be unique')
+    if len(mapped) != len(commands) or mapped.keys() & builtins.keys():
+        raise ValueError('command registration ids must be unique and must not use a built-in command id')
 
     return mapped
 

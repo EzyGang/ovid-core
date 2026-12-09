@@ -62,6 +62,7 @@ async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_movi
         connection = _StdioConnection(
             agents=(),
             commands={},
+            builtins={},
             authorize=authorize,
             config=ServerConfig(),
             runtime=server._runtime,
@@ -105,6 +106,7 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
         connection = _StdioConnection(
             agents=(registration,),
             commands={},
+            builtins={},
             authorize=authorize,
             config=ServerConfig(),
             runtime=server._runtime,

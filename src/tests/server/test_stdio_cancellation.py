@@ -182,6 +182,7 @@ async def test_run_scheduling_failure_releases_queue_and_completed_request_id(mo
     connection = _StdioConnection(
         agents=(),
         commands={},
+        builtins={},
         authorize=authorize,
         config=ServerConfig(),
         runtime=server._runtime,

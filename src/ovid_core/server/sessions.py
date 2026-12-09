@@ -1,9 +1,10 @@
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ovid_core.messages.models import AgentMessage
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.server.contracts import AgentRegistration
-from ovid_core.sessions.hooks import SessionContext
+from ovid_core.sessions.hooks import ForkDecision, ForkRequest, SessionContext
 from ovid_core.sessions.runner import SessionHookRunner
 
 
@@ -25,17 +26,40 @@ class _ServerSessions:
         if not registration.session_hooks or key in self._started:
             return
 
-        runner = self._runners.setdefault(
+        context = self._context(registration, conversation_id, messages)
+        self._started[key] = context
+        await self._runner(registration).on_session_start(context)
+
+    async def fork[Result](
+        self,
+        registration: AgentRegistration[Any, Any],
+        conversation_id: ConversationId,
+        messages: tuple[AgentMessage, ...],
+        request: ForkRequest,
+        *,
+        fork: Callable[[ForkRequest], Awaitable[Result]],
+    ) -> Result | ForkDecision:
+        context = self._context(registration, conversation_id, messages)
+
+        return await self._runner(registration).fork(context, request, fork=fork)
+
+    def _runner(self, registration: AgentRegistration[Any, Any]) -> SessionHookRunner:
+        return self._runners.setdefault(
             registration.id, SessionHookRunner(registration.session_hooks, timeout_seconds=self._timeout_seconds)
         )
-        context = SessionContext(
+
+    def _context(
+        self,
+        registration: AgentRegistration[Any, Any],
+        conversation_id: ConversationId,
+        messages: tuple[AgentMessage, ...],
+    ) -> SessionContext:
+        return SessionContext(
             agent_id=registration.id,
             conversation_id=conversation_id,
             messages=messages,
             services=registration.session_services,
         )
-        self._started[key] = context
-        await runner.on_session_start(context)
 
     async def close(self) -> None:
         started = tuple(self._started.values())

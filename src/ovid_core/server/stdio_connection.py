@@ -49,6 +49,7 @@ class _StdioConnection:
         *,
         agents: Sequence[AgentRegistration[Any, Any]],
         commands: Mapping[str, CommandRegistration],
+        builtins: Mapping[str, str],
         authorize: AuthorizationCallback,
         config: ServerConfig,
         runtime: _AgentServerRuntime,
@@ -57,6 +58,7 @@ class _StdioConnection:
     ) -> None:
         self._agents = agents
         self._commands = commands
+        self._builtins = builtins
         self._authorize = authorize
         self._config = config
         self._runtime = runtime
@@ -175,7 +177,8 @@ class _StdioConnection:
             agents=tuple(StdioDescriptor(id=agent.id, description=agent.description) for agent in self._agents),
             commands=tuple(
                 StdioDescriptor(id=command.id, description=command.description) for command in self._commands.values()
-            ),
+            )
+            + tuple(StdioDescriptor(id=command_id, description=text) for command_id, text in self._builtins.items()),
         )
         await self._write_response(response)
 
@@ -203,27 +206,29 @@ class _StdioConnection:
         await self._write_response(response)
 
     async def _command(self, request: StdioCommandRequest) -> None:
+        context = _request_context(request.request_id, f'/commands/{request.command_id}')
+        handler = self._runtime.trees.command if request.command_id in self._builtins else self._application_command
+        async with asyncio.timeout(self._config.request_timeout_seconds):
+            result = await handler(request.command_id, request.arguments, context)
+
+        await self._write_response(StdioCommandResultResponse(request_id=request.request_id, result=result))
+
+    async def _application_command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
         try:
-            command = self._commands[request.command_id]
+            command = self._commands[command_id]
         except KeyError as error:
             raise _UnknownCommandError from error
 
-        context = _request_context(request.request_id, f'/commands/{request.command_id}')
-        authorization = await self._authorize(context, f'command:{request.command_id}')
-
+        authorization = await self._authorize(context, f'command:{command_id}')
         if not authorization.allowed:
             raise _AuthorizationDeniedError
 
         try:
-            async with asyncio.timeout(self._config.request_timeout_seconds):
-                value = await command.handler(context, authorization, request.arguments)
-                result = _JSON_VALUE_ADAPTER.validate_python(value)
+            return _JSON_VALUE_ADAPTER.validate_python(await command.handler(context, authorization, arguments))
         except asyncio.CancelledError, TimeoutError, CredentialError:
             raise
         except Exception as error:
             raise _CommandExecutionError from error
-
-        await self._write_response(StdioCommandResultResponse(request_id=request.request_id, result=result))
 
     async def write_error(self, request_id: str | None, code: str, message: str) -> None:
         await self._write_response(

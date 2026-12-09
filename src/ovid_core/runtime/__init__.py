@@ -12,6 +12,7 @@ from ovid_core.runtime.events import ToolDeferredEvent as ToolDeferredEvent
 from ovid_core.runtime.events import ToolResultEvent as ToolResultEvent
 from ovid_core.runtime.events import UsageUpdateEvent as UsageUpdateEvent
 from ovid_core.runtime.identifiers import ConversationId as ConversationId
+from ovid_core.runtime.identifiers import EntryId as EntryId
 from ovid_core.runtime.identifiers import RunId as RunId
 from ovid_core.runtime.results import DeferredRunResult as DeferredRunResult
 from ovid_core.runtime.results import PartialRunResult as PartialRunResult

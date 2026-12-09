@@ -1,7 +1,10 @@
+from datetime import datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, Field, JsonValue, PositiveInt, model_validator
 
+from ovid_core.conversation_tree import ForkOrigin
+from ovid_core.identifiers import EntryId
 from ovid_core.messages.content import FileUrl, UserContent
 from ovid_core.messages.models import AgentMessage
 from ovid_core.models import BaseModel
@@ -98,3 +101,48 @@ class ServerErrorResponse(BaseModel):
 
 class ServerErrorSSEEvent(ServerErrorResponse):
     kind: Literal['server_error'] = 'server_error'
+
+
+class ConversationTreeArguments(BaseModel):
+    agent_id: str = Field(min_length=1)
+    conversation_id: ConversationId
+
+
+class ConversationEntryRequest(BaseModel):
+    entry_id: EntryId
+
+
+class ConversationEntryArguments(ConversationEntryRequest, ConversationTreeArguments):
+    pass
+
+
+class ConversationTreeItem(BaseModel):
+    id: EntryId
+    parent_id: EntryId | None
+    kind: Literal['message', 'context']
+    role: Literal['request', 'response'] | None
+    user_prompt: bool
+    preview: str = Field(max_length=200)
+    created_at: datetime
+    on_path: bool
+    workspace_change: bool | None
+
+
+class ConversationTreeResponse(BaseModel):
+    conversation_id: ConversationId
+    leaf_id: EntryId | None
+    origin: ForkOrigin | None
+    entries: tuple[ConversationTreeItem, ...]
+
+
+class ConversationBranchResponse(BaseModel):
+    leaf_id: EntryId | None
+    draft: str | None
+    moved: bool
+    abandoned_workspace_tools: tuple[str, ...] | None
+
+
+class ConversationForkResponse(BaseModel):
+    conversation_id: ConversationId
+    leaf_id: EntryId | None
+    pending_prompt: bool

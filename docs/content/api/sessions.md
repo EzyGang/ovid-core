@@ -12,7 +12,7 @@ Subclass `BaseSessionHook` and override the async methods that you need:
 ```python
 async def on_session_start(self, context) -> None: ...
 async def on_session_shutdown(self, context, reason) -> None: ...
-async def before_fork(self, context, at_index) -> ForkDecision | None: ...
+async def before_fork(self, context, request) -> ForkDecision | None: ...
 async def before_compact(self, context, request) -> CompactionDecision | None: ...
 async def after_compact(self, context, request) -> None: ...
 async def on_compact_failed(self, context, request, error) -> None: ...
@@ -64,13 +64,19 @@ The runner logs the failure with the `ovid_core.sessions.runner` logger and cont
 
 ### Fork
 
-`await runner.fork(context, at_index, fork=...)` does these steps:
+`await runner.fork(context, request, fork=...)` does these steps:
 
 1. It calls `before_fork` of each hook in registration order.
 2. It stops at the first decision with `cancel=True` and returns that `ForkDecision`.
-3. If no hook cancels, it calls `fork(at_index)` and returns its result.
+3. If no hook cancels, it calls `fork(request)` and returns its result.
 
-The application supplies `fork`. Ovid Core does not store or branch a conversation.
+`ForkRequest` has these fields:
+
+- `entry_id`: the leaf that the operation selects, from `resolve_branch_target`. It is `None` for the empty path.
+- `mode`: `'branch'` moves the leaf of the conversation. `'fork'` copies the path into a new conversation.
+
+`context.messages` holds the path history before the operation.
+[Conversation trees](persistence.md#conversation-trees) describes the target rules.
 
 ### Compaction
 
@@ -146,8 +152,8 @@ When the server closes, it first waits for the active runs and their partial com
 Then it calls `on_session_shutdown` with `'server_close'` for each started session, in start order.
 The hooks of one session run in reverse registration order.
 
-The server does not fork or compact a conversation.
-An application that forks or compacts history calls `SessionHookRunner.fork` or `SessionHookRunner.compact` itself.
+The server calls `SessionHookRunner.fork` for its built-in branch and fork operations, as [Server](server.md) describes.
+The server does not compact a conversation. An application that compacts history calls `SessionHookRunner.compact` itself.
 
 ## Plugin session hooks
 
