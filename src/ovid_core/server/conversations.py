@@ -6,7 +6,7 @@ from pydantic_core import to_jsonable_python
 
 from ovid_core.errors import DeferredToolAnswerError, NothingToResumeError, ResumeLimitError
 from ovid_core.journal import ConversationJournal
-from ovid_core.messages.models import AgentMessage, pending_tool_calls
+from ovid_core.messages.models import AgentMessage, pending_tool_calls, same_committed_message
 from ovid_core.persistence import (
     ConversationHistoryStore,
     ConversationJournalStore,
@@ -207,7 +207,9 @@ async def _commit_messages(
 ) -> None:
     """Write the messages of the record that the step commits of the journal do not hold."""
     held = journal.messages if journal is not None else ()
-    messages = tuple(message for message in record.messages if message not in held)
+    messages = tuple(
+        message for message in record.messages if not any(same_committed_message(message, kept) for kept in held)
+    )
     if isinstance(store, ConversationHistoryStore) and record.history:
         await store.commit(record.conversation_id, messages, record.history)
     else:

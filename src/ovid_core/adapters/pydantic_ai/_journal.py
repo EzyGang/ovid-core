@@ -23,7 +23,7 @@ from ovid_core.journal import (
     ToolSettledOutcome,
     ToolSettledStatus,
 )
-from ovid_core.messages.models import AgentMessage
+from ovid_core.messages.models import AgentMessage, same_committed_message
 from ovid_core.persistence import RunJournal
 from ovid_core.runtime.identifiers import RunId
 
@@ -119,7 +119,7 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
             if id(upstream) in self._held:
                 break
             message = message_from_pydantic(upstream)
-            if message == last:
+            if last is not None and same_committed_message(message, last):
                 break
             pending.append((upstream, message))
         if not pending:

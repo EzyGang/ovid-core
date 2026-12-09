@@ -203,6 +203,7 @@ replay
 _.idempotency_key
 tokens_before
 tokens_after
+first_changed_index
 pages
 rows
 columns

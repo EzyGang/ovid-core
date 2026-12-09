@@ -17,7 +17,7 @@ from ovid_core.adapters.pydantic_ai._response_parts import (
 )
 from ovid_core.adapters.pydantic_ai.usage import request_usage_from_pydantic
 from ovid_core.errors import ProviderError
-from ovid_core.messages.models import AgentMessage, MessagePart
+from ovid_core.messages.models import AgentMessage, MessagePart, same_committed_message
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.usage.models import RequestUsage
 
@@ -77,12 +77,16 @@ def keep_app_entries(
     """Return `compacted` with the messages of `history` that hold app entries.
 
     `sent` holds the Pydantic AI messages of `history`, and `compacted` replaces them.
-    The messages at the end of `compacted` that are the same objects as in `sent` keep their app entries in place.
+    The messages at the end of `compacted` that are the same objects as in `sent`, or pruned copies of them, keep their
+    app entries in place.
     The app entries of the replaced messages go directly before the first compaction part of the replacement.
     Without a compaction part, they go after the replacement.
     """
     kept = 0
-    while kept < min(len(sent), len(compacted)) and compacted[-1 - kept] is sent[-1 - kept]:
+    while kept < min(len(sent), len(compacted)) and (
+        compacted[-1 - kept] is sent[-1 - kept]
+        or same_committed_message(message_from_pydantic(compacted[-1 - kept]), message_from_pydantic(sent[-1 - kept]))
+    ):
         kept += 1
     positions = [index for index, message in enumerate(history) if not message.holds_app_entries]
     replaced = len(sent) - kept

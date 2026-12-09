@@ -11,6 +11,9 @@ from ovid_core.adapters.pydantic_ai.models import available_api_key_model_option
 from ovid_core.adapters.pydantic_ai.models import available_api_key_models as available_api_key_models
 from ovid_core.adapters.pydantic_ai.models import available_model_options as available_model_options
 from ovid_core.adapters.pydantic_ai.models import known_models as known_models
+from ovid_core.adapters.pydantic_ai.pruning import ContextPrunedEvent as ContextPrunedEvent
+from ovid_core.adapters.pydantic_ai.pruning import ContextPruningAdapter as ContextPruningAdapter
+from ovid_core.adapters.pydantic_ai.pruning import prune_now as prune_now
 from ovid_core.adapters.pydantic_ai.results import result_from_pydantic as result_from_pydantic
 from ovid_core.adapters.pydantic_ai.tools import PydanticAICapabilityAdapter as PydanticAICapabilityAdapter
 from ovid_core.adapters.pydantic_ai.tools import PydanticAIToolsetAdapter as PydanticAIToolsetAdapter
