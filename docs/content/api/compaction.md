@@ -123,6 +123,146 @@ A `CompactionDecision` result means that a hook cancelled the compaction, and th
 A compaction in a run does not call session hooks.
 The session hooks belong to a server registration, and a run does not receive them.
 
+## Context pruning
+
+`ContextPruningCapability` replaces old and superseded tool results with short placeholders before a summary becomes necessary.
+It makes no model call, and it keeps the provider prompt cache prefix stable where it can.
+Import `ContextPruningCapability`, `PrunedResultStore`, `PrunedResult`, `InMemoryPrunedResultStore`, `PruneStub`, and `PruneOutcome` from `ovid_core.compaction`.
+Import `prune_now` from `ovid_core.adapters.pydantic_ai`.
+
+### Why pruning must protect the cache
+
+A provider serves the unchanged start of a prompt from its prompt cache.
+An edit changes the prompt from the edited message to the end, and the provider writes that part to the cache again.
+A cache write costs about 1.25 times the input price, and a cache read costs about 0.1 times the input price.
+Thus an edit deep in the history can cost more than it saves.
+The gates below decide when an edit is worth its cache write.
+
+### The capability
+
+`ContextPruningCapability[Deps]` is a keyword-only dataclass. It has no tools.
+
+| Field | Default | Value |
+| --- | --- | --- |
+| `id` | | The capability ID. It is required. |
+| `originals` | | The `PrunedResultStore` that keeps the original of each pruned result. It is required. |
+| `automatic` | `True` | Prune before each model request. With `False`, only `prune_now` prunes. |
+| `stubs` | `{}` | A mapping from a tool name to a `PruneStub` that writes the summary of a pruned result. |
+
+An agent accepts only one pruning capability, because a second `pruned` scheme handler raises `AgentConstructionError`.
+
+### Fixed rules
+
+The capability applies fixed rules. Two of them are fractions of the context window of the model:
+
+| Rule | Value |
+| --- | --- |
+| Pressure trigger | 0.5 of the context window. |
+| Protected recent tail | 0.2 of the context window. |
+| Warm tail | 8,000 tokens after a superseded read. |
+| Minimum batch | 16,000 tokens that a pressure batch must free. |
+| Minimum result | 500 tokens. A smaller tool result is never pruned. |
+| Cold cache | 5,400 seconds after the last response. |
+
+Before a model request, the adapter takes the context window from the request model.
+When the window of the request model is unknown, the adapter does not prune automatically.
+`prune_now` receives the window from the application.
+
+The rules have these reasons:
+
+- The trigger of 0.5 starts a batch well before a summary at the end of the window is necessary.
+- The tail of 0.2 keeps 40,000 tokens of a 200,000-token window, which is the protected window of oh-my-pi.
+- The warm tail of 8,000 tokens is the warm window of oh-my-pi. A warm prune then costs at most one cache write of 8,000 tokens.
+- The minimum batch of 16,000 tokens is the reclaim gate of hermes. A batch then frees enough room that the next batch is far away.
+- The cold cache time of 5,400 seconds is 90 minutes, which is longer than the one-hour cache retention of providers.
+- The minimum result of 500 tokens is more than ten times the size of a placeholder, so each prune frees real room.
+- The two fractions scale with the window. The other rules are costs of one cache write or one placeholder, so they do not depend on the window.
+
+### What the capability prunes
+
+The capability reads only the messages from the newest compaction to the end.
+It never changes instructions, user prompts, tool calls, response parts, app entries, or the newest request message.
+
+A candidate is a tool result with these properties:
+
+- Its outcome is `success` or `failed`.
+- Its estimate is at least 500 tokens, and it has no attached files.
+- Its metadata is `None` or a dict without the `ovid_pruned` marker.
+
+A superseded read is a candidate of the core `read` tool with `url` in its metadata.
+A later successful `read` result supersedes it when the later result reads the complete resource, or the same window of it.
+A read is complete when `offset` is `None` or 1, `next_offset` is `None`, and `truncated` is false.
+
+An aged result is a candidate before the protected tail.
+The protected tail is the newest messages whose estimates add up to at most 0.2 of the context window.
+
+### Gates
+
+The capability uses the first gate that applies:
+
+| Gate | Condition | Prune |
+| --- | --- | --- |
+| `manual` | `prune_now` runs. | Every superseded read and every aged result. No trigger and no reclaim minimum apply. |
+| `cold_cache` | The last response is older than 5,400 seconds, or the request model is not the model of the last response. | Every superseded read. Above the trigger, also every aged result. |
+| `pressure` | The history estimate is at or above the trigger. | Every superseded read and every aged result in one batch, when the batch frees at least 16,000 tokens. |
+| `warm_tail` | No other gate applies. | Only a superseded read whose later messages add up to at most 8,000 tokens. |
+
+The history estimate is the input and output tokens of the last response plus an estimate of the later messages.
+A cold cache needs a full cache write in all cases, so the cold gate applies no reclaim minimum.
+After a batch, the next batch needs 16,000 tokens of new candidates behind the moving tail, so batches stay far apart without stored state.
+
+### Placeholders and originals
+
+A placeholder has the form `[Pruned: <summary>. Read pruned://<tool_call_id> to get the original output.]`.
+It depends only on the call, the result metadata, and the estimate, so it has the same bytes in every later request.
+The default summary of a superseded read is `read result for <url>, about <N> tokens, replaced by a later read of the same resource`.
+The default summary of an aged result is `<tool> result, about <N> tokens`.
+A `PruneStub` is `Callable[[ToolCallPart, ToolReturnPart], str | None]`. It returns the summary, or `None` for the default summary.
+
+The pruned result keeps its outcome and its call ID.
+Its metadata gets the marker `ovid_pruned` with the `reason` and the `tokens` of the prune.
+
+The capability puts each original into `originals` before it changes a message, so no placeholder points to a missing original.
+`PrunedResultStore` has two async methods:
+
+- `put(conversation_id, result)` keeps the first `PrunedResult` for a conversation and a call ID, and ignores a later one.
+- `get(conversation_id, tool_call_id)` returns the `PrunedResult`, or `None`.
+
+`InMemoryPrunedResultStore` keeps the originals in memory. An application with files gives its own store.
+
+The capability contributes the `pruned://<tool_call_id>` scheme to the `read` tool.
+The model can read it only when the agent also has `ReadCapability`.
+An unknown call ID gives a `not_found` read error.
+
+### Events and commits
+
+Each prune before a model request emits one `context_pruning.applied` capability event.
+Its payload has `gate`, `superseded`, `aged`, `tokens_before`, `tokens_after`, `rewritten_tokens`, and `first_changed_index`.
+
+A prune in a run changes a message that the run journal already committed.
+The journal, the server commit, and `RunResult.history` treat a pruned copy as the same message as its original.
+Thus the step commits keep the original result once, the stored history holds the pruned copy, and app entries stay in place.
+
+### Manual prune
+
+`await prune_now(capability, conversation_id=..., messages=history, now=datetime.now(UTC), context_window=window)` prunes a history between runs.
+`context_window` is the window of the model that receives the history, in tokens. It sets the size of the protected tail.
+It needs no run context. It returns a `PruneOutcome` with the new `messages` and the fields of the event, with `gate='manual'`.
+When nothing is eligible, `gate` and `first_changed_index` are `None`, and `messages` is the same history.
+The function does not store the history. Commit `outcome.messages` to your conversation store.
+
+```python
+from datetime import UTC, datetime
+
+from ovid_core.adapters.pydantic_ai import prune_now
+from ovid_core.compaction import ContextPruningCapability, InMemoryPrunedResultStore
+
+pruning = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore(), automatic=False)
+outcome = await prune_now(
+    pruning, conversation_id=conversation_id, messages=history, now=datetime.now(UTC), context_window=200_000
+)
+```
+
 ## Provider-native compaction
 
 `OpenAICompactionCapabilityConfig` and `AnthropicCompactionCapabilityConfig` ask the provider to compact the context.

@@ -1,3 +1,17 @@
 from ovid_core.compaction.capability import CompactionCapability as CompactionCapability
 from ovid_core.compaction.capability import SummaryAugmenter as SummaryAugmenter
 from ovid_core.compaction.models import CompactionResult as CompactionResult
+from ovid_core.compaction.planning import PruneEdit as PruneEdit
+from ovid_core.compaction.planning import PrunePlan as PrunePlan
+from ovid_core.compaction.planning import PruneReason as PruneReason
+from ovid_core.compaction.planning import TokenEstimate as TokenEstimate
+from ovid_core.compaction.planning import apply_prune as apply_prune
+from ovid_core.compaction.planning import plan_prune as plan_prune
+from ovid_core.compaction.pruning import ContextPruningCapability as ContextPruningCapability
+from ovid_core.compaction.pruning import InMemoryPrunedResultStore as InMemoryPrunedResultStore
+from ovid_core.compaction.pruning import PrunedResult as PrunedResult
+from ovid_core.compaction.pruning import PrunedResultSchemeHandler as PrunedResultSchemeHandler
+from ovid_core.compaction.pruning import PrunedResultStore as PrunedResultStore
+from ovid_core.compaction.pruning import PruneGate as PruneGate
+from ovid_core.compaction.pruning import PruneOutcome as PruneOutcome
+from ovid_core.compaction.pruning import PruneStub as PruneStub

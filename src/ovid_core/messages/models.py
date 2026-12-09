@@ -212,6 +212,24 @@ class AgentMessage(BaseModel):
         return any(part.kind == 'app_entry' for part in self.parts)
 
 
+def same_committed_message(first: AgentMessage, second: AgentMessage) -> bool:
+    """Compare messages, where a pruned tool result matches its original on call ID, tool name and outcome."""
+    if len(first.parts) != len(second.parts) or first.model_copy(update={'parts': second.parts}) != second:
+        return False
+
+    return all(
+        left == right
+        or (
+            isinstance(left, ToolReturnPart)
+            and isinstance(right, ToolReturnPart)
+            and any(isinstance(part.metadata, dict) and 'ovid_pruned' in part.metadata for part in (left, right))
+            and (left.tool_call_id, left.tool_name, left.outcome)
+            == (right.tool_call_id, right.tool_name, right.outcome)
+        )
+        for left, right in zip(first.parts, second.parts, strict=True)
+    )
+
+
 def pending_tool_calls(messages: Sequence[AgentMessage]) -> tuple[ToolCallPart, ...]:
     """Return the tool calls of the last response that have no result in a later request."""
     responses = [index for index, message in enumerate(messages) if message.role == 'response']
