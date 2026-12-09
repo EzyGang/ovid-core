@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from http import HTTPStatus
 from uuid import uuid4
 
+from pydantic import BaseModel as PydanticModel
 from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
@@ -11,12 +12,16 @@ from starlette.responses import Response
 
 from ovid_core.server.contracts import RequestContext
 from ovid_core.server.errors import _server_error_from_exception
-from ovid_core.server.models import ServerErrorResponse
+from ovid_core.server.models import ServerConfig, ServerErrorResponse
 
 
 _SERVER_ERROR_STATUS = {
     'agent_not_found': HTTPStatus.NOT_FOUND,
     'forbidden': HTTPStatus.FORBIDDEN,
+    'conversation_busy': HTTPStatus.CONFLICT,
+    'entry_not_found': HTTPStatus.NOT_FOUND,
+    'fork_cancelled': HTTPStatus.CONFLICT,
+    'conversation_tree_unsupported': HTTPStatus.NOT_IMPLEMENTED,
     'timeout': HTTPStatus.GATEWAY_TIMEOUT,
     'agent_run_failed': HTTPStatus.BAD_GATEWAY,
     'provider_error': HTTPStatus.BAD_GATEWAY,
@@ -135,3 +140,21 @@ def _error_payload(error: Exception) -> tuple[ServerErrorResponse, HTTPStatus]:
     status = _SERVER_ERROR_STATUS.get(payload.code, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     return payload, status
+
+
+async def _request_payload[Payload: PydanticModel](
+    request: Request,
+    config: ServerConfig,
+    model: type[Payload],
+) -> Payload:
+    body = await read_json_body(
+        request,
+        max_body_bytes=config.max_body_bytes,
+        timeout_seconds=config.request_timeout_seconds,
+    )
+
+    return model.model_validate_json(body)
+
+
+def _model_response(payload: PydanticModel, *, status: HTTPStatus = HTTPStatus.OK) -> Response:
+    return Response(content=payload.model_dump_json(), status_code=status, media_type='application/json')

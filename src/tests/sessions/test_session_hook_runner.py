@@ -4,11 +4,13 @@ import pytest
 
 from ovid_core.errors import SessionHookError
 from ovid_core.messages import AgentMessage
+from ovid_core.runtime import EntryId
 from ovid_core.sessions import (
     BaseSessionHook,
     CompactionDecision,
     CompactionRequest,
     ForkDecision,
+    ForkRequest,
     SessionContext,
     SessionHookRunner,
 )
@@ -41,11 +43,11 @@ async def test_default_hook_observes_every_phase_and_changes_nothing() -> None:
     history = (prompt('one'),)
     context = session_context(*history)
 
-    async def fork(at_index: int) -> int:
-        return at_index
+    async def fork(request: ForkRequest) -> ForkRequest:
+        return request
 
     await runner.on_session_start(context)
-    forked = await runner.fork(context, 0, fork=fork)
+    forked = await runner.fork(context, ForkRequest(entry_id=None, mode='branch'), fork=fork)
     compacted = await runner.compact(context, CompactionRequest(history=history), compact=Compactor())
     with pytest.raises(RuntimeError, match='summary failed'):
         await runner.compact(
@@ -53,7 +55,7 @@ async def test_default_hook_observes_every_phase_and_changes_nothing() -> None:
         )
     await runner.on_session_shutdown(context, 'server_close')
 
-    assert (forked, compacted) == (0, (prompt('summary'), prompt('one')))
+    assert (forked, compacted) == (ForkRequest(entry_id=None, mode='branch'), (prompt('summary'), prompt('one')))
 
 
 async def test_first_cancel_wins_and_leaves_history_unchanged_without_after_compact() -> None:
@@ -170,12 +172,14 @@ async def test_slow_hook_times_out_closed_for_a_gate_and_isolated_for_a_notifica
 
 async def test_fork_runs_after_the_hooks_unless_a_hook_cancels_it() -> None:
     events: list[str] = []
-    forks: list[int] = []
+    forks: list[ForkRequest] = []
     cancel = ForkDecision(cancel=True, reason='Locked conversation')
+    branch = ForkRequest(entry_id=EntryId.new(), mode='branch')
+    fork_root = ForkRequest(entry_id=None, mode='fork')
 
-    async def fork(at_index: int) -> str:
-        forks.append(at_index)
-        return f'fork-{at_index}'
+    async def fork(request: ForkRequest) -> str:
+        forks.append(request)
+        return f'fork-{request.mode}'
 
     allowed = SessionHookRunner(
         (RecordingSessionHook('a', events, fork=ForkDecision()), RecordingSessionHook('b', events)), timeout_seconds=1
@@ -184,20 +188,26 @@ async def test_fork_runs_after_the_hooks_unless_a_hook_cancels_it() -> None:
         (RecordingSessionHook('c', events, fork=cancel), RecordingSessionHook('d', events)), timeout_seconds=1
     )
 
-    assert await allowed.fork(session_context(), 2, fork=fork) == 'fork-2'
-    assert await denied.fork(session_context(), 3, fork=fork) is cancel
-    assert forks == [2]
-    assert events == ['a:before_fork:2', 'b:before_fork:2', 'c:before_fork:3']
+    assert await allowed.fork(session_context(), branch, fork=fork) == 'fork-branch'
+    assert await denied.fork(session_context(), fork_root, fork=fork) is cancel
+    assert forks == [branch]
+    assert events == [
+        f'a:before_fork:branch:{branch.entry_id}',
+        f'b:before_fork:branch:{branch.entry_id}',
+        'c:before_fork:fork:None',
+    ]
 
 
 async def test_before_fork_failure_fails_closed() -> None:
     hook = RecordingSessionHook('a', [], failing=frozenset({'before_fork'}))
 
-    async def fork(at_index: int) -> int:
-        raise AssertionError(at_index)
+    async def fork(request: ForkRequest) -> None:
+        raise AssertionError(request)
 
     with pytest.raises(SessionHookError) as error:
-        await SessionHookRunner((hook,), timeout_seconds=1).fork(session_context(), 1, fork=fork)
+        await SessionHookRunner((hook,), timeout_seconds=1).fork(
+            session_context(), ForkRequest(entry_id=None, mode='fork'), fork=fork
+        )
 
     assert error.value.phase == 'before_fork'
 

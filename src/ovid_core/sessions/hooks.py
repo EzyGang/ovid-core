@@ -3,7 +3,7 @@ from typing import Literal
 
 from ovid_core.messages.models import AgentMessage
 from ovid_core.models import BaseModel
-from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.runtime.identifiers import ConversationId, EntryId
 from ovid_core.services import AgentServices
 
 
@@ -25,6 +25,13 @@ class ForkDecision(BaseModel):
     reason: str | None = None
 
 
+class ForkRequest(BaseModel):
+    """The resolved target of a branch or a fork. `entry_id` is the leaf that the operation selects."""
+
+    entry_id: EntryId | None
+    mode: Literal['branch', 'fork']
+
+
 class CompactionRequest(BaseModel):
     history: tuple[AgentMessage, ...]
     instructions: str | None = None
@@ -43,7 +50,7 @@ class BaseSessionHook:
     async def on_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
         return None
 
-    async def before_fork(self, context: SessionContext, at_index: int) -> ForkDecision | None:
+    async def before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
         return None
 
     async def before_compact(self, context: SessionContext, request: CompactionRequest) -> CompactionDecision | None:

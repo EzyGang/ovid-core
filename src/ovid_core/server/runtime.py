@@ -10,7 +10,8 @@ from ovid_core.persistence import ConversationStore, RunJournal
 from ovid_core.runtime.events import AgentEvent, RunCompletedEvent, RunDeferredEvent, RunFailedEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.active_runs import _ActiveRun, _ActiveRuns, _ConnectionOwner
-from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, RequestContext
+from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, AuthorizationResult, RequestContext
+from ovid_core.server.conversation_tree import _ConversationTrees
 from ovid_core.server.conversations import (
     _open_history,
     _persist_result,
@@ -58,6 +59,9 @@ class _AgentServerRuntime:
         self._global_limit = asyncio.Semaphore(config.max_concurrency)
         self._agent_limits: dict[str, asyncio.Semaphore] = {}
         self._sessions = _ServerSessions(timeout_seconds=config.session_hook_timeout_seconds)
+        self.trees = _ConversationTrees(
+            store=store, runs=self._active_runs, sessions=self._sessions, authorized=self.authorized
+        )
 
     @property
     def runs(self) -> _ActiveRuns:
@@ -178,9 +182,7 @@ class _AgentServerRuntime:
 
         async with self._global_limit, self._agent_limits[agent_id]:
             async with asyncio.timeout(self._timeout(registration)) as deadline:
-                authorization = await self._authorize(context, registration.id)
-                if not authorization.allowed:
-                    raise _AuthorizationDeniedError
+                _, authorization = await self.authorized(agent_id, context)
                 conversation_id = conversation_id or ConversationId.new()
                 if operation is not None:
                     operation.authorization = authorization
@@ -193,24 +195,31 @@ class _AgentServerRuntime:
                     client_request_id=client_request_id,
                 )
                 await self._sessions.start(registration, conversation_id, messages)
-                deps = await registration.dependencies(context, authorization)
 
                 yield _AgentServerSession(
                     agent=registration.agent,
-                    deps=deps,
+                    deps=await registration.dependencies(context, authorization),
                     messages=messages,
                     conversation_id=conversation_id,
                     deadline=deadline,
                     journal=journal,
                 )
 
-    async def principal(self, agent_id: str, context: RequestContext) -> str:
+    async def authorized(
+        self, agent_id: str, context: RequestContext
+    ) -> tuple[AgentRegistration[Any, Any], AuthorizationResult]:
         registration = self._registration(agent_id)
         async with asyncio.timeout(self._timeout(registration)):
             authorization = await self._authorize(context, registration.id)
-            if not authorization.allowed or authorization.principal is None:
-                raise _AuthorizationDeniedError
-            return authorization.principal
+        if not authorization.allowed:
+            raise _AuthorizationDeniedError
+        return registration, authorization
+
+    async def principal(self, agent_id: str, context: RequestContext) -> str:
+        _, authorization = await self.authorized(agent_id, context)
+        if authorization.principal is None:
+            raise _AuthorizationDeniedError
+        return authorization.principal
 
     async def cancel_owned(self, run_id: RunId, owner: _ConnectionOwner) -> None:
         await self._active_runs.cancel_owned(run_id, owner)

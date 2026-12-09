@@ -1,7 +1,7 @@
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast
@@ -57,7 +57,7 @@ class _ActiveRuns:
 
     def __init__(self) -> None:
         self._runs: dict[RunId, _ActiveRun] = {}
-        self._conversations: dict[ConversationId, RunId] = {}
+        self._conversations: dict[ConversationId, RunId | None] = {}
         self._commits: set[asyncio.Future[None]] = set()
         self._ended: dict[RunId, _EndedRun] = {}
         self._pending: dict[ConversationId, list[RequestContent]] = {}
@@ -106,12 +106,26 @@ class _ActiveRuns:
         return active
 
     def admit(self, active: _ActiveRun, conversation_id: ConversationId) -> None:
-        active_run_id = self._conversations.get(conversation_id)
-        if active_run_id is not None:
-            raise _ConversationBusyError(active_run_id)
-
-        self._conversations[conversation_id] = active.run_id
+        self._claim(conversation_id, active.run_id)
         active.conversation_id = conversation_id
+
+    @contextmanager
+    def hold(self, conversation_id: ConversationId) -> Generator[None]:
+        """Admit the conversation without a run, so no run or other operation can use it until the hold ends."""
+        self._claim(conversation_id, None)
+        try:
+            yield
+        finally:
+            del self._conversations[conversation_id]
+
+    def _claim(self, conversation_id: ConversationId, run_id: RunId | None) -> None:
+        if conversation_id in self._conversations:
+            raise _ConversationBusyError(self._conversations[conversation_id])
+
+        self._conversations[conversation_id] = run_id
+
+    def drop_pending(self, conversation_id: ConversationId) -> None:
+        self._pending.pop(conversation_id, None)
 
     def _finish(self, active: _ActiveRun) -> None:
         self._runs.pop(active.run_id, None)

@@ -49,12 +49,12 @@ def close_orphaned_tool_calls(
 
 
 def restart_count(journal: ConversationJournal) -> int:
-    """Count the runs that stopped in a row after the last run that ended normally.
+    """Count the runs on the active path that stopped in a row after the last run that ended normally.
 
     An open run counts, because the next admitted load closes it as `lost`.
     A cancelled run does not count and does not end the series.
     """
-    runs = (run for run in reversed(journal.runs) if run.outcome != 'cancelled')
+    runs = (run for run in reversed(journal.runs) if run.on_path and run.outcome != 'cancelled')
 
     return sum(1 for _ in takewhile(lambda run: run.outcome not in ('completed', 'deferred'), runs))
 

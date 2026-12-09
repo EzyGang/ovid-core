@@ -11,7 +11,14 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
-from ovid_core.adapters.starlette.http import _apply_cors, _error_response, read_json_body, request_context
+from ovid_core.adapters.starlette.conversation_tree import _tree_routes
+from ovid_core.adapters.starlette.http import (
+    _apply_cors,
+    _error_response,
+    _model_response,
+    _request_payload,
+    request_context,
+)
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime.events import AgentEvent
 from ovid_core.runtime.identifiers import RunId
@@ -59,6 +66,7 @@ def create_starlette_app(
                 partial(_steer, runtime=runtime, config=config),
                 methods=['POST'],
             ),
+            *_tree_routes(runtime, config),
         ],
         lifespan=partial(
             _lifespan,
@@ -145,20 +153,6 @@ async def _lifespan(
         yield
 
 
-async def _request_payload[Payload: PydanticModel](
-    request: Request,
-    config: ServerConfig,
-    model: type[Payload],
-) -> Payload:
-    body = await read_json_body(
-        request,
-        max_body_bytes=config.max_body_bytes,
-        timeout_seconds=config.request_timeout_seconds,
-    )
-
-    return model.model_validate_json(body)
-
-
 async def _event_stream(
     *,
     runtime: _AgentServerRuntime,
@@ -210,7 +204,3 @@ async def _run_frame(
 
 def _encode_sse(kind: str, payload: PydanticModel) -> str:
     return f'event: {kind}\ndata: {payload.model_dump_json()}\n\n'
-
-
-def _model_response(payload: PydanticModel, *, status: HTTPStatus = HTTPStatus.OK) -> Response:
-    return Response(content=payload.model_dump_json(), status_code=status, media_type='application/json')

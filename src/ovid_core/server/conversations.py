@@ -5,6 +5,7 @@ from pydantic import JsonValue, TypeAdapter
 from pydantic_core import to_jsonable_python
 
 from ovid_core.errors import DeferredToolAnswerError, NothingToResumeError, ResumeLimitError
+from ovid_core.journal import ConversationJournal
 from ovid_core.messages.models import AgentMessage, pending_tool_calls
 from ovid_core.persistence import (
     ConversationHistoryStore,
@@ -80,16 +81,29 @@ async def _open_history(
         raise _DuplicateRequestError(used.run_id, resumable=used.outcome not in ('completed', 'deferred'))
     if resume_limit is not None:
         await _check_resume(store, conversation_id, loaded.messages, restarts=restart_count(loaded), limit=resume_limit)
-    if all(run.outcome is not None for run in loaded.runs):
+    if not await _close_open_runs(store, conversation_id, loaded, replay_safe=resume_limit is not None):
         return loaded.messages, journal
+
+    return await store.load(conversation_id), journal
+
+
+async def _close_open_runs(
+    store: ConversationJournalStore,
+    conversation_id: ConversationId,
+    loaded: ConversationJournal,
+    *,
+    replay_safe: bool,
+) -> bool:
+    """Close the runs that a stopped process left open, and return whether the journal had open runs."""
+    if all(run.outcome is not None for run in loaded.runs):
+        return False
 
     pending = (
         await store.load_deferred_requests(conversation_id) if isinstance(store, DeferredToolRequestStore) else None
     )
-    entries = close_orphaned_tool_calls(loaded, pending, replay_safe=resume_limit is not None)
-    await store.append_entries(conversation_id, entries)
+    await store.append_entries(conversation_id, close_orphaned_tool_calls(loaded, pending, replay_safe=replay_safe))
 
-    return await store.load(conversation_id), journal
+    return True
 
 
 async def _check_resume(

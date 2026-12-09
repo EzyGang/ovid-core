@@ -1,0 +1,205 @@
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any, Literal
+
+from pydantic import JsonValue, ValidationError
+
+from ovid_core.conversation_tree import (
+    BranchTarget,
+    ContextEntry,
+    ConversationEntry,
+    ConversationTree,
+    resolve_branch_target,
+    workspace_tool_names,
+)
+from ovid_core.errors import PersistenceError
+from ovid_core.identifiers import EntryId
+from ovid_core.journal import JournalToolCall
+from ovid_core.messages.models import TextPart, ToolCallPart, UserPromptPart
+from ovid_core.persistence import ConversationJournalStore, ConversationStore, ConversationTreeStore
+from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.server.active_runs import _ActiveRuns
+from ovid_core.server.contracts import AgentRegistration, AuthorizationResult, RequestContext
+from ovid_core.server.conversations import _close_open_runs
+from ovid_core.server.errors import (
+    _ConversationTreeUnsupportedError,
+    _EntryNotFoundError,
+    _ForkCancelledError,
+    _InvalidCommandArgumentsError,
+)
+from ovid_core.server.models import (
+    ConversationBranchResponse,
+    ConversationEntryArguments,
+    ConversationForkResponse,
+    ConversationTreeArguments,
+    ConversationTreeItem,
+    ConversationTreeResponse,
+)
+from ovid_core.server.sessions import _ServerSessions
+from ovid_core.sessions.hooks import ForkDecision, ForkRequest
+
+
+_TREE_COMMANDS = {
+    'conversation-tree': 'List the entries of a conversation tree.',
+    'conversation-branch': 'Move the active leaf of a conversation to an entry.',
+    'conversation-fork': 'Copy the path to an entry into a new conversation.',
+}
+
+
+class _ConversationTrees:
+    """Run the tree operations. A branch or a fork holds the conversation, so no run can use it at the same time."""
+
+    def __init__(
+        self,
+        *,
+        store: ConversationStore | None,
+        runs: _ActiveRuns,
+        sessions: _ServerSessions,
+        authorized: Callable[[str, RequestContext], Awaitable[tuple[AgentRegistration[Any, Any], AuthorizationResult]]],
+    ) -> None:
+        self._store = store
+        self._runs = runs
+        self._sessions = sessions
+        self._authorized = authorized
+
+    async def command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
+        try:
+            if command_id == 'conversation-tree':
+                tree_arguments = ConversationTreeArguments.model_validate(arguments)
+                result = await self.tree(tree_arguments.agent_id, tree_arguments.conversation_id, context)
+                return result.model_dump(mode='json')
+            entry_arguments = ConversationEntryArguments.model_validate(arguments)
+        except ValidationError as error:
+            raise _InvalidCommandArgumentsError from error
+
+        operation = self.branch if command_id == 'conversation-branch' else self.fork
+        response = await operation(
+            entry_arguments.agent_id, entry_arguments.conversation_id, entry_arguments.entry_id, context
+        )
+
+        return response.model_dump(mode='json')
+
+    async def tree(
+        self, agent_id: str, conversation_id: ConversationId, context: RequestContext
+    ) -> ConversationTreeResponse:
+        store = self._tree_store()
+        await self._authorized(agent_id, context)
+
+        tree = await store.load_tree(conversation_id)
+        tool_calls = (
+            (await store.load_journal(conversation_id)).tool_calls
+            if isinstance(store, ConversationJournalStore)
+            else None
+        )
+        on_path = {entry.id for entry in tree.path(tree.leaf_id)}
+
+        return ConversationTreeResponse(
+            conversation_id=conversation_id,
+            leaf_id=tree.leaf_id,
+            origin=tree.origin,
+            entries=tuple(_item(entry, on_path=entry.id in on_path, tool_calls=tool_calls) for entry in tree.entries),
+        )
+
+    async def branch(
+        self, agent_id: str, conversation_id: ConversationId, entry_id: EntryId, context: RequestContext
+    ) -> ConversationBranchResponse:
+        store = self._tree_store()
+        registration, _ = await self._authorized(agent_id, context)
+
+        with self._runs.hold(conversation_id):
+            tree, tool_calls = await _open_tree(store, conversation_id)
+            target = _target(tree, entry_id, 'branch')
+            abandoned = tree.abandoned(target.leaf_id)
+            response = ConversationBranchResponse(
+                leaf_id=target.leaf_id,
+                draft=target.draft,
+                moved=target.moved,
+                abandoned_workspace_tools=None if tool_calls is None else workspace_tool_names(abandoned, tool_calls),
+            )
+            if not target.moved:
+                return response
+
+            async def move(_: ForkRequest) -> ConversationBranchResponse:
+                await store.move_leaf(conversation_id, target.leaf_id)
+                self._runs.drop_pending(conversation_id)
+                return response
+
+            request = ForkRequest(entry_id=target.leaf_id, mode='branch')
+            history = tree.history(tree.leaf_id)
+            return _decided(await self._sessions.fork(registration, conversation_id, history, request, fork=move))
+
+    async def fork(
+        self, agent_id: str, conversation_id: ConversationId, entry_id: EntryId, context: RequestContext
+    ) -> ConversationForkResponse:
+        store = self._tree_store()
+        registration, _ = await self._authorized(agent_id, context)
+
+        with self._runs.hold(conversation_id):
+            tree, _ = await _open_tree(store, conversation_id)
+            target = _target(tree, entry_id, 'fork')
+            response = ConversationForkResponse(
+                conversation_id=ConversationId.new(), leaf_id=target.leaf_id, pending_prompt=target.pending_prompt
+            )
+
+            async def copy(_: ForkRequest) -> ConversationForkResponse:
+                await store.fork(conversation_id, target.leaf_id, new_conversation_id=response.conversation_id)
+                return response
+
+            request = ForkRequest(entry_id=target.leaf_id, mode='fork')
+            history = tree.history(tree.leaf_id)
+            return _decided(await self._sessions.fork(registration, conversation_id, history, request, fork=copy))
+
+    def _tree_store(self) -> ConversationTreeStore:
+        if not isinstance(self._store, ConversationTreeStore):
+            raise _ConversationTreeUnsupportedError
+
+        return self._store
+
+
+async def _open_tree(
+    store: ConversationTreeStore, conversation_id: ConversationId
+) -> tuple[ConversationTree, tuple[JournalToolCall, ...] | None]:
+    """Close the runs that a stopped process left open, then load the tree and the tool call intents."""
+    if not isinstance(store, ConversationJournalStore):
+        return await store.load_tree(conversation_id), None
+
+    loaded = await store.load_journal(conversation_id)
+    await _close_open_runs(store, conversation_id, loaded, replay_safe=False)
+
+    return await store.load_tree(conversation_id), loaded.tool_calls
+
+
+def _target(tree: ConversationTree, entry_id: EntryId, mode: Literal['branch', 'fork']) -> BranchTarget:
+    try:
+        return resolve_branch_target(tree, entry_id, mode)
+    except PersistenceError as error:
+        raise _EntryNotFoundError from error
+
+
+def _decided[Response](result: Response | ForkDecision) -> Response:
+    if isinstance(result, ForkDecision):
+        raise _ForkCancelledError(result.reason)
+
+    return result
+
+
+def _item(
+    entry: ConversationEntry, *, on_path: bool, tool_calls: Sequence[JournalToolCall] | None
+) -> ConversationTreeItem:
+    message = None if isinstance(entry, ContextEntry) else entry.message
+    parts = () if message is None else message.parts
+    prompts = [part.content for part in parts if isinstance(part, UserPromptPart) and isinstance(part.content, str)]
+    texts = [part.content for part in parts if isinstance(part, TextPart)]
+    tools = [part.tool_name for part in parts if isinstance(part, ToolCallPart)]
+    preview = 'Context compacted' if message is None else '\n'.join(prompts or texts) or ', '.join(tools)
+
+    return ConversationTreeItem(
+        id=entry.id,
+        parent_id=entry.parent_id,
+        kind=entry.kind,
+        role=None if message is None else message.role,
+        user_prompt=any(isinstance(part, UserPromptPart) for part in parts),
+        preview=preview[:200],
+        created_at=entry.created_at,
+        on_path=on_path,
+        workspace_change=None if tool_calls is None else bool(workspace_tool_names((entry,), tool_calls)),
+    )

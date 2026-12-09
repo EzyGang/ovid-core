@@ -267,6 +267,50 @@ A run belongs to the stdio connection that started it, or to the agent and the a
 An unknown run ID, a run that another owner started, and a run that ended before the last 1024 runs all get `run_not_active`.
 One error code for these cases prevents a client from finding the run IDs of other owners.
 
+### Conversation trees
+
+When the store is a `ConversationTreeStore`, the native HTTP server and the stdio server list, branch, and fork conversations.
+The models come from `ovid_core.server.models`:
+
+| Model | Fields |
+| --- | --- |
+| `ConversationTreeArguments` | non-empty `agent_id`, `conversation_id: ConversationId` |
+| `ConversationEntryRequest` | `entry_id: EntryId` |
+| `ConversationEntryArguments` | the `ConversationTreeArguments` fields and `entry_id: EntryId` |
+| `ConversationTreeResponse` | `conversation_id`, `leaf_id: EntryId \| None`, `origin: ForkOrigin \| None`, `entries: tuple[ConversationTreeItem, ...]` |
+| `ConversationTreeItem` | `id`, `parent_id`, `kind`, `role`, `user_prompt: bool`, `preview`, `created_at`, `on_path: bool`, `workspace_change: bool \| None` |
+| `ConversationBranchResponse` | `leaf_id: EntryId \| None`, `draft: str \| None`, `moved: bool`, `abandoned_workspace_tools: tuple[str, ...] \| None` |
+| `ConversationForkResponse` | `conversation_id`, `leaf_id: EntryId \| None`, `pending_prompt: bool` |
+
+Each operation authorizes the caller for the agent, as a run does.
+A tree listing only reads the store.
+A branch or a fork holds the conversation until it ends:
+
+- During a hold, a run or another branch or fork of the conversation gets `conversation_busy` with no `run_id`.
+- During an active run, a branch or a fork gets `conversation_busy` with the `run_id` of that run.
+- The operation first closes the runs that a stopped process left open, as an admitted run does.
+- The operation selects the leaf with `resolve_branch_target`, then calls the `before_fork` hooks of the registration with a `ForkRequest`.
+- A hook that cancels gives `fork_cancelled` with the hook reason, and the store does not change.
+
+A branch moves the active leaf with `move_leaf`.
+A branch to a user prompt selects the parent of the prompt and returns the prompt text as `draft`.
+When the selected leaf is the current leaf, `moved` is `false`, and the server changes nothing.
+A branch also drops the queued steering content of the conversation, because that content belongs to the old path.
+
+A fork copies the path to the selected entry into a new conversation with `fork`, and the source does not change.
+A fork at a user prompt returns `pending_prompt=true`, because the new conversation ends with an unanswered request.
+A resume run with no prompt (`AgentRunRequest(resume=True)`) answers that request.
+
+`workspace_change` and `abandoned_workspace_tools` use the tool call intents of the journal:
+
+- A call changes the workspace when its effect `kind` is not `read`, its `replay` is `unsafe`, and it did not settle as `deferred`.
+- `abandoned_workspace_tools` names these calls on the entries of the old path after the common ancestor with the new path.
+- Both fields are `None` when the store has no journal.
+
+A branch does not restore workspace files or conversation state.
+An unknown entry gives `entry_not_found`.
+A store that is not a `ConversationTreeStore` gives `conversation_tree_unsupported`.
+
 ## Registration and callbacks
 
 Import from `ovid_core.server.contracts`.
@@ -418,9 +462,14 @@ serve(app, config=ServerConfig())
 | `POST /agents/{agent_id}/events` | Accepts `AgentRunRequest` JSON and returns an SSE stream. |
 | `DELETE /agents/{agent_id}/runs/{run_id}` | Requests cancellation of an active run that belongs to the authorized principal. |
 | `POST /agents/{agent_id}/runs/{run_id}/steer` | Accepts `RunSteerRequest` JSON and returns `RunSteerResponse`. [Steering](#steering) describes the contract. |
+| `GET /agents/{agent_id}/conversations/{conversation_id}/tree` | Returns `ConversationTreeResponse`. |
+| `POST /agents/{agent_id}/conversations/{conversation_id}/branch` | Accepts `ConversationEntryRequest` JSON and returns `ConversationBranchResponse`. |
+| `POST /agents/{agent_id}/conversations/{conversation_id}/fork` | Accepts `ConversationEntryRequest` JSON and returns `ConversationForkResponse`. |
 
 A steer request has the same principal check as a cancellation request.
 `run_not_active` returns HTTP 404, and `steer_queue_full` returns HTTP 429.
+[Conversation trees](#conversation-trees) describes the tree routes.
+`conversation_busy` and `fork_cancelled` return HTTP 409, `entry_not_found` returns HTTP 404, and `conversation_tree_unsupported` returns HTTP 501.
 
 Requests require `Content-Type: application/json`. Body size must not exceed `max_body_bytes`.
 
@@ -514,6 +563,19 @@ await server.run()
 `StdioAgentServer.run()` reads one UTF-8 JSON request per line from stdin and writes one JSON response per line to stdout. It shares agent authorization, limits, persistence, and lifecycle behavior with the native server. An oversized line writes `request_too_large` and ends the server.
 
 One request line, with its prompt, must not exceed `max_body_bytes`.
+
+When the store is a `ConversationTreeStore`, the server adds three built-in commands.
+The initialize response lists them after the application commands.
+
+| Command ID | Arguments | Result |
+| --- | --- | --- |
+| `conversation-tree` | `ConversationTreeArguments` | `ConversationTreeResponse` |
+| `conversation-branch` | `ConversationEntryArguments` | `ConversationBranchResponse` |
+| `conversation-fork` | `ConversationEntryArguments` | `ConversationForkResponse` |
+
+An application command with a built-in command ID makes `create_stdio_server` raise `ValueError`.
+A built-in command reports `conversation_busy`, `entry_not_found`, `fork_cancelled`, and `conversation_tree_unsupported`, not `command_failed`.
+Invalid arguments give `invalid_request`.
 
 ### Stdio request models
 

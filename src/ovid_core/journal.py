@@ -67,12 +67,13 @@ JournalEntry = Annotated[
 
 
 class JournalRun(BaseModel):
-    """A run in the journal. A run without an outcome is open."""
+    """A run in the journal. A run without an outcome is open. A run on an abandoned branch is not `on_path`."""
 
     run_id: RunId
     started_at: datetime
     outcome: RunEndOutcome | None = None
     client_request_id: str | None = None
+    on_path: bool = True
 
 
 class JournalToolCall(_ToolCallIntent):

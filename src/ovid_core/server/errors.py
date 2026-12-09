@@ -37,9 +37,26 @@ class _CommandExecutionError(TransportError):
 
 
 class _ConversationBusyError(TransportError):
-    def __init__(self, run_id: RunId) -> None:
-        super().__init__('Conversation already has an active run')
+    def __init__(self, run_id: RunId | None) -> None:
+        super().__init__('Conversation already has an active run' if run_id else 'Conversation has an active operation')
         self.run_id = run_id
+
+
+class _EntryNotFoundError(TransportError):
+    pass
+
+
+class _ForkCancelledError(TransportError):
+    def __init__(self, reason: str | None) -> None:
+        super().__init__(reason or 'A session hook cancelled the operation')
+
+
+class _ConversationTreeUnsupportedError(TransportError):
+    pass
+
+
+class _InvalidCommandArgumentsError(TransportError):
+    pass
 
 
 class _DuplicateRequestError(TransportError):
@@ -92,6 +109,20 @@ def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
 
     if isinstance(error, _ConversationBusyError):
         return ServerErrorResponse(code='conversation_busy', message=str(error), run_id=error.run_id)
+
+    if isinstance(error, _ForkCancelledError):
+        return ServerErrorResponse(code='fork_cancelled', message=str(error))
+
+    if isinstance(error, _EntryNotFoundError):
+        return ServerErrorResponse(code='entry_not_found', message='Conversation entry was not found')
+
+    if isinstance(error, _ConversationTreeUnsupportedError):
+        return ServerErrorResponse(
+            code='conversation_tree_unsupported', message='Conversation store does not support trees'
+        )
+
+    if isinstance(error, _InvalidCommandArgumentsError):
+        return ServerErrorResponse(code='invalid_request', message='Command arguments are invalid')
 
     if isinstance(error, _DuplicateRequestError):
         return ServerErrorResponse(code=error.code, message=str(error), run_id=error.run_id)

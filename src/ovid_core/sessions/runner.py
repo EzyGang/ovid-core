@@ -8,6 +8,7 @@ from ovid_core.sessions.hooks import (
     CompactionDecision,
     CompactionRequest,
     ForkDecision,
+    ForkRequest,
     SessionContext,
     SessionShutdownReason,
 )
@@ -34,16 +35,16 @@ class SessionHookRunner:
     async def fork[Result](
         self,
         context: SessionContext,
-        at_index: int,
+        request: ForkRequest,
         *,
-        fork: Callable[[int], Awaitable[Result]],
+        fork: Callable[[ForkRequest], Awaitable[Result]],
     ) -> Result | ForkDecision:
         for hook in self._hooks:
-            decision = await self._decide(hook, 'before_fork', hook.before_fork(context, at_index))
+            decision = await self._decide(hook, 'before_fork', hook.before_fork(context, request))
             if decision is not None and decision.cancel:
                 return decision
 
-        return await fork(at_index)
+        return await fork(request)
 
     async def compact[Result](
         self,

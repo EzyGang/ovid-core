@@ -210,3 +210,6 @@ _.default_read_tier
 _.require_handler_window
 _.resource_scheme
 _.content_format
+_.user_prompt
+_.workspace_change
+_.abandoned_workspace_tools

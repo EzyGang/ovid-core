@@ -6,6 +6,7 @@ from ovid_core.sessions import (
     CompactionDecision,
     CompactionRequest,
     ForkDecision,
+    ForkRequest,
     SessionContext,
     SessionShutdownReason,
 )
@@ -50,8 +51,8 @@ class RecordingSessionHook(BaseSessionHook):
     async def on_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
         self._record('shutdown', reason)
 
-    async def before_fork(self, context: SessionContext, at_index: int) -> ForkDecision | None:
-        self._record('before_fork', str(at_index))
+    async def before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
+        self._record('before_fork', f'{request.mode}:{request.entry_id}')
         return self.fork
 
     async def before_compact(self, context: SessionContext, request: CompactionRequest) -> CompactionDecision | None:

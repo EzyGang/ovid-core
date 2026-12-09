@@ -269,7 +269,81 @@ These runs count:
 - An open run, because the next admitted load closes it as `lost`.
 
 A `cancelled` run does not count and does not end the series, because a user stops it deliberately.
+A run on an abandoned branch has `on_path=False` and does not count.
 The server compares the count with `ServerConfig.resume_restart_limit`, as [Resume](server.md#resume) describes.
+
+## Conversation trees
+
+A `ConversationTreeStore` keeps the entries of each conversation as a tree with one durable active leaf.
+The leaf selects the root-to-leaf path that the next run continues.
+A user can return to an earlier entry and continue from it, and the later entries stay in the tree.
+
+```python
+class ConversationTreeStore(ConversationHistoryStore, Protocol):
+    async def load_tree(self, conversation_id: ConversationId) -> ConversationTree: ...
+    async def move_leaf(self, conversation_id: ConversationId, leaf_id: EntryId | None) -> None: ...
+    async def fork(
+        self, conversation_id: ConversationId, entry_id: EntryId | None, *, new_conversation_id: ConversationId
+    ) -> None: ...
+```
+
+### Entries and paths
+
+`ConversationTree` contains the `conversation_id`, the `leaf_id`, the `entries` in append order, and the fork `origin`.
+Each entry has an `id` (`EntryId`), a `parent_id`, and a `created_at` time.
+There are two entry kinds:
+
+- `MessageEntry` holds one `message`.
+- `ContextEntry` holds the effective `history` after a compaction or a history change.
+
+`tree.path(entry_id)` returns the entries from the root to `entry_id`.
+An entry with a missing parent is a root, and the walk stops at a repeated ID.
+A leaf of `None` gives an empty path.
+`tree.history(entry_id)` returns the `history` of the last `ContextEntry` on the path, then the messages of the later message entries.
+`tree.abandoned(leaf_id)` returns the entries of the active path after its common ancestor with the path to `leaf_id`.
+
+### Store rules
+
+- `load` returns `tree.history(tree.leaf_id)`.
+- `append` stores each message as a `MessageEntry` child of the leaf and moves the leaf to that entry.
+- `commit(messages, history)` appends `messages` in the same way. When `history` differs from the new path history, it then appends a `ContextEntry` as the new leaf.
+- `move_leaf` returns only when the new leaf is durable. An unknown entry raises `PersistenceError`.
+- `fork` copies the path to `entry_id` into a new conversation with the same entry IDs. The new leaf is `entry_id`, and `origin` is a `ForkOrigin` with the source.
+- `fork` sets the `conversation_id` of each copied message to the new conversation. It copies the deferred record of `entry_id` and no journal run. The source does not change.
+
+A store with a stored linear history builds its tree with `linear_tree(conversation_id, messages, history=None)`.
+Message `n` gets the ID `uuid5(conversation_id.root, f'entry-{n}')`, so the IDs stay the same at each load.
+When `history` differs from `messages`, the tree ends with a `ContextEntry` leaf.
+
+### Journal and deferred calls on a path
+
+- A tree store that is also a `ConversationJournalStore` stores the messages of a step commit as children of the leaf.
+- The store records the leaf at each run start. `load_journal` returns the path history as `messages` and all runs of the conversation as `runs`.
+- Each `JournalRun` has `on_path`. It is `False` for a run on an abandoned branch.
+- The server checks client request IDs over all runs, so a used ID stays used on every branch.
+- A tree store that is also a `DeferredToolRequestStore` keeps each deferred record on the entry that was the leaf at save time.
+- `load_deferred_requests` returns the record of the current leaf, and `clear_deferred_requests` removes only that record.
+- A new child of a leaf with a record gets the same record, so a partial commit keeps the pending calls.
+
+Pending calls stay answerable after a branch away from them and back.
+
+### Branch and fork targets
+
+`resolve_branch_target(tree, entry_id, mode)` returns the `BranchTarget` of a branch (`mode='branch'`) or a fork (`mode='fork'`):
+
+- For a branch, a request with a user prompt selects its parent. `draft` holds the text of its string prompt parts.
+- For a fork, that request selects itself, and `pending_prompt` is `True`. A resume run with no prompt answers the request.
+- A response with tool calls selects its child request with the results of those calls. The child on the active path wins, otherwise the newest child.
+- Any other entry selects itself.
+- For a branch to the current leaf, `moved` is `False`. A fork always has `moved=True`.
+- An unknown entry raises `PersistenceError`.
+
+### Workspace changes
+
+`workspace_tool_names(entries, tool_calls)` returns the names of the tool calls in `entries` that changed the workspace.
+A call changes the workspace when its journal intent has an effect `kind` other than `read` and a `replay` of `unsafe`.
+A call that settled as `deferred` never ran, so it does not count.
+A branch does not restore workspace files or conversation state.
 
 ## `MessageCodec`
 
@@ -321,9 +395,8 @@ await store.append(conversation_id, messages)
 loaded = await store.load(conversation_id)
 ```
 
-An unknown conversation loads as `()`. Empty append operations do nothing. `commit` replaces the active in-memory history.
-The store also implements `DeferredToolRequestStore` and keeps pending tool calls in memory.
-It also implements `ConversationJournalStore`. A step commit appends to the in-memory history.
+An unknown conversation loads as an empty tree and an empty history.
+The store implements `ConversationTreeStore`, `DeferredToolRequestStore`, and `ConversationJournalStore` with the rules of [Conversation trees](#conversation-trees).
 
 Use this store for tests and temporary applications. It has no durability or external concurrency control.
 

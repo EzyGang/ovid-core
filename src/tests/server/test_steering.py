@@ -72,6 +72,7 @@ class _Client:
         self.connection = _StdioConnection(
             agents=(),
             commands={},
+            builtins={},
             authorize=_authorize,
             config=ServerConfig(),
             runtime=runtime,

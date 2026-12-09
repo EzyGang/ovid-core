@@ -7,3 +7,7 @@ class RunId(UUIDRootModel):
 
 class ConversationId(UUIDRootModel):
     pass
+
+
+class EntryId(UUIDRootModel):
+    pass
