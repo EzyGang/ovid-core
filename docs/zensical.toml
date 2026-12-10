@@ -42,6 +42,7 @@ nav = [
     { "Session hooks" = "api/sessions.md" },
     { "Compaction" = "api/compaction.md" },
     { "Todo state and capability" = "api/todo.md" },
+    { "Child runs" = "api/child_runs.md" },
     { "Persistence" = "api/persistence.md" },
     { "Codex subscription" = "api/codex.md" },
     { "Servers and transports" = "api/server.md" },

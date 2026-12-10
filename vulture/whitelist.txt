@@ -214,3 +214,5 @@ _.content_format
 _.user_prompt
 _.workspace_change
 _.abandoned_workspace_tools
+child_conversation_id
+child_run_id

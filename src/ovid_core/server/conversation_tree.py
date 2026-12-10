@@ -16,10 +16,10 @@ from ovid_core.identifiers import EntryId
 from ovid_core.journal import JournalToolCall
 from ovid_core.messages.models import TextPart, ToolCallPart, UserPromptPart
 from ovid_core.persistence import ConversationJournalStore, ConversationStore, ConversationTreeStore
+from ovid_core.runs.history import _close_open_runs
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.server.active_runs import _ActiveRuns
 from ovid_core.server.contracts import AgentRegistration, AuthorizationResult, RequestContext
-from ovid_core.server.conversations import _close_open_runs
 from ovid_core.server.errors import (
     _ConversationTreeUnsupportedError,
     _EntryNotFoundError,

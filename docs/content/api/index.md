@@ -20,6 +20,7 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | Session lifecycle hooks with cancel and override results | `ovid_core.sessions` | [Session hooks](sessions.md) |
 | Summarizing compaction in a run and outside a run | `ovid_core.compaction` | [Compaction](compaction.md) |
 | Phased todo state, persistence, service, and capability | `ovid_core.todo.*` | [Todo state and capability](todo.md) |
+| Child runs with profiles, a `task` tool, events, approvals, and durability | `ovid_core.child_runs` | [Child runs](child_runs.md) |
 | Conversation persistence, tool intent journal, and recovery | `ovid_core.persistence`, `ovid_core.journal`, `ovid_core.recovery` | [Persistence](persistence.md) |
 | ChatGPT Codex subscription authentication and models | `ovid_core.codex.*`, `ovid_core.adapters.pydantic_ai.codex` | [Codex subscription](codex.md) |
 | Native HTTP, SSE, stdio, and AG-UI servers | `ovid_core.server.*` | [Servers and transports](server.md) |
