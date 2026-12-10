@@ -1,0 +1,96 @@
+import asyncio
+
+import pytest
+from pydantic import JsonValue
+from pytest_mock import MockerFixture
+
+from ovid_core import AgentDefinition, AgentUsageLimits, InMemoryConversationStore
+from ovid_core.child_runs import ChildProfile, ChildRunCapability
+from ovid_core.routing import ModelRef
+from ovid_core.runtime import ConversationId
+from tests.child_runs.child_helpers import (
+    ChildModel,
+    child_agent,
+    child_conversation,
+    last_metadata,
+    last_return,
+    run_parent,
+    task,
+)
+from tests.support.agent_consumer import AgentDependencies
+from tests.support.agent_helpers import agent_factory
+from tests.support.deferred_consumer import ScriptedModel
+from tests.support.journal_consumer import TranscriptStore
+
+
+async def test_child_error_returns_the_failed_outcome(mocker: MockerFixture) -> None:
+    store, parent, child = InMemoryConversationStore(), ScriptedModel(task()), ChildModel()
+    mocker.patch.object(child, 'stream', side_effect=RuntimeError('boom'))
+    agent = await child_agent(parent, child, store)
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert last_metadata(parent).outcome == 'failed'
+    assert last_return(parent).content
+
+
+async def test_cancelling_the_parent_cancels_the_child() -> None:
+    store, child = TranscriptStore(), ChildModel(stall=True)
+    agent = await child_agent(ScriptedModel(task()), child, store)
+    conversation_id = ConversationId.new()
+
+    running = asyncio.create_task(run_parent(agent, store, conversation_id))
+    await child.stalled.wait()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    child_runs = (await store.load_journal(child_conversation(conversation_id))).runs
+    assert [run.outcome for run in child_runs] == ['cancelled']
+    assert [run.outcome for run in (await store.load_journal(conversation_id)).runs] == ['cancelled']
+
+
+@pytest.mark.parametrize(('max_running', 'expected'), [(1, 1), (2, 2)])
+async def test_max_running_caps_parallel_children(max_running: int, expected: int) -> None:
+    store, child = InMemoryConversationStore(), ChildModel(pause=0.02)
+    parent = ScriptedModel(task(), task('Read another file.', call_id='p2'))
+    agent = await child_agent(parent, child, store, max_running=max_running)
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert child.max_running == expected
+
+
+@pytest.mark.parametrize(('max_depth', 'tools'), [(1, []), (2, ['task'])])
+async def test_child_at_max_depth_has_no_task_tool(max_depth: int, tools: list[str]) -> None:
+    store, child = InMemoryConversationStore(), ChildModel()
+    definition = AgentDefinition[AgentDependencies, str](
+        model=ModelRef(name='inner'), deps_type=AgentDependencies, output_type=str
+    )
+    inner = await agent_factory({'inner': ScriptedModel().model()}).build(definition)
+    profile = ChildProfile(name='inner', description='Inner.', agent=inner, limits=AgentUsageLimits())
+    nested = ChildRunCapability[AgentDependencies](profiles=(profile,), store_for=lambda _: store, max_depth=max_depth)
+    agent = await child_agent(ScriptedModel(task()), child, store, child_capabilities=(nested,))
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert child.tools == [tools]
+
+
+@pytest.mark.parametrize(
+    ('arguments', 'message'),
+    [
+        ({'profile': 'nope', 'prompt': 'Go.'}, "Unknown profile 'nope'. Use one of: explore"),
+        ({'profile': 'explore', 'prompt': 'Go.', 'resume': 'not-a-uuid'}, "Unknown child conversation 'not-a-uuid'"),
+        ({'profile': 'explore', 'prompt': 'Go.', 'resume': str(ConversationId.new())}, 'Unknown child conversation'),
+    ],
+)
+async def test_invalid_task_arguments_ask_the_model_to_retry(arguments: dict[str, JsonValue], message: str) -> None:
+    store, parent = InMemoryConversationStore(), ScriptedModel(('task', arguments, 'p1'))
+    agent = await child_agent(parent, ChildModel(), store)
+
+    await run_parent(agent, store, ConversationId.new())
+
+    retry = last_return(parent)
+    assert retry.outcome == 'retried'
+    assert message in str(retry.content)

@@ -1,0 +1,89 @@
+from ovid_core import AgentRunPolicy, AgentUsageLimits, InMemoryConversationStore
+from ovid_core.child_runs import ChildRunFinished, ChildRunStarted
+from ovid_core.runtime import ConversationId, RunResult, TextDeltaEvent
+from tests.child_runs.child_helpers import (
+    EVENTS,
+    Call,
+    ChildModel,
+    child_agent,
+    child_conversation,
+    last_metadata,
+    last_return,
+    run_parent,
+    task,
+)
+from tests.support.deferred_consumer import SafeTool, ScriptedModel
+from tests.support.journal_consumer import TranscriptStore
+
+
+_SAFE: Call = ('safe', {'value': 1}, 'c1')
+
+
+async def test_child_runs_on_its_own_model_tools_and_history() -> None:
+    store, tool = TranscriptStore(), SafeTool()
+    parent, child = ScriptedModel(task()), ChildModel(_SAFE)
+    agent = await child_agent(parent, child, store, child_tools=(tool,))
+    conversation_id = ConversationId.new()
+
+    run = await run_parent(agent, store, conversation_id)
+
+    child_id = child_conversation(conversation_id)
+    metadata = last_metadata(parent)
+    assert isinstance(run.result, RunResult)
+    assert tool.calls == [(1, False)]
+    assert child.tools[0] == ['safe']
+    assert last_return(parent).content == 'child answer'
+    assert (metadata.child_conversation_id, metadata.profile, metadata.outcome) == (child_id, 'explore', 'completed')
+    assert metadata.usage.request_count == 2
+    assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['completed']
+    assert len(await store.load(child_id)) == 4
+    [call] = (await store.load_journal(conversation_id)).tool_calls
+    assert (call.tool_name, call.effect.kind, call.effect.replay) == ('task', 'external', 'unsafe')
+
+
+async def test_parent_stream_shows_child_lifecycle_and_tool_events_without_text() -> None:
+    store = InMemoryConversationStore()
+    agent = await child_agent(ScriptedModel(task()), ChildModel(_SAFE), store, child_tools=(SafeTool(),))
+
+    run = await run_parent(agent, store, ConversationId.new())
+
+    [first, *forwarded, last] = run.child_events
+    started = ChildRunStarted.model_validate(first.payload)
+    finished = ChildRunFinished.model_validate(last.payload)
+    kinds = {EVENTS.validate_python(event.payload).kind for event in forwarded}
+    assert {event.tool_call_id for event in run.child_events} == {'p1'}
+    assert [first.event, last.event] == ['child_run.started', 'child_run.finished']
+    assert {event.event for event in forwarded} == {'child_run.event'}
+    assert (started.depth, started.prompt) == (1, 'Read the file.')
+    assert (finished.outcome, finished.output) == ('completed', 'child answer')
+    assert kinds == {'tool_call', 'tool_result', 'usage_update'}
+    assert [event.content for event in run.events if isinstance(event, TextDeltaEvent)] == ['done']
+
+
+async def test_task_call_outlasts_the_default_tool_timeout() -> None:
+    store, parent = InMemoryConversationStore(), ScriptedModel(task())
+    policy = AgentRunPolicy(tool_timeout_seconds=0.01)
+    agent = await child_agent(parent, ChildModel(pause=0.05), store, policy=policy)
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert (last_return(parent).content, last_metadata(parent).outcome) == ('child answer', 'completed')
+
+
+async def test_child_timeout_returns_the_last_child_text() -> None:
+    store, parent = InMemoryConversationStore(), ScriptedModel(task())
+    agent = await child_agent(parent, ChildModel(stall=True), store, timeout_seconds=0.05)
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert (last_return(parent).content, last_metadata(parent).outcome) == ('child ', 'timeout')
+
+
+async def test_child_limits_return_the_budget_outcome() -> None:
+    store, parent = InMemoryConversationStore(), ScriptedModel(task())
+    limits = AgentUsageLimits(requests=1)
+    agent = await child_agent(parent, ChildModel(_SAFE), store, child_tools=(SafeTool(),), limits=limits)
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert last_metadata(parent).outcome == 'budget'

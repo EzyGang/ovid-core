@@ -15,6 +15,7 @@ from ovid_core.errors import (
     RunNotActiveError,
     TransportError,
 )
+from ovid_core.runs.errors import _DuplicateRequestError
 from ovid_core.runtime.events import AgentEvent, RunFailedEvent
 from ovid_core.runtime.identifiers import RunId
 from ovid_core.server.models import ProviderErrorDetails, ServerErrorResponse
@@ -57,17 +58,6 @@ class _ConversationTreeUnsupportedError(TransportError):
 
 class _InvalidCommandArgumentsError(TransportError):
     pass
-
-
-class _DuplicateRequestError(TransportError):
-    """Refuse a client request ID that an earlier run of the conversation already used."""
-
-    code = ErrorCode.DUPLICATE_REQUEST
-
-    def __init__(self, run_id: RunId, *, resumable: bool) -> None:
-        message = 'Client request ID was already used'
-        super().__init__(f'{message} by a run that did not finish. Send a resume request.' if resumable else message)
-        self.run_id = run_id
 
 
 class _DeferredToolsUnavailableError(TransportError):

@@ -7,20 +7,14 @@ from typing import Any
 from ovid_core.agent_runtime import AgentStream, OvidAgent
 from ovid_core.messages.models import AgentMessage
 from ovid_core.persistence import ConversationStore, RunJournal
+from ovid_core.runs.coordinator import _persisted_stream
+from ovid_core.runs.history import _open_history
 from ovid_core.runtime.events import AgentEvent, RunCompletedEvent, RunDeferredEvent, RunFailedEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.active_runs import _ActiveRun, _ActiveRuns, _ConnectionOwner
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, AuthorizationResult, RequestContext
 from ovid_core.server.conversation_tree import _ConversationTrees
-from ovid_core.server.conversations import (
-    _open_history,
-    _persist_result,
-    _response_from_result,
-    _start_commit,
-    _stopped_partial,
-    _stored_resume,
-    _wait_for_commit,
-)
+from ovid_core.server.conversations import _response_from_result, _stopped_partial, _stored_resume
 from ovid_core.server.errors import (
     _AuthorizationDeniedError,
     _run_failed_event,
@@ -138,29 +132,26 @@ class _AgentServerRuntime:
                 client_request_id=request.client_request_id,
             ) as session:
                 resume = await _stored_resume(self._store, session.conversation_id, session.messages, request)
-                stream: AgentStream[Any] | None = None
-                try:
-                    async with session.agent.stream(
-                        request.prompt,
-                        resume=resume,
-                        deps=session.deps,
-                        messages=session.messages,
-                        conversation_id=session.conversation_id,
-                        run_id=active.run_id,
-                        journal=session.journal,
-                        pending=self._active_runs.pending(active, session.conversation_id),
-                    ) as stream:
-                        active.stream = stream
-                        yield stream
-                except (Exception, asyncio.CancelledError) as error:
-                    partial = _stopped_partial(
-                        stream.partial() if stream is not None else None, error, session.deadline
-                    )
-                    active.commit = _start_commit(self._store, partial, journal=session.journal)
-                    active.persisted = await _wait_for_commit(active.commit, self._config.shutdown_grace_seconds)
-                    raise
-
-                await _persist_result(self._store, stream.result, journal=session.journal)
+                run = session.agent.stream(
+                    request.prompt,
+                    resume=resume,
+                    deps=session.deps,
+                    messages=session.messages,
+                    conversation_id=session.conversation_id,
+                    run_id=active.run_id,
+                    journal=session.journal,
+                    pending=self._active_runs.pending(active, session.conversation_id),
+                )
+                async with _persisted_stream(
+                    self._store,
+                    run,
+                    journal=session.journal,
+                    shutdown_grace_seconds=self._config.shutdown_grace_seconds,
+                    stopped=lambda partial, error: _stopped_partial(partial, error, session.deadline),
+                    record=active,
+                ) as stream:
+                    active.stream = stream
+                    yield stream
                 active.terminal = True
 
     @asynccontextmanager
