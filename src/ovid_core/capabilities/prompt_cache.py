@@ -23,11 +23,10 @@ class AnthropicPromptCacheCapability[Deps](BaseCapability[Deps]):
 
     def __post_init__(self) -> None:
         prefix = self.route
-        latest_turn = 'anthropic_cache' if prefix == 'anthropic' else f'{prefix}_cache_messages'
         values = {
             f'{prefix}_cache_tool_definitions': self.ttl,
             f'{prefix}_cache_instructions': self.ttl,
-            latest_turn: self.ttl,
+            f'{prefix}_cache_messages': self.ttl,
         }
-        settings = CapabilityModelSettings(values=dict(values))
+        settings = CapabilityModelSettings(values=values)
         object.__setattr__(self, 'contributions', CapabilityContributions[Deps](model_settings=settings))

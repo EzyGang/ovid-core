@@ -1088,7 +1088,7 @@ Each route contributes three explicit model settings with the value of `ttl`:
 
 | Route | Tool definitions | System prompt | Latest turn |
 | --- | --- | --- | --- |
-| `anthropic` | `anthropic_cache_tool_definitions` | `anthropic_cache_instructions` | `anthropic_cache` |
+| `anthropic` | `anthropic_cache_tool_definitions` | `anthropic_cache_instructions` | `anthropic_cache_messages` |
 | `bedrock` | `bedrock_cache_tool_definitions` | `bedrock_cache_instructions` | `bedrock_cache_messages` |
 | `openrouter` | `openrouter_cache_tool_definitions` | `openrouter_cache_instructions` | `openrouter_cache_messages` |
 
@@ -1105,7 +1105,9 @@ A 1-hour cache write costs 2 times the input price.
 
 - Tool definitions: one mark on the last tool without `defer_loading`. Anthropic rejects a mark on a deferred tool.
 - System prompt: one mark on the last system block. Pydantic AI can add a second system mark after instructions that change with `on_change='append'`.
-- Latest turn: on the route `anthropic`, the top-level `cache_control` parameter. The server moves this mark to the last cacheable block of each request. On the routes `bedrock` and `openrouter`, Pydantic AI puts the mark on the last message.
+- Latest turn: one mark on the last message block.
+  The capability does not use the top-level `cache_control` parameter of the Anthropic API.
+  Proxies that add their own cache marks, such as CLIProxyAPI, reject a request that has both.
 
 Anthropic accepts at most 4 marks in one request.
 The capability uses 3 or 4 marks: tools 1, system 1 or 2, and latest turn 1.
