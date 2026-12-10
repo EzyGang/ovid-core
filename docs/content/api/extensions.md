@@ -1068,6 +1068,73 @@ definition = AgentDefinition[None, str](
 )
 ```
 
+## Prompt cache for Claude
+
+`AnthropicPromptCacheCapability[Deps]` puts Claude cache marks on the tool definitions, the system prompt and the latest turn.
+A cache mark is a `cache_control` field (or a Bedrock `cachePoint`) on one block of a request.
+Claude bills a cached prefix at a lower price, so each request after the first in a run costs less.
+Import the capability from `ovid_core.capabilities`.
+Its default ID is `anthropic-prompt-cache`, and it adds no tools and no instructions.
+It has these fields:
+
+- `route: Literal['anthropic', 'bedrock', 'openrouter']` selects the Pydantic AI model class that sends the request.
+- `ttl: Literal['5m', '1h'] = '5m'` is the time to live of each cache mark.
+
+Use the route `anthropic` for the Anthropic API, Claude on Google Vertex AI and the Claude subscription.
+Use the route `bedrock` for Claude on Amazon Bedrock and the route `openrouter` for an OpenRouter `anthropic/` model.
+The application selects the route from its provider and model name.
+
+Each route contributes three explicit model settings with the value of `ttl`:
+
+| Route | Tool definitions | System prompt | Latest turn |
+| --- | --- | --- | --- |
+| `anthropic` | `anthropic_cache_tool_definitions` | `anthropic_cache_instructions` | `anthropic_cache` |
+| `bedrock` | `bedrock_cache_tool_definitions` | `bedrock_cache_instructions` | `bedrock_cache_messages` |
+| `openrouter` | `openrouter_cache_tool_definitions` | `openrouter_cache_instructions` | `openrouter_cache_messages` |
+
+The capability does not set the unified Pydantic AI `cache` setting, so OpenAI requests do not change.
+Other model classes ignore the keys of the other routes.
+The capability always marks the latest turn, because a request without that mark reads only the tools and the system prompt from the cache.
+
+The default `ttl` is `'5m'`.
+A 5-minute cache write costs 1.25 times the input price, and a cache read costs about 0.1 times the input price.
+One read after a write therefore saves money.
+A 1-hour cache write costs 2 times the input price.
+
+### Mark positions
+
+- Tool definitions: one mark on the last tool without `defer_loading`. Anthropic rejects a mark on a deferred tool.
+- System prompt: one mark on the last system block. Pydantic AI can add a second system mark after instructions that change with `on_change='append'`.
+- Latest turn: on the route `anthropic`, the top-level `cache_control` parameter. The server moves this mark to the last cacheable block of each request. On the routes `bedrock` and `openrouter`, Pydantic AI puts the mark on the last message.
+
+Anthropic accepts at most 4 marks in one request.
+The capability uses 3 or 4 marks: tools 1, system 1 or 2, and latest turn 1.
+Pydantic AI keeps at most 4 marks and removes the oldest message marks first, so an extra `CachePoint` from the application cannot make a request fail.
+
+### History rewrites
+
+A cache entry matches only an unchanged prefix of tools, system prompt and messages.
+Each change writes the changed part and all later parts to the cache again:
+
+- Context compaction rewrites the older turns, so the next request writes the whole history again.
+- Anthropic native compaction drops the blocks before the compaction block, so the next request writes the full prompt again.
+- Context pruning rewrites the history from the first pruned result. The tool mark and the system mark stay valid.
+- A change in the system prompt, for example a new date, writes the system prompt and the whole history again.
+- A change in the tool list writes the full prompt again.
+
+```python
+from ovid_core import AgentDefinition
+from ovid_core.capabilities import AnthropicPromptCacheCapability
+from ovid_core.routing import ModelRef
+
+definition = AgentDefinition[None, str](
+    model=ModelRef(name='claude'),
+    deps_type=type(None),
+    output_type=str,
+    capabilities=(AnthropicPromptCacheCapability[None](route='anthropic'),),
+)
+```
+
 ## Todo
 
 `TodoCapability[Deps](service=service)` has the fixed capability ID `todo` and contributes one instruction and one `todo` tool.
