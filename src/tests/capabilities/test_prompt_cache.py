@@ -66,15 +66,8 @@ class SearchTool(AddTool):
     defer_loading = True
 
 
-@pytest.mark.parametrize(
-    ('route', 'latest_turn'),
-    [
-        ('anthropic', 'anthropic_cache'),
-        ('bedrock', 'bedrock_cache_messages'),
-        ('openrouter', 'openrouter_cache_messages'),
-    ],
-)
-def test_prompt_cache_contributes_explicit_route_settings(route: PromptCacheRoute, latest_turn: str) -> None:
+@pytest.mark.parametrize('route', ['anthropic', 'bedrock', 'openrouter'])
+def test_prompt_cache_contributes_explicit_route_settings(route: PromptCacheRoute) -> None:
     capability = AnthropicPromptCacheCapability[None](route=route, ttl='1h')
 
     assert capability.id == 'anthropic-prompt-cache'
@@ -82,13 +75,13 @@ def test_prompt_cache_contributes_explicit_route_settings(route: PromptCacheRout
         values={
             f'{route}_cache_tool_definitions': '1h',
             f'{route}_cache_instructions': '1h',
-            latest_turn: '1h',
+            f'{route}_cache_messages': '1h',
         },
     )
     assert AnthropicPromptCacheCapability[None](route=route).contributions.model_settings.values == {
         f'{route}_cache_tool_definitions': '5m',
         f'{route}_cache_instructions': '5m',
-        latest_turn: '5m',
+        f'{route}_cache_messages': '5m',
     }
 
 
@@ -126,7 +119,8 @@ async def test_anthropic_request_marks_last_tool_system_prompt_and_latest_turn()
     await run_once(model, 'anthropic', AddTool(), SearchTool())
 
     [body] = bodies
-    assert body['cache_control'] == ONE_HOUR
+    assert 'cache_control' not in body
+    assert body['messages'][-1]['content'][-1]['cache_control'] == ONE_HOUR
     assert body['system'][-1]['cache_control'] == ONE_HOUR
     tools = {tool['name']: tool for tool in body['tools']}
     assert tools['add']['cache_control'] == ONE_HOUR
