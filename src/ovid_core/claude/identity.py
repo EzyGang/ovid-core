@@ -1,0 +1,173 @@
+import hashlib
+import json
+import platform
+import re
+from typing import Any
+from uuid import uuid4
+
+import xxhash
+
+
+DEFAULT_CLAUDE_CODE_VERSION = '2.1.326'
+CLAUDE_CODE_SYSTEM_INSTRUCTION = "You are Claude Code, Anthropic's official CLI for Claude."
+
+_TOOL_PREFIX = '_'
+_BUILTIN_TOOL_NAMES = frozenset({'web_search', 'code_execution', 'text_editor', 'computer'})
+_REQUIRED_BETAS = ('claude-code-20250219', 'oauth-2025-04-20')
+_REMOVED_BETA = 'context-1m-2025-08-07'
+_BILLING_PREFIX = 'x-anthropic-billing-header:'
+_BILLING_MARKER = f'"system":[{{"type":"text","text":"{_BILLING_PREFIX}'.encode()
+_CCH_PLACEHOLDER = 'cch=00000'
+_CCH_SEED = 0x4D659218E32A3268
+_FINGERPRINT_SALT = '59cf53e54c78'
+_FINGERPRINT_INDEXES = (4, 7, 20)
+_VERSION_TOO_OLD = 'claude_code_version_too_old'
+_REQUIRED_VERSION = re.compile(r'version (\d+\.\d+\.\d+) or newer is required', re.IGNORECASE)
+_STAINLESS_OS = {'darwin': 'MacOS', 'windows': 'Windows', 'linux': 'Linux', 'freebsd': 'FreeBSD'}
+_STAINLESS_ARCH = {'amd64': 'x64', 'x86_64': 'x64', 'arm64': 'arm64', 'aarch64': 'arm64', 'i386': 'x86', 'x86': 'x86'}
+
+
+def _stainless_headers() -> dict[str, str]:
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+
+    return {
+        'x-stainless-arch': _STAINLESS_ARCH.get(machine, f'other::{machine}'),
+        'x-stainless-lang': 'js',
+        'x-stainless-os': _STAINLESS_OS.get(system, f'Other::{system}'),
+        'x-stainless-package-version': '0.128.0',
+        'x-stainless-retry-count': '0',
+        'x-stainless-runtime': 'node',
+        'x-stainless-runtime-version': 'v26.12.1',
+        'x-stainless-timeout': '600',
+    }
+
+
+class ClaudeCodeIdentity:
+    """Request parts that present a Claude subscription request as a Claude Code request.
+
+    One instance keeps the adopted Claude Code version for the life of the process.
+    Pass a stored `install_id`, because a new ID changes `device_id` in `metadata.user_id`.
+    """
+
+    def __init__(self, *, install_id: str | None = None) -> None:
+        self._install_id = install_id or str(uuid4())
+        self._version = DEFAULT_CLAUDE_CODE_VERSION
+        self._stainless = _stainless_headers()
+        self.session_id = str(uuid4())
+
+    @property
+    def version(self) -> str:
+        return self._version
+
+    def headers(self, *, session_id: str, betas: str | None) -> dict[str, str]:
+        kept = [beta.strip() for beta in (betas or '').split(',') if beta.strip() not in {'', _REMOVED_BETA}]
+
+        return {
+            **self._stainless,
+            'user-agent': f'claude-cli/{self._version} (external, cli)',
+            'x-app': 'cli',
+            'anthropic-dangerous-direct-browser-access': 'true',
+            'anthropic-beta': ','.join(dict.fromkeys((*_REQUIRED_BETAS, *kept))),
+            'x-claude-code-session-id': session_id,
+        }
+
+    def body(self, content: bytes, *, session_id: str, account_id: str | None) -> bytes:
+        payload: dict[str, Any] = json.loads(content)
+        messages: list[dict[str, Any]] = payload.get('messages', [])
+        _prefix_tool_names(payload, messages)
+        system = payload.get('system') or []
+        if isinstance(system, str):
+            system = [{'type': 'text', 'text': system}]
+        billing = self._billing_text(_first_user_text(messages))
+        payload['system'] = [
+            {'type': 'text', 'text': billing},
+            {'type': 'text', 'text': CLAUDE_CODE_SYSTEM_INSTRUCTION},
+            *system,
+        ]
+        payload['metadata'] = {'user_id': self._user_id(session_id=session_id, account_id=account_id)}
+
+        return _attested_body(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode())
+
+    def adopt_required_version(self, error_text: str, *, sent_version: str) -> bool:
+        match = _REQUIRED_VERSION.search(error_text)
+        if _VERSION_TOO_OLD not in error_text or match is None:
+            return False
+        required = match.group(1)
+        if _semver(required) <= _semver(sent_version):
+            return False
+
+        self._version = max(required, self._version, key=_semver)
+        return True
+
+    def _billing_text(self, first_user_text: str) -> str:
+        characters = ''.join(
+            first_user_text[index] if index < len(first_user_text) else '0' for index in _FINGERPRINT_INDEXES
+        )
+        suffix = hashlib.sha256(f'{_FINGERPRINT_SALT}{characters}{self._version}'.encode()).hexdigest()[:3]
+
+        return f'{_BILLING_PREFIX} cc_version={self._version}.{suffix}; cc_entrypoint=cli; {_CCH_PLACEHOLDER};'
+
+    def _user_id(self, *, session_id: str, account_id: str | None) -> str:
+        if account_id:
+            seed = f'omp-claude-device-id-v2\0{self._install_id}\0{account_id}'
+        else:
+            seed = f'omp-claude-device-id-v1:{self._install_id}'
+        user_id = {'device_id': hashlib.sha256(seed.encode()).hexdigest(), 'session_id': session_id}
+        if account_id:
+            user_id['account_uuid'] = account_id
+
+        return json.dumps(user_id, separators=(',', ':'))
+
+
+def _attested_body(body: bytes) -> bytes:
+    start = body.index(_BILLING_MARKER) + len(_BILLING_MARKER)
+    value = body.index(_CCH_PLACEHOLDER.encode(), start) + len('cch=')
+    cch = f'{xxhash.xxh64_intdigest(body, seed=_CCH_SEED) & 0xFFFFF:05x}'.encode()
+
+    return body[:value] + cch + body[value + len(cch) :]
+
+
+def strip_tool_prefix(name: str) -> str:
+    return name.removeprefix(_TOOL_PREFIX)
+
+
+def _prefixed(name: str) -> str:
+    return name if name.lower() in _BUILTIN_TOOL_NAMES else f'{_TOOL_PREFIX}{name}'
+
+
+def _prefix_tool_names(payload: dict[str, Any], messages: list[dict[str, Any]]) -> None:
+    for tool in payload.get('tools', []):
+        if tool.get('type', 'custom') == 'custom':
+            tool['name'] = _prefixed(tool['name'])
+    choice = payload.get('tool_choice') or {}
+    if choice.get('type') == 'tool':
+        choice['name'] = _prefixed(choice['name'])
+    for message in messages:
+        for block in _blocks(message):
+            if block.get('type') == 'tool_use':
+                block['name'] = _prefixed(block['name'])
+
+
+def _first_user_text(messages: list[dict[str, Any]]) -> str:
+    for message in messages:
+        if message.get('role') != 'user':
+            continue
+        blocks = _blocks(message)
+        texts = [block['text'] for block in blocks if block.get('type') == 'text' and block['text'].strip()]
+        if texts:
+            return texts[0]
+        if any(block.get('type') == 'image' for block in blocks):
+            return ''
+    return ''
+
+
+def _blocks(message: dict[str, Any]) -> list[dict[str, Any]]:
+    content = message.get('content')
+    if isinstance(content, str):
+        return [{'type': 'text', 'text': content}]
+    return content or []
+
+
+def _semver(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split('.'))

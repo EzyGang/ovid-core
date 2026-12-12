@@ -6,7 +6,7 @@ from ovid_core.models import BaseModel, UUIDRootModel
 
 
 type AuthenticationState = Literal['connected', 'disconnected', 'pending', 'failed']
-type AuthenticationInputKind = Literal['api_key', 'callback_url', 'authorization_code']
+type AuthenticationInputKind = Literal['api_key', 'callback_url', 'authorization_code', 'confirmation']
 type AuthenticationProgressStage = Literal['starting', 'waiting', 'exchanging']
 type AuthenticationFailureKind = Literal[
     'rejected',
@@ -49,13 +49,18 @@ class InputRequestedAuthenticationInteraction(BaseModel):
 class BrowserAuthorizationAuthenticationInteraction(BaseModel):
     kind: Literal['browser_authorization'] = 'browser_authorization'
     url: str = Field(min_length=1)
-    manual_callback: bool = False
+    manual_input: Literal['callback_url', 'authorization_code'] | None = None
 
 
 class DeviceAuthorizationAuthenticationInteraction(BaseModel):
     kind: Literal['device_authorization'] = 'device_authorization'
     url: str = Field(min_length=1)
     user_code: str = Field(min_length=1)
+
+
+class ConfirmationRequestedAuthenticationInteraction(BaseModel):
+    kind: Literal['confirmation_requested'] = 'confirmation_requested'
+    message: str = Field(min_length=1)
 
 
 class ProgressAuthenticationInteraction(BaseModel):
@@ -76,6 +81,7 @@ type AuthenticationInteraction = Annotated[
     InputRequestedAuthenticationInteraction
     | BrowserAuthorizationAuthenticationInteraction
     | DeviceAuthorizationAuthenticationInteraction
+    | ConfirmationRequestedAuthenticationInteraction
     | ProgressAuthenticationInteraction
     | CompletedAuthenticationInteraction
     | FailedAuthenticationInteraction,

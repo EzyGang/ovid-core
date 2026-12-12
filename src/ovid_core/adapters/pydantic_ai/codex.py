@@ -1,7 +1,6 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from types import TracebackType
 from typing import Any, cast
 
 import httpx2
@@ -17,13 +16,14 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
 from ovid_core.adapters.pydantic_ai._codex_http import _CodexHttpxAuth, _RedactingTransport
+from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, subscription_provider_option
 from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _capabilities
 from ovid_core.codex.auth import CodexAuth
 from ovid_core.codex.catalog import CodexInstructionCatalog, load_instruction_catalog
 from ovid_core.config.models import ModelConfig
 from ovid_core.errors import CredentialError, ModelResolutionError
 from ovid_core.routing.models import ModelHandle
-from ovid_core.routing.options import ModelProviderOption, SelectionOption
+from ovid_core.routing.options import ModelProviderOption
 
 
 _PROVIDER = 'codex-subscription'
@@ -56,14 +56,7 @@ class CodexSubscriptionModelFactory:
         if not model_names:
             raise ModelResolutionError('Codex subscription model catalog is unavailable')
 
-        return ModelProviderOption(
-            value=_PROVIDER,
-            label=_PROVIDER,
-            description=f'Models available through the {_PROVIDER} provider.',
-            models=tuple(
-                SelectionOption(value=name, label=name, description=f'{_PROVIDER}:{name}') for name in model_names
-            ),
-        )
+        return subscription_provider_option(_PROVIDER, model_names)
 
     async def _model_details_for(
         self,
@@ -132,7 +125,7 @@ class CodexSubscriptionModelFactory:
             raise ModelResolutionError(f'model {model_id!r} construction failed') from None
 
 
-class _CodexResponsesModel(OpenAIResponsesModel):
+class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
     def __init__(
         self,
         model_name: str,
@@ -165,17 +158,6 @@ class _CodexResponsesModel(OpenAIResponsesModel):
             input_items.insert(0, EasyInputMessageParam(role='developer', content=instructions))
 
         return self._base_instructions, input_items
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> bool | None:
-        try:
-            return await super().__aexit__(exc_type, exc_val, exc_tb)
-        finally:
-            await self.client.close()
 
     async def request(
         self,

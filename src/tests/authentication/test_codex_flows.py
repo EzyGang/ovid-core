@@ -18,7 +18,7 @@ from ovid_core.authentication import (
     DeviceAuthorizationAuthenticationInteraction,
     FailedAuthenticationInteraction,
 )
-from ovid_core.authentication.codex import _task_interaction
+from ovid_core.authentication.oauth import task_interaction
 from ovid_core.codex import CodexAuth, CodexOAuthConfig, MemoryCodexTokenStore
 from ovid_core.errors import AuthenticationError, CodexAuthError
 from tests.support.helpers import codex_token_response, oauth_client
@@ -76,7 +76,7 @@ async def test_browser_flow_accepts_remote_callback_and_cancels() -> None:
         session = await flow.create_session()
         interaction = await session.start()
         assert isinstance(interaction, BrowserAuthorizationAuthenticationInteraction)
-        assert interaction.manual_callback
+        assert interaction.manual_input == 'callback_url'
         query = parse_qs(urlsplit(interaction.url).query)
         callback_url = f'{query["redirect_uri"][0]}?{urlencode({"code": "code", "state": query["state"][0]})}'
         completed = await session.submit(SecretStr(callback_url))
@@ -136,7 +136,7 @@ async def test_cancelled_task_maps_to_semantic_failure() -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert _task_interaction(task) == FailedAuthenticationInteraction(reason='cancelled')
+    assert task_interaction(task) == FailedAuthenticationInteraction(reason='cancelled')
 
 
 async def wait_for_completion(session: AuthenticationFlowSession) -> AuthenticationInteraction:

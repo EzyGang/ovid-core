@@ -10,6 +10,7 @@ from ovid_core.authentication import (
     AuthenticationSessionStarted,
     BrowserAuthorizationAuthenticationInteraction,
     CompletedAuthenticationInteraction,
+    ConfirmationRequestedAuthenticationInteraction,
     DeviceAuthorizationAuthenticationInteraction,
     FailedAuthenticationInteraction,
     InputRequestedAuthenticationInteraction,
@@ -126,7 +127,13 @@ async def test_authentication_interactions_and_identifiers_serialize() -> None:
     interactions = (
         BrowserAuthorizationAuthenticationInteraction(
             url='https://auth.example',
-            manual_callback=True,
+            manual_input='authorization_code',
+        ),
+        ConfirmationRequestedAuthenticationInteraction(message='Confirm the login warning.'),
+        InputRequestedAuthenticationInteraction(input_kind='confirmation', secret=False),
+        BrowserAuthorizationAuthenticationInteraction(
+            url='https://auth.example',
+            manual_input='callback_url',
         ),
         DeviceAuthorizationAuthenticationInteraction(
             url='https://auth.example/device',

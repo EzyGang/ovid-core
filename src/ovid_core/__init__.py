@@ -20,6 +20,7 @@ from ovid_core.errors import AgentRunError as AgentRunError
 from ovid_core.errors import AgentRunInputError as AgentRunInputError
 from ovid_core.errors import AgentTimeoutError as AgentTimeoutError
 from ovid_core.errors import AuthenticationError as AuthenticationError
+from ovid_core.errors import ClaudeAuthError as ClaudeAuthError
 from ovid_core.errors import CodexAuthError as CodexAuthError
 from ovid_core.errors import ConfigurationError as ConfigurationError
 from ovid_core.errors import ContextWindowError as ContextWindowError

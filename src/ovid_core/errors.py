@@ -58,6 +58,14 @@ class CodexAuthError(AuthenticationError):
     pass
 
 
+class ClaudeAuthError(AuthenticationError):
+    pass
+
+
+class ClaudeLoginRejectedError(ClaudeAuthError):
+    """Report a Claude login that the user or the authorization server rejected."""
+
+
 class ProviderError(OvidCoreError):
     def __init__(
         self,

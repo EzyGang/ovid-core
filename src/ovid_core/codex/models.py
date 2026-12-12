@@ -1,8 +1,9 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field, SecretStr
 
 from ovid_core.models import BaseModel
+from ovid_core.oauth import TokenSnapshot
 
 
 class CodexOAuthConfig(BaseModel):
@@ -20,9 +21,7 @@ class CodexTokens(BaseModel):
     refresh_token: SecretStr = Field(repr=False)
 
 
-class CodexTokenSnapshot(BaseModel):
-    revision: int = Field(ge=0)
-    tokens: CodexTokens | None = Field(repr=False)
+CodexTokenSnapshot = TokenSnapshot[CodexTokens]
 
 
 class _UserCodeRequest(BaseModel):
@@ -32,14 +31,6 @@ class _UserCodeRequest(BaseModel):
 class _DeviceTokenRequest(BaseModel):
     device_auth_id: str = Field(min_length=1, repr=False)
     user_code: str = Field(min_length=1, repr=False)
-
-
-class _AuthorizationCodeExchangeRequest(BaseModel):
-    grant_type: Literal['authorization_code'] = 'authorization_code'
-    code: str = Field(min_length=1, repr=False)
-    redirect_uri: str = Field(min_length=1)
-    client_id: str = Field(min_length=1)
-    code_verifier: str = Field(min_length=1, repr=False)
 
 
 class _UserCodeResponse(BaseModel):

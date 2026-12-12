@@ -7,6 +7,7 @@ from uuid import UUID
 import httpx2
 from pydantic import JsonValue, SecretStr, TypeAdapter
 
+from ovid_core.claude import ClaudeTokens
 from ovid_core.codex import CodexTokens, CodexTokenSnapshot
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.usage import RequestUsage
@@ -71,6 +72,21 @@ def codex_token_response() -> httpx2.Response:
             'access_token': tokens.access_token.get_secret_value(),
             'refresh_token': tokens.refresh_token.get_secret_value(),
         },
+    )
+
+
+def make_claude_tokens(
+    *, expired: bool = False, suffix: str = 'old', account_id: str | None = 'account-1'
+) -> ClaudeTokens:
+    return ClaudeTokens(
+        access_token=SecretStr(f'sk-ant-oat01-{suffix}'),
+        refresh_token=SecretStr(f'sk-ant-ort01-{suffix}'),
+        expires_at=time.time() + (200 if expired else 3600),
+        account_id=account_id,
+        email='user@example.com',
+        organization_id='organization-1',
+        organization_name='Organization',
+        scopes=('user:inference', 'user:profile'),
     )
 
 

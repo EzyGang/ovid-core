@@ -26,6 +26,7 @@ dependencies = [
     "packaging>=25.0,<26.0",
     "pydantic-ai-harness[skills]>=0.71.0,<0.72.0",
     "pydantic-ai-slim[anthropic,bedrock,bedrock-mantle,cohere,google,groq,huggingface,mcp,mistral,openai,openrouter,xai,zai]>=2.71.0,<3",
+    "xxhash>=4.1.0,<5.0.0",
 ]
 
 [project.optional-dependencies]

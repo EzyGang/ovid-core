@@ -16,7 +16,7 @@ from tests.support.helpers import make_codex_tokens
 
 @pytest.fixture(autouse=True)
 def keyring_home(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('ovid_core.codex.keyring.Path.home', return_value=tmp_path)
+    mocker.patch('ovid_core.oauth.keyring.Path.home', return_value=tmp_path)
 
 
 @pytest.fixture
@@ -142,7 +142,7 @@ async def test_keyring_failures_are_redacted(mocker: MockerFixture) -> None:
         await store.save(make_codex_tokens())
     with pytest.raises(CodexAuthError) as delete_error:
         await store.delete()
-    mocker.patch('ovid_core.codex.keyring.FileLock', side_effect=Timeout('backend-secret'))
+    mocker.patch('ovid_core.oauth.keyring.FileLock', side_effect=Timeout('backend-secret'))
     with pytest.raises(CodexAuthError) as lock_error:
         await store.snapshot()
 

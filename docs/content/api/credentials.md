@@ -131,6 +131,7 @@ Applications render these interactions and provide concrete credential stores.
 
 - every Pydantic AI model provider whose installed adapter accepts an API key
 - Codex browser and device authentication
+- Claude browser and code authentication, when the application passes `claude=ClaudeProviderParts(...)`
 - caller-supplied custom definitions
 
 Ovid Core installs all Pydantic AI model-provider extras, so the default registry exposes the complete upstream provider catalog.
@@ -145,6 +146,17 @@ The registry and application surfaces contain no provider-specific dispatch.
 
 `default_provider_registry` and `codex_subscription_provider_definition` require `http_client: httpx2.AsyncClient`.
 The Codex browser flow uses this client to submit the callback URL.
+The Claude browser flow uses the same client.
+
+A browser interaction sets `manual_input` when the user can paste a value instead of using the browser redirect:
+
+- `callback_url`: the user pastes the full redirect URL.
+- `authorization_code`: the user pastes the code that the provider page shows.
+- `None`: the flow accepts no pasted value.
+
+A `confirmation_requested` interaction holds a `message` that the application shows to the user.
+The session continues after a `submit` with the value `accept`.
+The input kind of this answer is `confirmation`.
 
 
 ## Environment resolver

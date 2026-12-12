@@ -11,7 +11,9 @@ OvidCoreError
 ├── ConfigurationError
 ├── CredentialError
 │   └── AuthenticationError
-│       └── CodexAuthError
+│       ├── CodexAuthError
+│       └── ClaudeAuthError
+│           └── ClaudeLoginRejectedError
 ├── ProviderError
 ├── PersistenceError
 │   ├── PersistenceConflictError
@@ -59,6 +61,8 @@ OvidCoreError
 | `CredentialError` | Missing, unsupported, or failed credential resolution. |
 | `AuthenticationError` | Unknown providers, invalid authentication flows, inactive sessions, and failed generic provider authentication. |
 | `CodexAuthError` | Codex browser login, device login, token parsing, refresh, and credential-storage failures. |
+| `ClaudeAuthError` | Claude browser login, code login, token refresh, an ended login, and credential-storage failures. |
+| `ClaudeLoginRejectedError` | A Claude login with a wrong `state` or an authorization error. The flow session reports it as `rejected`. |
 | `ProviderError` | Provider request failures after retries, and invalid or unsupported provider messages, usage, and results. Server code `provider_error`. |
 | `PersistenceError` | Invalid or unsupported persisted message records. |
 | `PersistenceConflictError` | A conversation state save with an expected revision that does not match the stored revision. |
