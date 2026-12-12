@@ -10,7 +10,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 
 from ovid_core import AgentDefinition, AgentRunPolicy, AgentUsageLimits, OvidAgent
 from ovid_core.capabilities import BaseCapability
-from ovid_core.child_runs import ChildProfile, ChildRunCapability, ChildRunMetadata
+from ovid_core.child_runs import BackgroundChildRuns, ChildProfile, ChildReport, ChildRunCapability, ChildRunMetadata
 from ovid_core.persistence import InMemoryConversationStore
 from ovid_core.routing import ModelRef
 from ovid_core.runs import RunCoordinator
@@ -27,10 +27,14 @@ type Call = tuple[str, dict[str, JsonValue], str]
 EVENTS: TypeAdapter[AgentEvent] = TypeAdapter(AgentEvent)
 
 
-def task(prompt: str = 'Read the file.', *, call_id: str = 'p1', resume: str | None = None) -> Call:
+def task(
+    prompt: str = 'Read the file.', *, call_id: str = 'p1', resume: str | None = None, background: bool = False
+) -> Call:
     arguments: dict[str, JsonValue] = {'profile': 'explore', 'prompt': prompt}
     if resume is not None:
         arguments['resume'] = resume
+    if background:
+        arguments['background'] = True
 
     return 'task', arguments, call_id
 
@@ -50,17 +54,34 @@ def last_metadata(parent: ScriptedModel) -> ChildRunMetadata:
     return ChildRunMetadata.model_validate(last_return(parent).metadata)
 
 
-class ChildModel:
-    """Call the given tools on the first request, then answer `child answer` in two text deltas.
+def background_task(call_id: str = 'b1') -> Call:
+    return task(call_id=call_id, background=True)
 
-    A stalling child sends the first delta, sets `stalled` and waits until it is cancelled.
+
+def tool_results(request: list[ModelMessage]) -> dict[str, ToolReturnPart]:
+    return {part.tool_call_id: part for part in request[-1].parts if isinstance(part, ToolReturnPart)}
+
+
+async def next_event(events: AsyncIterator[CapabilityEvent], name: str) -> CapabilityEvent:
+    async for event in events:
+        if event.event == name:
+            return event
+    raise AssertionError(name)
+
+
+class ChildModel:
+    """Call the given tools on the first request, then answer `child <answer>` in two text deltas.
+
+    A stalling child sends the first delta, sets `stalled` and waits until the test sets `release`.
     """
 
-    def __init__(self, *calls: Call, stall: bool = False, pause: float = 0) -> None:
+    def __init__(self, *calls: Call, stall: bool = False, pause: float = 0, answer: str = 'answer') -> None:
         self.calls = calls
         self.stall = stall
         self.pause = pause
+        self.answer = answer
         self.stalled = asyncio.Event()
+        self.release = asyncio.Event()
         self.tools: list[list[str]] = []
         self.running = 0
         self.max_running = 0
@@ -80,12 +101,38 @@ class ChildModel:
         await asyncio.sleep(self.pause)
         if self.stall:
             self.stalled.set()
-            await asyncio.Event().wait()
+            await self.release.wait()
         self.running -= 1
-        yield 'answer'
+        yield self.answer
 
     def model(self) -> FunctionModel:
         return FunctionModel(stream_function=self.stream, model_name='child')
+
+
+class StepModel:
+    """Call the tools of the next step on each request. A step that is an event waits for it, then answers text."""
+
+    def __init__(self, *steps: tuple[Call, ...] | asyncio.Event) -> None:
+        self.steps = list(steps)
+        self.requests: list[list[ModelMessage]] = []
+
+    async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
+        del info
+        self.requests.append(messages)
+        step = self.steps.pop(0) if self.steps else ()
+        if isinstance(step, asyncio.Event):
+            await step.wait()
+        if isinstance(step, asyncio.Event) or not step:
+            yield 'done'
+            return
+
+        yield {
+            index: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call_id)
+            for index, (name, args, call_id) in enumerate(step)
+        }
+
+    def model(self) -> FunctionModel:
+        return FunctionModel(stream_function=self.stream, model_name='parent')
 
 
 @dataclass(slots=True)
@@ -98,8 +145,25 @@ class ParentRun:
         return [event for event in self.events if isinstance(event, CapabilityEvent)]
 
 
+def background_runs(
+    store: InMemoryConversationStore,
+    *,
+    report: ChildReport | None = None,
+    max_background: int = 4,
+    background_limits: AgentUsageLimits | None = None,
+) -> BackgroundChildRuns:
+    return BackgroundChildRuns(
+        history_store=store,
+        store_for=lambda _: store,
+        report=report,
+        max_background=max_background,
+        background_limits=background_limits,
+        shutdown_grace_seconds=1,
+    )
+
+
 async def child_agent(
-    parent: ScriptedModel,
+    parent: ScriptedModel | StepModel,
     child: ChildModel,
     store: InMemoryConversationStore,
     *,
@@ -109,6 +173,7 @@ async def child_agent(
     timeout_seconds: float = 1_800,
     max_running: int = 4,
     policy: AgentRunPolicy = AgentRunPolicy(),
+    background: BackgroundChildRuns | None = None,
 ) -> OvidAgent[AgentDependencies, str]:
     factory = agent_factory({'parent': parent.model(), 'child': child.model()})
     child_definition = AgentDefinition[AgentDependencies, str](
@@ -126,9 +191,8 @@ async def child_agent(
         timeout_seconds=timeout_seconds,
     )
     capability = ChildRunCapability[AgentDependencies](
-        profiles=(profile,), store_for=lambda _: store, max_running=max_running
+        profiles=(profile,), store_for=lambda _: store, max_running=max_running, background=background
     )
-
     return await factory.build(
         AgentDefinition[AgentDependencies, str](
             model=ModelRef(name='parent'),

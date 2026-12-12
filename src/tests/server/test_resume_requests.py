@@ -22,7 +22,7 @@ def test_resume_request_needs_a_conversation_and_excludes_prompt_and_answers() -
         AgentRunRequest(resume=True, answers={'c1': ToolCallApproved()}, conversation_id=conversation_id)
     with pytest.raises(ValidationError, match='require a conversation ID'):
         AgentRunRequest(resume=True)
-    with pytest.raises(ValidationError, match='requires a prompt, tool answers, or resume'):
+    with pytest.raises(ValidationError, match='requires a prompt, tool answers, resume, or continue_pending'):
         AgentRunRequest(resume=False, conversation_id=conversation_id)
 
 

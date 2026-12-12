@@ -131,16 +131,16 @@ class _AgentServerRuntime:
                 resume=request.resume,
                 client_request_id=request.client_request_id,
             ) as session:
-                resume = await _stored_resume(self._store, session.conversation_id, session.messages, request)
+                continued = request.continue_pending
                 run = session.agent.stream(
-                    request.prompt,
-                    resume=resume,
+                    self._active_runs.continued(active, session.conversation_id) if continued else request.prompt,
+                    resume=await _stored_resume(self._store, session.conversation_id, session.messages, request),
                     deps=session.deps,
                     messages=session.messages,
                     conversation_id=session.conversation_id,
                     run_id=active.run_id,
                     journal=session.journal,
-                    pending=self._active_runs.pending(active, session.conversation_id),
+                    pending=None if continued else self._active_runs.pending(active, session.conversation_id),
                 )
                 async with _persisted_stream(
                     self._store,

@@ -68,6 +68,10 @@ class _SteerQueueFullError(TransportError):
     code = ErrorCode.STEER_QUEUE_FULL
 
 
+class _NothingPendingError(TransportError):
+    pass
+
+
 def _server_error_from_exception(error: BaseException) -> ServerErrorResponse:
     if isinstance(error, asyncio.CancelledError):
         return ServerErrorResponse(code='run_cancelled', message='Run cancelled')
@@ -127,6 +131,9 @@ def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
 
     if isinstance(error, _SteerQueueFullError):
         return ServerErrorResponse(code=error.code, message='Conversation has too many pending messages')
+
+    if isinstance(error, _NothingPendingError):
+        return ServerErrorResponse(code='nothing_pending', message='Conversation has no pending messages')
 
     if isinstance(error, _CommandExecutionError):
         return ServerErrorResponse(code='command_failed', message='Command execution failed')

@@ -13,6 +13,9 @@ from ovid_core.tools.deferred import (
 )
 
 
+_PARENT_DENIAL = 'The parent run continued with a new prompt.'
+
+
 async def stored_answers(
     store: ChildRunStore,
     conversation_id: ConversationId,
@@ -28,22 +31,22 @@ async def stored_answers(
     return answered(DeferredToolRequests(calls=calls), approved=approved)
 
 
-def answered(requests: DeferredToolRequests, *, approved: bool) -> DeferredToolResume:
-    return requests.resume({call.tool_call_id: _answer(call, approved=approved) for call in requests.calls})
+def answered(requests: DeferredToolRequests, *, approved: bool, denial: str = _PARENT_DENIAL) -> DeferredToolResume:
+    return requests.resume(
+        {call.tool_call_id: _answer(call, approved=approved, denial=denial) for call in requests.calls}
+    )
 
 
-def _answer(call: DeferredToolRequest, *, approved: bool) -> DeferredToolAnswer:
+def _answer(call: DeferredToolRequest, *, approved: bool, denial: str) -> DeferredToolAnswer:
     if call.kind != 'approval':
         return ToolCallFailed(message='A child run cannot wait for this call.')
     if approved:
         return ToolCallApproved()
 
-    return ToolCallDenied(message='The parent run continued with a new prompt.')
+    return ToolCallDenied(message=denial)
 
 
-def approval_required(
-    requests: DeferredToolRequests, *, conversation_id: ConversationId, profile: str
-) -> ToolApprovalRequired:
+def child_approval(requests: DeferredToolRequests, *, conversation_id: ConversationId, profile: str) -> ChildApproval:
     calls = tuple(
         ChildPendingCall(
             tool_name=call.tool_name,
@@ -53,10 +56,17 @@ def approval_required(
         for call in requests.calls
     )
     names = ', '.join(call.tool_name for call in calls)
-    approval = ChildApproval(
+
+    return ChildApproval(
         child_conversation_id=conversation_id,
         summary=f'Child run {profile!r} asks to run: {names}',
         calls=calls,
     )
+
+
+def approval_required(
+    requests: DeferredToolRequests, *, conversation_id: ConversationId, profile: str
+) -> ToolApprovalRequired:
+    approval = child_approval(requests, conversation_id=conversation_id, profile=profile)
 
     return ToolApprovalRequired(metadata={'child_run': approval.model_dump(mode='json')})
