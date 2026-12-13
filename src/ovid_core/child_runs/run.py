@@ -1,0 +1,105 @@
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+
+from ovid_core.child_runs.approvals import answered
+from ovid_core.child_runs.models import ChildProfile, ChildRunStore
+from ovid_core.errors import ContextWindowError, UsageLimitError
+from ovid_core.journal import RunEndOutcome
+from ovid_core.runs import RunCoordinator
+from ovid_core.runtime.events import (
+    AgentEvent,
+    ModelRequestStartedEvent,
+    ProviderRetryEvent,
+    TextDeltaEvent,
+    ToolCallEvent,
+    ToolDeferredEvent,
+    ToolResultEvent,
+    UsageUpdateEvent,
+)
+from ovid_core.runtime.identifiers import ConversationId, RunId
+from ovid_core.runtime.results import DeferredRunResult
+from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume
+from ovid_core.usage.tracking import UsageTracker
+
+
+# The task tool of a child run sees the depth of that child, because the child runs in the task of the tool call.
+child_depth: ContextVar[int] = ContextVar('child_depth', default=0)
+# A background child runs in a task of the service, and it gets no tool of the child run capability.
+in_background_child: ContextVar[bool] = ContextVar('in_background_child', default=False)
+
+_FORWARDED = (ToolCallEvent, ToolResultEvent, ToolDeferredEvent, UsageUpdateEvent, ProviderRetryEvent)
+
+
+class ChildRun[Deps]:
+    """One child conversation. `forward` receives the child tool, usage and retry events."""
+
+    def __init__(
+        self,
+        deps: Deps,
+        profile: ChildProfile[Deps],
+        *,
+        store: ChildRunStore,
+        conversation_id: ConversationId,
+        tracker: UsageTracker,
+        forward: Callable[[AgentEvent], Awaitable[None]],
+        shutdown_grace_seconds: float,
+    ) -> None:
+        self.deps = deps
+        self.profile = profile
+        self.store = store
+        self.conversation_id = conversation_id
+        self.tracker = tracker
+        self.forward = forward
+        # A child never resumes an interrupted run, so the coordinator never checks the restart limit.
+        self.coordinator = RunCoordinator(store, shutdown_grace_seconds=shutdown_grace_seconds, resume_restart_limit=1)
+        self.run_id = RunId.new()
+        self.text: list[str] = []
+
+    async def stream(self, prompt: str | None, resume: DeferredToolResume | None) -> DeferredToolRequests | str:
+        async with self.coordinator.stream(
+            self.profile.agent,
+            prompt,
+            resume=resume,
+            deps=self.deps,
+            conversation_id=self.conversation_id,
+            run_id=self.run_id,
+            usage_tracker=self.tracker,
+            client_request_id=None,
+            pending=None,
+        ) as stream:
+            async for event in stream:
+                if isinstance(event, ModelRequestStartedEvent):
+                    self.text.clear()
+                elif isinstance(event, TextDeltaEvent):
+                    self.text.append(event.content)
+                elif isinstance(event, _FORWARDED):
+                    await self.forward(event)
+            result = stream.result
+
+        return result.requests if isinstance(result, DeferredRunResult) else result.output
+
+    async def until_approval(self, prompt: str | None, resume: DeferredToolResume | None) -> DeferredToolRequests | str:
+        """A child pending call that only the application could answer gets a failed answer at once."""
+        ended = await self.stream(prompt, resume)
+        while isinstance(ended, DeferredToolRequests) and all(call.kind != 'approval' for call in ended.calls):
+            self.run_id = RunId.new()
+            ended = await self.stream(None, answered(ended, approved=False))
+
+        return ended
+
+    async def ended(
+        self, segment: Awaitable[DeferredToolRequests | str]
+    ) -> tuple[RunEndOutcome, str] | DeferredToolRequests:
+        """Return the outcome and the output, or the pending calls that wait for an approval."""
+        try:
+            ended = await segment
+        except TimeoutError:
+            return 'timeout', ''.join(self.text)
+        except ContextWindowError as error:
+            return 'context_overflow', str(error)
+        except UsageLimitError as error:
+            return 'usage_limit', str(error)
+        except Exception as error:
+            return 'failed', str(error) or type(error).__name__
+
+        return ended if isinstance(ended, DeferredToolRequests) else ('completed', ended)

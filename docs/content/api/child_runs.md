@@ -34,6 +34,7 @@ The default timeout of 1,800 seconds fits in a server run timeout of 7,200 secon
 | `store_for` | A function that returns the `ChildRunStore` of the children of one parent conversation |
 | `max_running` | The maximum number of running children of this capability, 4 by default |
 | `max_depth` | The maximum depth of the child tree, 1 by default |
+| `background` | A `BackgroundChildRuns` service, or `None` (the default) for no background children |
 
 A `ChildRunStore` is a `ConversationJournalStore` that is also a `DeferredToolRequestStore`.
 
@@ -65,17 +66,23 @@ Its `metadata` is a dumped `ChildRunMetadata` with these fields:
 - `outcome`
 - `usage`, the usage of the child
 - `duration_ms`
+- `background`, `true` for a background start and for the result of a background child
 
 The parent history keeps this metadata, so the parent model can pass `child_conversation_id` as `resume`.
 
 ## Outcomes
 
+The outcomes are the run end values of the journal (`RunEndOutcome`), so a child result and a child journal use the same words.
+
 | Outcome | Cause | `content` |
 | --- | --- | --- |
 | `completed` | The child ended with an output | The child output |
 | `timeout` | The child did not end within `timeout_seconds`, or its run timeout ended it | The last child text |
-| `budget` | The child reached its `limits` | The limit message |
+| `usage_limit` | The child reached its `limits` | The limit message |
+| `context_overflow` | The child history did not fit in the context window of the model | The error message |
 | `failed` | The child raised another error | The error message |
+
+A background child also has the outcomes `started` and `cancelled`. See [Background child runs](#background-child-runs).
 
 One failed child does not end the parent run.
 When the parent run is cancelled, the cancellation reaches the child run, and the child journal ends with `cancelled`.
@@ -88,7 +95,7 @@ Each payload is JSON. A client checks the `event` name, because the event union 
 
 | Event | Payload |
 | --- | --- |
-| `child_run.started` | `ChildRunStarted`: `child_conversation_id`, `child_run_id`, `profile`, `depth` and the first 4,096 characters of the prompt |
+| `child_run.started` | `ChildRunStarted`: `child_conversation_id`, `child_run_id`, `profile`, `depth`, the first 4,096 characters of the prompt and `background` |
 | `child_run.event` | One child `ToolCallEvent`, `ToolResultEvent`, `ToolDeferredEvent`, `UsageUpdateEvent` or `ProviderRetryEvent` |
 | `child_run.finished` | `ChildRunFinished`: `outcome`, `usage`, `duration_ms` and the first 4,096 characters of the output |
 
@@ -122,3 +129,142 @@ Its steps, tool intents and tool results are durable before the next step, as in
 - After a process loss, the next load of the parent closes the open `task` call as interrupted.
 - A resume of the parent does not run that call again.
 - The next `task` call for the same child conversation first closes the lost child run and its open tool calls.
+
+## Background child runs
+
+A background child is a child run that a `task` call starts and that keeps running after that call returns.
+The parent model can do other work while the child runs.
+A report tells the parent model when the child ends, so the parent model does not poll.
+
+### Service
+
+`BackgroundChildRuns` owns the background children of an application, their records and their events.
+The application creates one instance for its lifetime and gives it to `ChildRunCapability(background=...)`.
+A new agent build with the same service keeps the running children.
+
+```python
+background = BackgroundChildRuns(
+    history_store=store,
+    store_for=store.children,
+    max_background=4,
+    background_limits=AgentUsageLimits(requests=200),
+    shutdown_grace_seconds=3,
+)
+server = create_stdio_server(agents=agents, authorize=authorize, store=store, background=background)
+```
+
+| Method | Effect |
+| --- | --- |
+| `subscribe()` | An async iterator of the service events from the time of the call. It ends when the service closes. |
+| `records(parent_conversation_id)` | The `BackgroundChildRecord` values of the conversation, in start order |
+| `collect(parent_conversation_id, child_conversation_id, wait_seconds=0)` | The `ChildRunResult` of an ended child, or `None` when the child does not end within `wait_seconds` |
+| `cancel(child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
+| `cancel_all(parent_conversation_id)` | Cancel every running or waiting child of the conversation, and return the count |
+| `answer(child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
+| `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits |
+
+`answer` and `collect` raise `BackgroundChildError` for an unknown child.
+`answer` also raises it for a child that does not wait for an answer in this process.
+
+### Tools
+
+With a service, `task` gets the argument `background`, and the capability adds three tools.
+These tools exist only in the top-level run.
+
+| Tool | Effect | Arguments | Result |
+| --- | --- | --- | --- |
+| `task` with `background: true` | `external`, `unsafe` replay | `profile`, `prompt`, `resume` | `Started background task <id> (<profile>).` at once |
+| `task_status` | `read`, `safe` replay | `ids`, optional | One line for each child: the ID, the profile, the state, the elapsed time, the tokens, the tool call count and the last tool |
+| `task_collect` | `read`, `safe` replay | `id`, `wait_seconds` from 0 to 300 | The full output and the `ChildRunMetadata` of an ended child, or the status line |
+| `task_cancel` | `external`, `safe` replay | `id` | The cancel confirmation, or the status line of a child that does not run |
+
+- An ID that is not a background child of the parent conversation asks the model to try again with the valid IDs.
+- The `task_collect` timeout is 310 seconds, because a tool has one fixed timeout.
+- A `task` call with `resume` for a running or waiting background child gets a tool failure.
+- The start metadata has `outcome: "started"`, `background: true`, zero usage and a duration of 0.
+- The capability adds one static instruction that tells the model that reports arrive by themselves.
+
+### States
+
+A state is `running` or a journal run end value.
+
+| State | Meaning |
+| --- | --- |
+| `running` | The child runs, or it waits for a free `max_running` slot |
+| `deferred` | The child waits for an answer to its pending calls |
+| `completed`, `failed`, `timeout`, `usage_limit`, `context_overflow` | The outcomes of a child run, as for a foreground child |
+| `cancelled` | `task_cancel`, `cancel`, `cancel_all` or `aclose` cancelled the child |
+| `lost` | The journal of the child has no ended last run, and no task of this process runs the child |
+
+After a restart, the state of a child is the outcome of the last run in its journal, or `lost` when that run did not end.
+
+### Reports
+
+When a background child ends, the service calls `report(parent_conversation_id, text)` one time.
+The text holds the ID, the profile, the outcome, the duration, the tokens and the first 4,096 characters of the output.
+When the output is longer, the text tells the model to call `task_collect` for the rest.
+
+A cancelled child sends the short report `Background task <id> (<profile>) was cancelled.`, so the parent model knows that the child does not run.
+`aclose()` sends no reports.
+
+The core stdio server supplies the report:
+
+- An active run of the parent conversation gets the text as a follow-up, so the model reads it before the run ends.
+- Otherwise, the text goes into the pending queue of the conversation.
+- For a child that ended by itself, the service then emits `child_run.report_queued`, so the application can start a run.
+- The report of a cancelled child emits no `child_run.report_queued`. The next run of the conversation sends it before its prompt.
+- A full queue of 32 items drops the text and logs a warning. `task_status` still shows the state.
+
+An application starts the next run with `AgentRunRequest(continue_pending=True, conversation_id=...)`.
+That run sends the pending queue as its only new input.
+The request must not have `prompt`, `answers` or `resume`.
+With an empty queue, the server returns the error `nothing_pending` and starts no run.
+With an active run, the server returns `conversation_busy`.
+
+### Limits
+
+- `max_background` limits the running and waiting children of one parent conversation. One more start gets a tool failure.
+- Running background children and foreground children share the `max_running` slots of the capability. A waiting child holds no slot.
+- Each child keeps its profile limits and its profile timeout. The timeout counts only the time in the state `running`.
+- `background_limits` is one usage budget for each parent conversation for the life of the service. A child that reaches it ends with `usage_limit`, and the next start gets a tool failure.
+- A background child never gets the tools of the child run capability, so it cannot start a child.
+
+### Approvals
+
+A background child that ends deferred moves to the state `deferred`, and the service emits `child_run.deferred`.
+The application answers the whole batch with `answer(child_conversation_id, approved=...)`.
+An approval resumes the child with every pending approval approved.
+A denial resumes the child with every pending approval denied, and the child continues.
+A pending call of kind `external` or `question` gets the failed answer of a foreground child.
+The parent model does not answer the approvals of a background child.
+
+### Events
+
+The `task` call sends `child_run.started` with `background: true` into the parent stream.
+The later events go to the service subscriptions.
+The core stdio server writes them as `event` responses with no `request_id`.
+
+Each service event is a `CapabilityEvent` with these values:
+
+- `conversation_id` and `run_id`: the parent conversation and the parent run that started the child. That run can be over, so a client keys the events by `payload.child_conversation_id`.
+- `sequence`: a counter for each child, from 0.
+- `capability_id`: `child_runs`. `tool_call_id`: the ID of the starting `task` call. `tool_name`: `task`.
+
+| Event | Payload |
+| --- | --- |
+| `child_run.progress` | `ChildRunProgress`: `child_conversation_id`, `state`, `usage`, `tool_calls` and `last_tool`, at most one time each second for each child |
+| `child_run.deferred` | `ChildApproval` |
+| `child_run.finished` | `BackgroundChildFinished`: the `ChildRunFinished` fields, `child_conversation_id` and `profile` |
+| `child_run.report_queued` | `ChildReportQueued`: `child_conversation_id` |
+
+Text and thinking deltas of a background child stay out of all streams.
+
+### Recovery
+
+- The child journal is durable before each next step, as for a foreground child.
+- The `task` start result in the parent history is the durable record of the start.
+- The first `records`, `collect` or tool call for a parent conversation reads the starts from the parent history. The state and the output come from the last run of each child journal.
+- A child with an open run is `lost`. A later `task` call with `resume` closes the lost run and continues the child.
+- A child that waits for an answer after a restart continues through a `task` call with `resume`.
+- The service does not send the reports again after a restart. A report in the pending queue at a crash is lost.
+- A background child stops when the process stops.

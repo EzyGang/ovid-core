@@ -188,13 +188,13 @@ class _StdioConnection:
             request.agent_id,
             request.request,
             context,
-            send=partial(self._run_frame, request.request_id),
+            send=partial(self.write_frame, request.request_id),
             operation=operation,
         )
 
-    async def _run_frame(
+    async def write_frame(
         self,
-        request_id: str,
+        request_id: str | None,
         event: AgentEvent | AgentRunResponse | ServerErrorResponse,
     ) -> None:
         if isinstance(event, AgentRunResponse):

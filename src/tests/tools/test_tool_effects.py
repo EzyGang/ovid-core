@@ -217,4 +217,7 @@ def test_every_concrete_ovid_core_tool_declares_its_effect() -> None:
         'relay_contacts': READ_SAFE,
         'todo': ToolEffect(kind='workspace_write', replay='safe'),
         'task': ToolEffect(kind='external', replay='unsafe'),
+        'task_status': READ_SAFE,
+        'task_collect': READ_SAFE,
+        'task_cancel': ToolEffect(kind='external', replay='safe'),
     }

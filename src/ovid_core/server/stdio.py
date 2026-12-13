@@ -1,9 +1,11 @@
 import asyncio
 import sys
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
+from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.persistence import ConversationStore, ConversationTreeStore
+from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, LifecycleCallback
 from ovid_core.server.conversation_tree import _TREE_COMMANDS
 from ovid_core.server.lifespan import _server_lifespan
@@ -27,7 +29,9 @@ class StdioAgentServer:
         store: ConversationStore | None,
         startup: LifecycleCallback | None,
         shutdown: LifecycleCallback | None,
+        background: BackgroundChildRuns | None,
     ) -> None:
+        """The server delivers the reports of `background`, and writes its events with no request ID."""
         self._agents = agents if isinstance(agents, AgentRegistry) else tuple(agents)
         self._builtins = _TREE_COMMANDS if isinstance(store, ConversationTreeStore) else {}
         self._commands = _command_map(commands, self._builtins)
@@ -36,6 +40,9 @@ class StdioAgentServer:
         self._runtime = _AgentServerRuntime(agents=agents, authorize=authorize, config=config, store=store)
         self._startup = startup
         self._shutdown = shutdown
+        self._background = background
+        if background is not None:
+            background.bind_report(self._runtime.runs.follow_up_conversation)
 
     async def run(self) -> None:
         await self._serve(reader=_read_stdin, writer=_write_stdout)
@@ -59,6 +66,8 @@ class StdioAgentServer:
                 writer=writer,
                 tasks=tasks,
             )
+            events = None if self._background is None else self._background.subscribe()
+            forwarding = None if events is None else tasks.create_task(_write_events(connection, events))
             try:
                 while line := await reader(self._config.max_body_bytes + 1):
                     if len(line) > self._config.max_body_bytes:
@@ -66,6 +75,8 @@ class StdioAgentServer:
                         return
                     await connection.receive(line)
             finally:
+                if forwarding is not None:
+                    forwarding.cancel()
                 async with asyncio.timeout(self._config.shutdown_grace_seconds):
                     await self._runtime.close()
 
@@ -79,6 +90,7 @@ def create_stdio_server(
     store: ConversationStore | None = None,
     startup: LifecycleCallback | None = None,
     shutdown: LifecycleCallback | None = None,
+    background: BackgroundChildRuns | None = None,
 ) -> StdioAgentServer:
     return StdioAgentServer(
         agents=agents,
@@ -88,6 +100,7 @@ def create_stdio_server(
         store=store,
         startup=startup,
         shutdown=shutdown,
+        background=background,
     )
 
 
@@ -100,6 +113,11 @@ def _command_map(
         raise ValueError('command registration ids must be unique and must not use a built-in command id')
 
     return mapped
+
+
+async def _write_events(connection: _StdioConnection, events: AsyncIterator[CapabilityEvent]) -> None:
+    async for event in events:
+        await connection.write_frame(None, event)
 
 
 async def _read_stdin(limit: int) -> bytes:

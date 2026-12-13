@@ -26,11 +26,14 @@ Import from `ovid_core.server.models`.
 - `answers`: a non-empty object that maps a pending tool call ID to an answer, or `null`.
 - `conversation_id`: optional.
 - `resume`: `true` to continue an interrupted run. The default is `false`.
+- `continue_pending`: `true` to send the pending messages of the conversation as the only new input. The default is `false`.
 - `client_request_id`: an optional key from 1 to 128 characters. A client sends the same key again when it retries the same request. [Client request IDs](#client-request-ids) describes the check.
 
-A request needs a `prompt`, `answers`, or both, unless it sets `resume`.
-A request with `resume` cannot contain a `prompt` or `answers`.
-A request with `answers` or `resume` needs a `conversation_id`.
+A request needs a `prompt`, `answers`, or both, unless it sets `resume` or `continue_pending`.
+A request with `resume` or `continue_pending` cannot contain other run input.
+A request with `answers`, `resume`, or `continue_pending` needs a `conversation_id`.
+A `continue_pending` request on a conversation without pending messages gets `nothing_pending`, and no run starts.
+[Background child runs](child_runs.md#background-child-runs) describes the reports that use `continue_pending`.
 [Deferred tool calls](#deferred-tool-calls) describes the answers.
 [Resume](#resume) describes `resume`.
 [User content items](runtime.md#user-content-items) lists each item and its JSON fields.

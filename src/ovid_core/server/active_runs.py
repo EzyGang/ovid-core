@@ -7,11 +7,14 @@ from functools import partial
 from typing import Any, cast
 
 from ovid_core.agent_runtime import AgentStream, PendingContent
+from ovid_core.child_runs.models import ChildReportDelivery
 from ovid_core.errors import RunNotActiveError
+from ovid_core.messages.content import UserContent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.contracts import AuthorizationResult
-from ovid_core.server.errors import _ConversationBusyError, _SteerQueueFullError
-from ovid_core.server.models import RequestContent, RunSteerRequest, RunSteerResponse
+from ovid_core.server.errors import _ConversationBusyError
+from ovid_core.server.models import RunSteerRequest, RunSteerResponse
+from ovid_core.server.pending import _continued_prompt, _PendingQueues
 
 
 class _ConnectionOwner:
@@ -60,7 +63,7 @@ class _ActiveRuns:
         self._conversations: dict[ConversationId, RunId | None] = {}
         self._commits: set[asyncio.Future[None]] = set()
         self._ended: dict[RunId, _EndedRun] = {}
-        self._pending: dict[ConversationId, list[RequestContent]] = {}
+        self._pending = _PendingQueues()
 
     def start(
         self,
@@ -125,7 +128,7 @@ class _ActiveRuns:
         self._conversations[conversation_id] = run_id
 
     def drop_pending(self, conversation_id: ConversationId) -> None:
-        self._pending.pop(conversation_id, None)
+        self._pending.drop(conversation_id)
 
     def _finish(self, active: _ActiveRun) -> None:
         self._runs.pop(active.run_id, None)
@@ -135,20 +138,11 @@ class _ActiveRuns:
             )
             if len(self._ended) > 1024:
                 del self._ended[next(iter(self._ended))]
-            self._forget_sent(active.conversation_id, active.pending)
+            self._pending.forget_sent(active.conversation_id, active.pending)
             self._release(active.conversation_id, active.commit)
             active.conversation_id = None
         if not active.done.done():
             active.done.set_result(None)
-
-    def _forget_sent(self, conversation_id: ConversationId, pending: PendingContent | None) -> None:
-        """Remove the content that a model request carried. Content that arrived during the run stays queued."""
-        if pending is None or not pending.sent:
-            return
-
-        rest = self._pending.pop(conversation_id)[len(pending.items) :]
-        if rest:
-            self._pending[conversation_id] = rest
 
     def _release(self, conversation_id: ConversationId, commit: asyncio.Future[None] | None) -> None:
         """Release the conversation, or keep it admitted until a partial commit that outlived its run ends."""
@@ -187,18 +181,32 @@ class _ActiveRuns:
         run = active if active is not None and active.conversation_id is not None else self._ended.get(run_id)
         if run is None or run.conversation_id is None or not _owns(caller, run):
             raise RunNotActiveError('Run is not active')
-        pending = self._pending.setdefault(run.conversation_id, [])
-        if len(pending) >= 32:
-            raise _SteerQueueFullError
-        pending.append(request.content)
+        self._pending.add(run.conversation_id, request.content)
 
         return RunSteerResponse(enqueue_id=str(uuid.uuid7()), queued=True)
 
     def pending(self, active: _ActiveRun, conversation_id: ConversationId) -> PendingContent:
         """Give the run the queued content. The queue keeps it until the run sends it in a model request."""
-        active.pending = PendingContent(tuple(self._pending.get(conversation_id, ())))
+        active.pending = self._pending.content(conversation_id)
 
         return active.pending
+
+    def continued(self, active: _ActiveRun, conversation_id: ConversationId) -> str | tuple[UserContent, ...]:
+        """Give a `continue_pending` run the whole queue as its prompt. The run takes the queue when it starts."""
+        return _continued_prompt(self.pending(active, conversation_id))
+
+    async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
+        """Send the content to the active run of the conversation, or keep it for the next run of the conversation."""
+        stream = next(
+            (run.stream for run in self._runs.values() if run.conversation_id == conversation_id and run.stream),
+            None,
+        )
+        if stream is not None:
+            with suppress(RunNotActiveError):
+                stream.follow_up(content)
+                return 'delivered'
+
+        return self._pending.add_report(conversation_id, content)
 
     async def cancel_owned(self, run_id: RunId, owner: _ConnectionOwner) -> None:
         active = self._runs.get(run_id)
