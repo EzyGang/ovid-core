@@ -24,8 +24,9 @@ async def _test_key(model_id: str, provider: str) -> SecretStr:
     ),
 )
 async def test_prepared_context_reports_the_provider_run_web_tools_of_the_model(
-    provider: str, model: str, search: bool, fetch: bool
+    provider: str, model: str, search: bool, fetch: bool, mocker: MockerFixture
 ) -> None:
+    mocker.patch.dict('os.environ', {'AWS_DEFAULT_REGION': 'us-east-1'})
     config = OvidConfig.model_validate({'models': {'primary': {'provider': provider, 'model': model}}})
     factory = AgentFactory(config=config, model_factory=DefaultModelFactory(provider_api_key=_test_key))
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
