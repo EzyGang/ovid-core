@@ -9,10 +9,10 @@ from pytest_mock import MockerFixture
 
 from ovid_core import CodexAuthError
 from ovid_core.codex import CodexAuth, CodexOAuthConfig
-from tests.support.helpers import codex_token_response, oauth_client
+from tests.support.helpers import build_codex_token_response, create_oauth_client
 
 
-async def browser_callback(
+async def send_browser_callback(
     login_url: str,
     callback: Callable[[str, str], Awaitable[httpx2.Response]],
 ) -> httpx2.Response:
@@ -34,8 +34,8 @@ async def browser_callback(
 )
 async def test_browser_callback_failures_are_terminal(params: dict[str, str], message: str) -> None:
     async with (
-        oauth_client(lambda request: codex_token_response()) as client,
-        CodexAuth.ephemeral(
+        create_oauth_client(lambda request: build_codex_token_response()) as client,
+        CodexAuth.create_ephemeral(
             http_client=client, config=CodexOAuthConfig(callback_ports=(0,), login_timeout_seconds=1)
         ) as auth,
     ):
@@ -46,7 +46,7 @@ async def test_browser_callback_failures_are_terminal(params: dict[str, str], me
             async with httpx2.AsyncClient(trust_env=False) as callback_client:
                 return await callback_client.get(redirect_uri, params={'state': state, **params})
 
-        response = await browser_callback(login.authorization_url, submit)
+        response = await send_browser_callback(login.authorization_url, submit)
         with pytest.raises(CodexAuthError, match=message):
             await wait_task
 
@@ -57,8 +57,8 @@ async def test_browser_callback_failures_are_terminal(params: dict[str, str], me
 async def test_browser_login_times_out() -> None:
     config = CodexOAuthConfig(callback_ports=(0,), login_timeout_seconds=0.001)
     async with (
-        oauth_client(lambda request: codex_token_response()) as client,
-        CodexAuth.ephemeral(http_client=client, config=config) as auth,
+        create_oauth_client(lambda request: build_codex_token_response()) as client,
+        CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
         with pytest.raises(CodexAuthError, match='timed out'):
@@ -67,14 +67,14 @@ async def test_browser_login_times_out() -> None:
 
 @pytest.mark.asyncio
 async def test_browser_login_timeout_bounds_stalled_token_exchange() -> None:
-    async def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handle_request(request: httpx2.Request) -> httpx2.Response:
         await asyncio.Event().wait()
         raise AssertionError('The timed out request resumed')
 
     config = CodexOAuthConfig(callback_ports=(0,), login_timeout_seconds=0.05)
     async with (
-        httpx2.AsyncClient(transport=httpx2.MockTransport(handler), timeout=None) as client,
-        CodexAuth.ephemeral(http_client=client, config=config) as auth,
+        httpx2.AsyncClient(transport=httpx2.MockTransport(handle_request), timeout=None) as client,
+        CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
         wait_task = asyncio.create_task(login.wait())
@@ -83,7 +83,7 @@ async def test_browser_login_timeout_bounds_stalled_token_exchange() -> None:
             async with httpx2.AsyncClient(trust_env=False) as callback_client:
                 return await callback_client.get(redirect_uri, params={'code': 'code', 'state': state})
 
-        callback_task = asyncio.create_task(browser_callback(login.authorization_url, submit))
+        callback_task = asyncio.create_task(send_browser_callback(login.authorization_url, submit))
         with pytest.raises(CodexAuthError, match='timed out'):
             await wait_task
         response = await callback_task
@@ -95,8 +95,8 @@ async def test_browser_login_timeout_bounds_stalled_token_exchange() -> None:
 async def test_browser_callback_rejects_invalid_http_and_paths() -> None:
     config = CodexOAuthConfig(callback_ports=(0,))
     async with (
-        oauth_client(lambda request: codex_token_response()) as client,
-        CodexAuth.ephemeral(http_client=client, config=config) as auth,
+        create_oauth_client(lambda request: build_codex_token_response()) as client,
+        CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
         authorization = urlsplit(login.authorization_url)
@@ -129,8 +129,8 @@ async def test_browser_callback_rejects_invalid_http_and_paths() -> None:
 async def test_browser_callback_is_released_when_login_is_cancelled() -> None:
     config = CodexOAuthConfig(callback_ports=(0,))
     async with (
-        oauth_client(lambda request: codex_token_response()) as client,
-        CodexAuth.ephemeral(http_client=client, config=config) as auth,
+        create_oauth_client(lambda request: build_codex_token_response()) as client,
+        CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
         query = parse_qs(urlsplit(login.authorization_url).query)
@@ -147,8 +147,8 @@ async def test_browser_callback_is_released_when_login_is_cancelled() -> None:
 async def test_browser_exchange_failure_updates_callback() -> None:
     config = CodexOAuthConfig(callback_ports=(0,))
     async with (
-        oauth_client(lambda request: httpx2.Response(500)) as client,
-        CodexAuth.ephemeral(http_client=client, config=config) as auth,
+        create_oauth_client(lambda request: httpx2.Response(500)) as client,
+        CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
         wait_task = asyncio.create_task(login.wait())
@@ -157,7 +157,7 @@ async def test_browser_exchange_failure_updates_callback() -> None:
             async with httpx2.AsyncClient(trust_env=False) as callback_client:
                 return await callback_client.get(redirect_uri, params={'code': 'code', 'state': state})
 
-        callback_task = asyncio.create_task(browser_callback(login.authorization_url, submit))
+        callback_task = asyncio.create_task(send_browser_callback(login.authorization_url, submit))
         with pytest.raises(CodexAuthError, match='status 500'):
             await wait_task
         response = await callback_task
@@ -174,12 +174,12 @@ async def test_browser_callback_uses_fallback_port_and_reports_exhaustion() -> N
     occupied = await asyncio.start_server(ignore, host='127.0.0.1', port=0)
     port = cast(tuple[str, int], occupied.sockets[0].getsockname())[1]
     try:
-        async with CodexAuth.ephemeral(config=CodexOAuthConfig(callback_ports=(port, 0))) as auth:
+        async with CodexAuth.create_ephemeral(config=CodexOAuthConfig(callback_ports=(port, 0))) as auth:
             login = await auth.start_browser_login()
             assert urlsplit(parse_qs(urlsplit(login.authorization_url).query)['redirect_uri'][0]).port != port
             await login.cancel()
 
-        async with CodexAuth.ephemeral(config=CodexOAuthConfig(callback_ports=(port,))) as auth:
+        async with CodexAuth.create_ephemeral(config=CodexOAuthConfig(callback_ports=(port,))) as auth:
             with pytest.raises(CodexAuthError, match='callback server'):
                 await auth.start_browser_login()
     finally:
@@ -189,13 +189,13 @@ async def test_browser_callback_uses_fallback_port_and_reports_exhaustion() -> N
 
 @pytest.mark.asyncio
 async def test_external_task_cancellation_cleans_up_logins(mocker: MockerFixture) -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):
             return httpx2.Response(200, json={'device_auth_id': 'id', 'user_code': 'CODE', 'interval': 60})
 
         return httpx2.Response(403)
 
-    async with oauth_client(handler) as client, CodexAuth.ephemeral(http_client=client) as auth:
+    async with create_oauth_client(handle_request) as client, CodexAuth.create_ephemeral(http_client=client) as auth:
         device = await auth.start_device_login()
         device_wait = asyncio.create_task(device.wait())
         await asyncio.sleep(0)

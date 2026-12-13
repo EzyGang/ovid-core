@@ -3,10 +3,10 @@ from collections.abc import AsyncGenerator
 
 import httpx2
 
-from ovid_core.adapters.pydantic_ai._subscription import json_error_response, read_error_response, scrubbed
+from ovid_core.adapters.pydantic_ai._subscription import build_json_error_response, read_error_response, scrub_text
 from ovid_core.codex.auth import CodexAuth
 from ovid_core.codex.models import CodexTokens
-from ovid_core.codex.tokens import codex_account_id
+from ovid_core.codex.tokens import get_codex_account_id
 from ovid_core.models import BaseModel
 
 
@@ -33,15 +33,15 @@ class _RedactingTransport(httpx2.AsyncBaseTransport):
             return response
 
         content, headers = await read_error_response(response)
-        body = _sanitized_body(content, status_code=response.status_code)
+        body = _sanitize_body(content, status_code=response.status_code)
 
-        return json_error_response(body, status_code=response.status_code, headers=headers, request=request)
+        return build_json_error_response(body, status_code=response.status_code, headers=headers, request=request)
 
     async def aclose(self) -> None:
         await self._wrapped.aclose()
 
 
-def _sanitized_body(content: bytes, *, status_code: int) -> _CodexErrorBody:
+def _sanitize_body(content: bytes, *, status_code: int) -> _CodexErrorBody:
     try:
         payload = json.loads(content)
     except ValueError:
@@ -57,9 +57,9 @@ def _sanitized_body(content: bytes, *, status_code: int) -> _CodexErrorBody:
 
     return _CodexErrorBody(
         error=_CodexErrorDetail(
-            code=scrubbed(code) if isinstance(code, str) else None,
-            type=scrubbed(error_type) if isinstance(error_type, str) else None,
-            message=scrubbed(message) if isinstance(message, str) else fallback,
+            code=scrub_text(code) if isinstance(code, str) else None,
+            type=scrub_text(error_type) if isinstance(error_type, str) else None,
+            message=scrub_text(message) if isinstance(message, str) else fallback,
         )
     )
 
@@ -80,7 +80,7 @@ class _CodexHttpxAuth(httpx2.Auth):
 def _prepare_request(request: httpx2.Request, tokens: CodexTokens) -> httpx2.Request:
     request.headers.pop('x-api-key', None)
     request.headers['authorization'] = f'Bearer {tokens.access_token.get_secret_value()}'
-    request.headers['chatgpt-account-id'] = codex_account_id(tokens)
+    request.headers['chatgpt-account-id'] = get_codex_account_id(tokens)
     request.headers['openai-beta'] = 'responses=experimental'
     request.headers['originator'] = 'ovid_core'
     return request

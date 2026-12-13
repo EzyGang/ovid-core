@@ -15,7 +15,12 @@ from ovid_core.authentication.models import (
     ConfirmationRequestedAuthenticationInteraction,
     FailedAuthenticationInteraction,
 )
-from ovid_core.authentication.oauth import cancel_login, deliver_callback, finished_interaction, task_interaction
+from ovid_core.authentication.oauth import (
+    cancel_login,
+    deliver_callback,
+    get_finished_interaction,
+    get_task_interaction,
+)
 from ovid_core.claude import CLAUDE_LOGIN_WARNING, ClaudeAuth, ClaudeBrowserLogin, ClaudeCodeLogin, ClaudeTokens
 from ovid_core.claude.tokens import CLAUDE_ERRORS
 from ovid_core.errors import AuthenticationError
@@ -40,7 +45,7 @@ class ClaudeAuthenticationFlow:
         return self.session()
 
 
-def claude_browser_authentication_flow(
+def create_claude_browser_authentication_flow(
     *, auth: ClaudeAuth, http_client: httpx2.AsyncClient
 ) -> ClaudeAuthenticationFlow:
     return ClaudeAuthenticationFlow(
@@ -50,7 +55,7 @@ def claude_browser_authentication_flow(
     )
 
 
-def claude_code_authentication_flow(*, auth: ClaudeAuth) -> ClaudeAuthenticationFlow:
+def create_claude_code_authentication_flow(*, auth: ClaudeAuth) -> ClaudeAuthenticationFlow:
     return ClaudeAuthenticationFlow(
         id='code',
         label='Paste code',
@@ -78,7 +83,7 @@ class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](
     async def poll(self) -> AuthenticationInteraction | None:
         if self._state == 'cancelled':
             return FailedAuthenticationInteraction(reason='cancelled')
-        return task_interaction(self._task)
+        return get_task_interaction(self._task)
 
     async def submit(self, value: SecretStr) -> AuthenticationInteraction:
         if self._state == 'confirming':
@@ -90,7 +95,7 @@ class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](
 
         await self._deliver(login, value.get_secret_value())
         await asyncio.wait({task})
-        return finished_interaction(task)
+        return get_finished_interaction(task)
 
     async def cancel(self) -> None:
         self._state = 'cancelled'

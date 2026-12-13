@@ -87,10 +87,10 @@ class ConsumerToolset(BaseToolset[AgentDependencies]):
 
 
 class RecordingHook(BaseToolHook[AgentDependencies]):
-    async def before_tool(self, context: ToolExecutionContext[AgentDependencies], call: ToolCall) -> None:
+    async def handle_before_tool(self, context: ToolExecutionContext[AgentDependencies], call: ToolCall) -> None:
         context.run.deps.events.append(f'before:{call.tool_id}')
 
-    async def after_tool(
+    async def handle_after_tool(
         self,
         context: ToolExecutionContext[AgentDependencies],
         call: ToolCall,
@@ -100,7 +100,7 @@ class RecordingHook(BaseToolHook[AgentDependencies]):
         context.run.deps.events.append(f'after:{call.tool_id}')
 
 
-def structured_definition(
+def build_structured_definition(
     *,
     model: ModelRef | ModelRouteRef,
     tool: AddTool,
@@ -128,7 +128,7 @@ def structured_definition(
     )
 
 
-def waiting_definition(
+def build_waiting_definition(
     *,
     tool: WaitTool,
     policy: AgentRunPolicy = AgentRunPolicy(),
@@ -142,7 +142,7 @@ def waiting_definition(
     )
 
 
-def text_definition() -> AgentDefinition[AgentDependencies, str]:
+def build_text_definition() -> AgentDefinition[AgentDependencies, str]:
     capability = BaseCapability[AgentDependencies](
         id='writing',
         contributions=CapabilityContributions(instructions=('Write plain text.',)),

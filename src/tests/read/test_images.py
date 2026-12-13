@@ -13,13 +13,13 @@ from tests.support.agent_helpers import RuntimeFactory
 from tests.support.resource_consumer import FakeFiles, HandlerCapability, read_definition
 
 
-def _image(fmt: str, size: tuple[int, int] = (3, 2)) -> bytes:
+def _create_image(fmt: str, size: tuple[int, int] = (3, 2)) -> bytes:
     buffer = BytesIO()
     Image.new('RGB', size).save(buffer, fmt)
     return buffer.getvalue()
 
 
-_PNG = _image('PNG')
+_PNG = _create_image('PNG')
 
 
 @pytest.mark.parametrize(
@@ -27,7 +27,7 @@ _PNG = _image('PNG')
     (('PNG', 'image/png'), ('JPEG', 'image/jpeg'), ('GIF', 'image/gif'), ('WEBP', 'image/webp')),
 )
 def test_inspect_image_reads_the_type_and_size_from_the_header(fmt: str, media_type: str) -> None:
-    data = _image(fmt, (7, 5))
+    data = _create_image(fmt, (7, 5))
     handler = ImageFormatHandler()
 
     assert inspect_image(data) == ImageInfo(media_type=media_type, width=7, height=5)
@@ -40,10 +40,10 @@ def test_inspect_image_reads_the_type_and_size_from_the_header(fmt: str, media_t
         b'',
         b'plain text',
         _PNG[:20],
-        _image('JPEG')[:12],
-        _image('GIF')[:8],
-        _image('WEBP')[:20],
-        _image('BMP'),
+        _create_image('JPEG')[:12],
+        _create_image('GIF')[:8],
+        _create_image('WEBP')[:20],
+        _create_image('BMP'),
     ),
 )
 def test_inspect_image_gives_none_for_an_unreadable_header(data: bytes) -> None:
@@ -51,7 +51,7 @@ def test_inspect_image_gives_none_for_an_unreadable_header(data: bytes) -> None:
 
 
 def test_the_handler_does_not_match_an_image_format_that_ovid_does_not_accept() -> None:
-    assert not ImageFormatHandler().matches(_image('BMP')[:16])
+    assert not ImageFormatHandler().matches(_create_image('BMP')[:16])
 
 
 async def test_an_extended_image_capability_returns_the_image_of_a_read_to_the_model() -> None:

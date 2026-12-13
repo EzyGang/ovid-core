@@ -19,18 +19,18 @@ from ovid_core.tools import ToolExecutionContext
 from tests.child_runs.child_helpers import (
     ChildModel,
     StepModel,
-    background_runs,
-    background_task,
-    child_agent,
-    child_conversation,
-    next_event,
+    build_background_task_call,
+    build_child_agent,
+    build_task_call,
+    create_background_runs,
+    get_child_conversation_id,
+    get_tool_results,
     run_parent,
-    task,
-    tool_results,
+    wait_for_event,
 )
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import agent_factory
-from tests.support.deferred_consumer import DangerTool, SafeTool, tool_returns
+from tests.support.agent_helpers import create_agent_factory
+from tests.support.deferred_consumer import DangerTool, SafeTool, get_tool_returns
 from tests.support.journal_consumer import TranscriptStore
 
 
@@ -43,19 +43,21 @@ async def test_background_deferral_waits_for_one_answer_for_the_whole_batch(
 ) -> None:
     store, tool = TranscriptStore(), DangerTool()
     child = ChildModel(('danger', {'value': 1}, 'c1'), ('danger', {'value': 2}, 'c2'))
-    service = background_runs(store)
+    service = create_background_runs(store)
     events = service.subscribe()
-    agent = await child_agent(StepModel((background_task(),)), child, store, child_tools=(tool,), background=service)
+    agent = await build_child_agent(
+        StepModel((build_background_task_call(),)), child, store, child_tools=(tool,), background=service
+    )
     conversation_id = ConversationId.new()
-    child_id = child_conversation(conversation_id, 'b1')
+    child_id = get_child_conversation_id(conversation_id, 'b1')
 
     await run_parent(agent, store, conversation_id)
-    deferred = ChildApproval.model_validate((await next_event(events, 'child_run.deferred')).payload)
-    restarted = background_runs(store)
+    deferred = ChildApproval.model_validate((await wait_for_event(events, 'child_run.deferred')).payload)
+    restarted = create_background_runs(store)
 
     assert [call.arguments for call in deferred.calls] == [{'value': 1}, {'value': 2}]
-    assert [record.state for record in await service.records(conversation_id)] == ['deferred']
-    assert [record.state for record in await restarted.records(conversation_id)] == ['deferred']
+    assert [record.state for record in await service.list_records(conversation_id)] == ['deferred']
+    assert [record.state for record in await restarted.list_records(conversation_id)] == ['deferred']
     assert await service.collect(conversation_id, child_id) is None
     assert await restarted.collect(conversation_id, child_id) is None
     with pytest.raises(BackgroundChildError):
@@ -64,56 +66,58 @@ async def test_background_deferral_waits_for_one_answer_for_the_whole_batch(
         await service.collect(conversation_id, ConversationId.new())
 
     service.answer(child_id, approved=approved)
-    finished = BackgroundChildFinished.model_validate((await next_event(events, 'child_run.finished')).payload)
+    finished = BackgroundChildFinished.model_validate((await wait_for_event(events, 'child_run.finished')).payload)
 
     assert finished.outcome == 'completed'
     assert tool.calls == calls
-    assert tool_returns(await store.load(child_id))[0][2] == answer
+    assert get_tool_returns(await store.load(child_id))[0][2] == answer
     runs = (await store.load_journal(child_id)).runs
     assert (runs[0].outcome, runs[-1].outcome) == ('deferred', 'completed')
 
 
 async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the_child(mocker: MockerFixture) -> None:
     store, child = TranscriptStore(), ChildModel(stall=True)
-    service = background_runs(store)
-    agent = await child_agent(StepModel((background_task(),)), child, store, background=service)
+    service = create_background_runs(store)
+    agent = await build_child_agent(StepModel((build_background_task_call(),)), child, store, background=service)
     conversation_id = ConversationId.new()
-    child_id = child_conversation(conversation_id, 'b1')
+    child_id = get_child_conversation_id(conversation_id, 'b1')
     await run_parent(agent, store, conversation_id)
     await child.stalled.wait()
     lost = mocker.patch('ovid_core.runs.coordinator._start_commit', return_value=None)
     await service.cancel(child_id)
     lost.stop()
 
-    restarted, child.stall = background_runs(store), False
-    resume = task('Continue.', call_id='p2', resume=str(child_id))
+    restarted, child.stall = create_background_runs(store), False
+    resume = build_task_call('Continue.', call_id='p2', resume=str(child_id))
     parent = StepModel((('task_status', {}, 's1'),), (resume,))
-    await run_parent(await child_agent(parent, child, store, background=restarted), store, conversation_id)
+    await run_parent(await build_child_agent(parent, child, store, background=restarted), store, conversation_id)
 
-    [status, resumed] = [tool_results(request) for request in parent.requests[1:3]]
-    [record] = await restarted.records(conversation_id)
+    [status, resumed] = [get_tool_results(request) for request in parent.requests[1:3]]
+    [record] = await restarted.list_records(conversation_id)
     collected = await restarted.collect(conversation_id, child_id)
     assert str(status['s1'].content).startswith(f'{child_id} explore lost, -, 0 tokens, 0 tool calls')
     assert resumed['p2'].content == 'child answer'
     assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['lost', 'completed']
-    assert [record.state for record in await background_runs(store).records(conversation_id)] == ['completed']
+    assert [record.state for record in await create_background_runs(store).list_records(conversation_id)] == [
+        'completed'
+    ]
     assert (record.state, record.prompt, record.started_at) == ('completed', 'Read the file.', None)
     assert collected is not None and collected.content == 'child answer'
 
 
 async def test_background_limits_end_a_child_with_usage_limit_and_refuse_the_next_start() -> None:
     store, child = TranscriptStore(), ChildModel(('safe', {'value': 1}, 'c1'))
-    parent = StepModel((background_task(),), (), (background_task('b2'),))
-    service = background_runs(store, background_limits=AgentUsageLimits(requests=1))
+    parent = StepModel((build_background_task_call(),), (), (build_background_task_call('b2'),))
+    service = create_background_runs(store, background_limits=AgentUsageLimits(requests=1))
     events = service.subscribe()
-    agent = await child_agent(parent, child, store, child_tools=(SafeTool(),), background=service)
+    agent = await build_child_agent(parent, child, store, child_tools=(SafeTool(),), background=service)
     conversation_id = ConversationId.new()
 
     await run_parent(agent, store, conversation_id)
-    finished = BackgroundChildFinished.model_validate((await next_event(events, 'child_run.finished')).payload)
+    finished = BackgroundChildFinished.model_validate((await wait_for_event(events, 'child_run.finished')).payload)
     await run_parent(agent, store, conversation_id)
 
-    refused = tool_results(parent.requests[-1])['b2']
+    refused = get_tool_results(parent.requests[-1])['b2']
     assert finished.outcome == 'usage_limit'
     assert refused.outcome == 'failed'
     assert 'Background tasks of this conversation reached their limits' in str(refused.content)
@@ -122,16 +126,16 @@ async def test_background_limits_end_a_child_with_usage_limit_and_refuse_the_nex
 async def test_a_timeout_ends_the_child_and_a_resume_of_an_active_child_fails() -> None:
     store, child = TranscriptStore(), ChildModel(stall=True)
     conversation_id = ConversationId.new()
-    child_id = child_conversation(conversation_id, 'b1')
-    service = background_runs(store)
+    child_id = get_child_conversation_id(conversation_id, 'b1')
+    service = create_background_runs(store)
     events = service.subscribe()
-    parent = StepModel((background_task(),), (task('More.', call_id='p2', resume=str(child_id)),))
-    agent = await child_agent(parent, child, store, timeout_seconds=0.2, background=service)
+    parent = StepModel((build_background_task_call(),), (build_task_call('More.', call_id='p2', resume=str(child_id)),))
+    agent = await build_child_agent(parent, child, store, timeout_seconds=0.2, background=service)
 
     await run_parent(agent, store, conversation_id)
-    finished = BackgroundChildFinished.model_validate((await next_event(events, 'child_run.finished')).payload)
+    finished = BackgroundChildFinished.model_validate((await wait_for_event(events, 'child_run.finished')).payload)
 
-    refused = tool_results(parent.requests[2])['p2']
+    refused = get_tool_results(parent.requests[2])['p2']
     assert (refused.outcome, 'is still active' in str(refused.content)) == ('failed', True)
     assert (finished.outcome, finished.output) == ('timeout', 'child ')
 
@@ -141,10 +145,10 @@ async def test_a_child_run_gets_only_task_and_plain_task_has_no_background_argum
     definition = AgentDefinition[AgentDependencies, str](
         model=ModelRef(name='child'), deps_type=AgentDependencies, output_type=str
     )
-    agent = await agent_factory({'child': ChildModel().model()}).build(definition)
+    agent = await create_agent_factory({'child': ChildModel().build_model()}).build(definition)
     profile = ChildProfile(name='explore', description='Read files.', agent=agent, limits=AgentUsageLimits())
     background = ChildRunCapability[AgentDependencies](
-        profiles=(profile,), store_for=lambda _: store, max_depth=2, background=background_runs(store)
+        profiles=(profile,), store_for=lambda _: store, max_depth=2, background=create_background_runs(store)
     )
     plain = ChildRunCapability[AgentDependencies](profiles=(profile,), store_for=lambda _: store)
     context = RunContext(deps=AgentDependencies(prefix='p'), run_id=RunId.new(), conversation_id=ConversationId.new())

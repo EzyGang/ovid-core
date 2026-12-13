@@ -32,7 +32,7 @@ class ClientClosingModel(Model):
             await cast(Provider[Any], self.provider).client.close()
 
 
-def subscription_provider_option(provider: str, model_names: Iterable[str]) -> ModelProviderOption:
+def build_subscription_provider_option(provider: str, model_names: Iterable[str]) -> ModelProviderOption:
     return ModelProviderOption(
         value=provider,
         label=provider,
@@ -53,7 +53,7 @@ async def read_error_response(response: httpx2.Response) -> tuple[bytes, dict[st
     return content, headers
 
 
-def json_error_response(
+def build_json_error_response(
     body: BaseModel,
     *,
     status_code: int,
@@ -68,5 +68,5 @@ def json_error_response(
     )
 
 
-def scrubbed(text: str) -> str:
+def scrub_text(text: str) -> str:
     return _SECRET.sub('[redacted]', text)[:_MAX_TEXT]

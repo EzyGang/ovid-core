@@ -18,12 +18,12 @@ from ovid_core.relay.tools import (
 from ovid_core.tools.base import ToolExecutionContext
 
 
-def connection_double(mocker: MockerFixture) -> RelayConnection:
+def create_connection_double(mocker: MockerFixture) -> RelayConnection:
     return cast(RelayConnection, mocker.Mock(spec=RelayConnection))
 
 
 def test_capability_is_fixed_opt_in_and_contributes_four_typed_tools(mocker: MockerFixture) -> None:
-    connection = connection_double(mocker)
+    connection = create_connection_double(mocker)
 
     capability = RelayCapability[None](connection=connection)
 
@@ -49,7 +49,7 @@ def test_capability_overrides_tool_descriptions(mocker: MockerFixture) -> None:
     )
 
     capability = RelayCapability[None](
-        connection=connection_double(mocker),
+        connection=create_connection_double(mocker),
         tool_descriptions=descriptions,
     )
 
@@ -64,7 +64,7 @@ def test_capability_overrides_tool_descriptions(mocker: MockerFixture) -> None:
 
 
 async def test_relay_tools_delegate_bound_connection_and_return_typed_results(mocker: MockerFixture) -> None:
-    connection = connection_double(mocker)
+    connection = create_connection_double(mocker)
     recipient = RelayAddress('recipient')
     message_id = RelayMessageId.new()
     now = datetime.now(UTC)
@@ -79,8 +79,8 @@ async def test_relay_tools_delegate_bound_connection_and_return_typed_results(mo
     contact = RelayContact(address=RelayAddress('contact'), display_name='Contact')
     connection.send.return_value = receipt
     connection.wait.return_value = message
-    connection.pending.return_value = (message,)
-    connection.contacts.return_value = (contact,)
+    connection.read_pending.return_value = (message,)
+    connection.list_contacts.return_value = (contact,)
     send_tool, wait_tool, pending_tool, contacts_tool = RelayCapability[None](connection=connection).contributions.tools
     context = cast(ToolExecutionContext[None], mocker.Mock())
 
@@ -101,8 +101,8 @@ async def test_relay_tools_delegate_bound_connection_and_return_typed_results(mo
         reply_to=message_id,
         timeout_seconds=2,
     )
-    connection.pending.assert_awaited_once_with(retain=True)
-    connection.contacts.assert_awaited_once_with()
+    connection.read_pending.assert_awaited_once_with(retain=True)
+    connection.list_contacts.assert_awaited_once_with()
     assert send_result.receipt == receipt
     assert send_result.content == receipt.model_dump(mode='json')
     assert wait_result.message == message
@@ -114,7 +114,7 @@ async def test_relay_tools_delegate_bound_connection_and_return_typed_results(mo
 
 
 async def test_wait_tool_serializes_no_message_result(mocker: MockerFixture) -> None:
-    connection = connection_double(mocker)
+    connection = create_connection_double(mocker)
     connection.wait.return_value = None
     wait_tool = RelayCapability[None](connection=connection).contributions.tools[1]
     context = cast(ToolExecutionContext[None], mocker.Mock())

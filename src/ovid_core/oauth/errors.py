@@ -14,7 +14,7 @@ class OAuthErrors:
     def __call__(self, message: str) -> AuthenticationError:
         return self.error_type(f'{self.label} {message}')
 
-    def rejected(self, message: str) -> AuthenticationError:
+    def build_rejected_error(self, message: str) -> AuthenticationError:
         return self.rejected_type(f'{self.label} {message}')
 
 

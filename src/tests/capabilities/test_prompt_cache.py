@@ -19,7 +19,7 @@ from ovid_core.capabilities import AnthropicPromptCacheCapability, CapabilityMod
 from ovid_core.capabilities.prompt_cache import PromptCacheRoute
 from ovid_core.routing import ModelRef
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 ANTHROPIC_EVENTS = (
@@ -94,14 +94,14 @@ async def run_once(model: Model, route: PromptCacheRoute, *tools: AddTool) -> No
         toolsets=(ConsumerToolset(tools),),
         capabilities=(AnthropicPromptCacheCapability[AgentDependencies](route=route, ttl='1h'),),
     )
-    agent = await agent_factory({'primary': model}).build(definition)
+    agent = await create_agent_factory({'primary': model}).build(definition)
 
     result = await agent.run('Add numbers.', deps=AgentDependencies(prefix='cache'))
 
     assert result.output == 'done'
 
 
-def recording_client(reply: httpx2.Response, bodies: list[dict[str, Any]]) -> httpx2.AsyncClient:
+def create_recording_client(reply: httpx2.Response, bodies: list[dict[str, Any]]) -> httpx2.AsyncClient:
     def respond(request: httpx2.Request) -> httpx2.Response:
         bodies.append(json.loads(request.content))
         return reply
@@ -113,7 +113,7 @@ async def test_anthropic_request_marks_last_tool_system_prompt_and_latest_turn()
     bodies: list[dict[str, Any]] = []
     events = ''.join(f'event: {event["type"]}\ndata: {json.dumps(event)}\n\n' for event in ANTHROPIC_EVENTS)
     reply = httpx2.Response(200, text=events, headers={'content-type': 'text/event-stream'})
-    client = AsyncAnthropic(api_key='test', http_client=recording_client(reply, bodies))
+    client = AsyncAnthropic(api_key='test', http_client=create_recording_client(reply, bodies))
     model = AnthropicModel('claude-sonnet-4-6', provider=AnthropicProvider(anthropic_client=client))
 
     await run_once(model, 'anthropic', AddTool(), SearchTool())
@@ -131,7 +131,7 @@ async def test_anthropic_request_marks_last_tool_system_prompt_and_latest_turn()
 async def test_openrouter_request_marks_last_tool_system_prompt_and_last_message() -> None:
     bodies: list[dict[str, Any]] = []
     reply = httpx2.Response(200, json=OPENROUTER_REPLY)
-    provider = OpenRouterProvider(api_key='test', http_client=recording_client(reply, bodies))
+    provider = OpenRouterProvider(api_key='test', http_client=create_recording_client(reply, bodies))
     model = OpenRouterModel('anthropic/claude-sonnet-4.5', provider=provider)
 
     await run_once(model, 'openrouter', AddTool())

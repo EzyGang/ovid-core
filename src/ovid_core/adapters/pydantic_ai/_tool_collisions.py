@@ -18,23 +18,26 @@ class _CollisionCheckedToolset[Deps](CombinedToolset[Deps]):
             return await super().get_tools(ctx)
         except UserError as error:
             owners: dict[str, ToolsetTool[Deps]] = {}
-            for tools in await _listings(self, ctx):
+            for tools in await _list_toolset_tools(self, ctx):
                 for name, tool in tools.items():
                     first = owners.setdefault(name, tool)
                     if first is not tool:
-                        message = f'Tool name {name!r} comes from {_tool_source(first)} and {_tool_source(tool)}'
+                        message = (
+                            f'Tool name {name!r} comes from {_describe_tool_source(first)} '
+                            f'and {_describe_tool_source(tool)}'
+                        )
                         raise ExtensionCollisionError(f'{message}. Rename or prefix one of the tools.') from error
             raise
 
 
-async def _listings[Deps](
+async def _list_toolset_tools[Deps](
     toolset: AbstractToolset[Deps], ctx: PydanticRunContext[Deps]
 ) -> list[dict[str, ToolsetTool[Deps]]]:
     """List each toolset below the nested combinations, so that a clash between two of them shows its sources."""
     if not isinstance(toolset, CombinedToolset):
         return [await toolset.get_tools(ctx)]
 
-    nested = await gather(*(_listings(child, ctx) for child in toolset.toolsets))
+    nested = await gather(*(_list_toolset_tools(child, ctx) for child in toolset.toolsets))
     return [tools for listings in nested for tools in listings]
 
 
@@ -68,7 +71,7 @@ def _combine_toolsets[Deps](
     return _CollisionCheckedToolset(adapters)
 
 
-def _tool_source(tool: ToolsetTool[Any]) -> str:
+def _describe_tool_source(tool: ToolsetTool[Any]) -> str:
     toolset = tool.toolset
     if isinstance(toolset, PydanticAIToolsetAdapter):
         return f'capability {toolset.capability_id!r}' if toolset.capability_id else f'toolset {toolset.id!r}'

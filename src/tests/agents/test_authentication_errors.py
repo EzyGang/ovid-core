@@ -10,7 +10,7 @@ import tests.support.agent_consumer as consumer
 from ovid_core.errors import AuthenticationError, CredentialError
 from ovid_core.runtime.events import AgentEvent
 from tests.support.agent_consumer import AgentDependencies, WaitTool
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 @pytest.mark.asyncio
@@ -28,12 +28,14 @@ async def test_authentication_failure_is_redacted_in_run_and_stream(
     async def request(_: list[ModelMessage], __: AgentInfo) -> ModelResponse:
         raise failure
 
-    async def rejected_stream(_: list[ModelMessage], __: AgentInfo) -> AsyncIterator[str]:
+    async def stream_rejection(_: list[ModelMessage], __: AgentInfo) -> AsyncIterator[str]:
         yield 'Started'
         raise failure
 
-    factory = agent_factory({'primary': FunctionModel(request, stream_function=rejected_stream, model_name='rejected')})
-    agent = await factory.build(consumer.waiting_definition(tool=WaitTool()))
+    factory = create_agent_factory(
+        {'primary': FunctionModel(request, stream_function=stream_rejection, model_name='rejected')}
+    )
+    agent = await factory.build(consumer.build_waiting_definition(tool=WaitTool()))
     with pytest.raises(expected_type) as captured:
         await agent.run('Run.', deps=AgentDependencies(prefix='failure'))
     assert '-secret' not in ''.join(format_exception(captured.value))

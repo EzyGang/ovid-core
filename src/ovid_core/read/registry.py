@@ -11,7 +11,7 @@ _MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*')
 _EXTENSION = re.compile(r'\.[a-z0-9]+')
 
 
-def resource_schemes(handlers: Sequence[SchemeHandler], prefer: Mapping[str, str]) -> dict[str, SchemeHandler]:
+def index_resource_schemes(handlers: Sequence[SchemeHandler], prefer: Mapping[str, str]) -> dict[str, SchemeHandler]:
     """Select one handler for each scheme, and reject a handler that cannot serve its scheme."""
     _require_unique_ids(handlers)
     claims: dict[str, list[SchemeHandler]] = {}
@@ -26,10 +26,10 @@ def resource_schemes(handlers: Sequence[SchemeHandler], prefer: Mapping[str, str
             )
         claims.setdefault(handler.scheme, []).append(handler)
 
-    return _selected(claims, prefer)
+    return _select_handlers(claims, prefer)
 
 
-def resource_formats(handlers: Sequence[FormatHandler], prefer: Mapping[str, str]) -> dict[str, FormatHandler]:
+def index_resource_formats(handlers: Sequence[FormatHandler], prefer: Mapping[str, str]) -> dict[str, FormatHandler]:
     """Select one handler for each media type and each extension."""
     _require_unique_ids(handlers)
     claims: dict[str, list[FormatHandler]] = {}
@@ -43,7 +43,7 @@ def resource_formats(handlers: Sequence[FormatHandler], prefer: Mapping[str, str
                 raise AgentConstructionError(f'Content format handler {handler.id!r} has the invalid key {key!r}')
             claims.setdefault(key, []).append(handler)
 
-    return _selected(claims, prefer)
+    return _select_handlers(claims, prefer)
 
 
 def _require_unique_ids(handlers: Sequence[SchemeHandler] | Sequence[FormatHandler]) -> None:
@@ -52,7 +52,7 @@ def _require_unique_ids(handlers: Sequence[SchemeHandler] | Sequence[FormatHandl
         raise AgentConstructionError(f'Resource handler ID {duplicates[0]!r} is registered more than once')
 
 
-def _selected[Handler: SchemeHandler | FormatHandler](
+def _select_handlers[Handler: SchemeHandler | FormatHandler](
     claims: dict[str, list[Handler]],
     prefer: Mapping[str, str],
 ) -> dict[str, Handler]:

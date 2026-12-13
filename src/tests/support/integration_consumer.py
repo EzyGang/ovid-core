@@ -16,7 +16,7 @@ from ovid_core.capabilities import (
 from ovid_core.routing import ModelRef
 
 
-def provider_capabilities() -> tuple[BaseCapability[None], ...]:
+def build_provider_capabilities() -> tuple[BaseCapability[None], ...]:
     configs = (
         ThinkingCapabilityConfig(effort='high'),
         WebSearchCapabilityConfig(allowed_domains=('example.com',)),
@@ -31,14 +31,14 @@ def provider_capabilities() -> tuple[BaseCapability[None], ...]:
     return tuple(ProviderCapability(id=config.kind, config=config) for config in configs)
 
 
-def skills_capability(directory: Path) -> SkillsCapability[None]:
+def build_skills_capability(directory: Path) -> SkillsCapability[None]:
     return SkillsCapability(
         id='agent-skills',
         config=SkillLibraryConfig(directories=(directory,), include=('code-review',)),
     )
 
 
-def integration_definition(capabilities: tuple[BaseCapability[None], ...]) -> AgentDefinition[None, str]:
+def build_integration_definition(capabilities: tuple[BaseCapability[None], ...]) -> AgentDefinition[None, str]:
     return AgentDefinition(
         model=ModelRef(name='primary'),
         deps_type=type(None),

@@ -5,7 +5,7 @@ from ovid_core.config import OvidConfig, PluginConfig
 from ovid_core.errors import AgentConstructionError, PluginError
 from ovid_core.plugins import PluginHost, PluginRegistrar, ScopedPluginRegistrar
 from ovid_core.read import ReadArguments, Resource, ResourceSpec
-from tests.support.plugin_consumer import plugin_catalog
+from tests.support.plugin_consumer import build_plugin_catalog
 from tests.support.resource_consumer import FakeFiles, FakePages, FakeScheme, read_context, read_factory, read_tool
 
 
@@ -19,10 +19,10 @@ class ResourcePlugin:
     config_model = None
 
     def register(self, registrar: ScopedPluginRegistrar) -> None:
-        registrar.resource_scheme(
+        registrar.register_resource_scheme(
             FakeScheme('acme.pr', 'pr', resource=Resource(data=PDF, content_type='application/pdf'))
         )
-        registrar.content_format(FakePages(id='acme.pages'))
+        registrar.register_content_format(FakePages(id='acme.pages'))
 
 
 async def test_plugin_handlers_serve_read_after_commit() -> None:
@@ -43,7 +43,7 @@ async def test_plugin_handlers_serve_read_after_commit() -> None:
 async def test_plugin_host_exposes_the_committed_handlers(mocker: MockerFixture) -> None:
     config = OvidConfig(plugins={'acme': PluginConfig()})
 
-    async with PluginHost.activate(config, plugin_catalog(mocker, ResourcePlugin())) as host:
+    async with PluginHost.activate(config, build_plugin_catalog(mocker, ResourcePlugin())) as host:
         schemes, formats = host.resource_schemes, host.content_formats
 
     assert [handler.id for handler in schemes] == ['acme.pr']
@@ -62,12 +62,12 @@ async def test_plugin_host_exposes_the_committed_handlers(mocker: MockerFixture)
 )
 def test_plugin_scheme_needs_a_namespaced_id_and_an_unreserved_scheme(handler: FakeScheme, message: str) -> None:
     with pytest.raises(PluginError, match=message):
-        ScopedPluginRegistrar(plugin_id='acme').resource_scheme(handler)
+        ScopedPluginRegistrar(plugin_id='acme').register_resource_scheme(handler)
 
 
 def test_plugin_format_needs_a_namespaced_id() -> None:
     with pytest.raises(PluginError, match="content format ID 'pages' must start with 'acme.'"):
-        ScopedPluginRegistrar(plugin_id='acme').content_format(FakePages())
+        ScopedPluginRegistrar(plugin_id='acme').register_content_format(FakePages())
 
 
 async def test_two_plugins_that_claim_one_scheme_need_resource_prefer() -> None:

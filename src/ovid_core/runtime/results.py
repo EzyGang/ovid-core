@@ -88,7 +88,7 @@ class PartialRunResult(_RunTranscript):
     message: str = Field(min_length=1)
 
 
-def _boundary(run_id: RunId, conversation_id: ConversationId, outcome: RunOutcome, message: str) -> AgentMessage:
+def _build_boundary(run_id: RunId, conversation_id: ConversationId, outcome: RunOutcome, message: str) -> AgentMessage:
     """Build the response that closes a partial transcript and states why the run ended."""
     return AgentMessage(
         role='response',
@@ -104,7 +104,7 @@ def _boundary(run_id: RunId, conversation_id: ConversationId, outcome: RunOutcom
 
 
 def is_boundary(message: AgentMessage) -> bool:
-    """Identify the response that closes a partial transcript by the fields that `_boundary` writes."""
+    """Identify the response that closes a partial transcript by the fields that `_build_boundary` writes."""
     return (
         message.role == 'response'
         and message.provider_name == 'ovid'
@@ -115,7 +115,7 @@ def is_boundary(message: AgentMessage) -> bool:
 
 def _with_ending(partial: PartialRunResult, *, outcome: RunOutcome, error_type: str, message: str) -> PartialRunResult:
     """Replace the ending of a partial transcript, including its boundary response."""
-    boundary = _boundary(partial.run_id, partial.conversation_id, outcome, message)
+    boundary = _build_boundary(partial.run_id, partial.conversation_id, outcome, message)
 
     return partial.model_copy(
         update={

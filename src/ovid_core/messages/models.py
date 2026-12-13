@@ -212,7 +212,7 @@ class AgentMessage(BaseModel):
         return any(part.kind == 'app_entry' for part in self.parts)
 
 
-def same_committed_message(first: AgentMessage, second: AgentMessage) -> bool:
+def is_same_committed_message(first: AgentMessage, second: AgentMessage) -> bool:
     """Compare messages, where a pruned tool result matches its original on call ID, tool name and outcome."""
     if len(first.parts) != len(second.parts) or first.model_copy(update={'parts': second.parts}) != second:
         return False
@@ -230,7 +230,7 @@ def same_committed_message(first: AgentMessage, second: AgentMessage) -> bool:
     )
 
 
-def pending_tool_calls(messages: Sequence[AgentMessage]) -> tuple[ToolCallPart, ...]:
+def find_pending_tool_calls(messages: Sequence[AgentMessage]) -> tuple[ToolCallPart, ...]:
     """Return the tool calls of the last response that have no result in a later request."""
     responses = [index for index, message in enumerate(messages) if message.role == 'response']
     if not responses:

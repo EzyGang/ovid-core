@@ -44,7 +44,7 @@ class SkillSchemeHandler:
     scheme: str = 'skill'
     spec: ResourceSpec = ResourceSpec(backing='virtual', selectors='lines', immutable=True)
 
-    def prompt_doc(self) -> str:
+    def get_prompt_doc(self) -> str:
         return (
             'reads the `SKILL.md` file of the Agent Skill `<name>` and lists the other files in its folder. '
             '`skill://<name>/<path>` reads one of these files.'
@@ -83,12 +83,12 @@ class SkillSchemeHandler:
         if requested:
             return Resource(text=text, content_type='text/markdown' if target.suffix == '.md' else 'text/plain')
 
-        listing = _other_files(name, folder.resolve())
+        listing = _list_other_files(name, folder.resolve())
         separator = '' if text.endswith('\n') or not listing else '\n'
         return Resource(text=f'{text}{separator}{listing}', content_type='text/markdown')
 
 
-def _other_files(name: str, root: Path) -> str:
+def _list_other_files(name: str, root: Path) -> str:
     """List at most 50 other regular files of a skill folder, and stop the walk after the 51st file."""
     cap = 50
     found: list[str] = []

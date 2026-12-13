@@ -14,16 +14,16 @@ class _CodexModelInfo(BaseModel):
 class CodexInstructionCatalog(BaseModel):
     models: tuple[_CodexModelInfo, ...]
 
-    def instructions_for(self, model_name: str) -> str:
-        return self._model_for(model_name).base_instructions
+    def get_instructions(self, model_name: str) -> str:
+        return self._get_model(model_name).base_instructions
 
-    def context_window_for(self, model_name: str) -> int | None:
-        return self._model_for(model_name).context_window
+    def get_context_window(self, model_name: str) -> int | None:
+        return self._get_model(model_name).context_window
 
-    def model_names(self) -> tuple[str, ...]:
+    def get_model_names(self) -> tuple[str, ...]:
         return tuple(model.slug for model in self.models)
 
-    def _model_for(self, model_name: str) -> _CodexModelInfo:
+    def _get_model(self, model_name: str) -> _CodexModelInfo:
         for model in self.models:
             if model.slug == model_name:
                 return model

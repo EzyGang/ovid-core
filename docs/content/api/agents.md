@@ -35,7 +35,7 @@ It also contains these optional booleans:
 `DefaultModelFactory` reads these values from the Pydantic AI model profile.
 A fallback route sets each value to `True` only when every candidate model sets it.
 
-`KnownModel(provider, model)` is one catalog entry returned by the default adapter's `known_models()`.
+`KnownModel(provider, model)` is one catalog entry returned by the default adapter's `get_known_models()`.
 
 ### `ModelHandle`
 
@@ -251,14 +251,14 @@ async def compact(
 
 - A `result: RunResult[Output] | DeferredRunResult` property.
   The result becomes available after complete consumption inside the context manager.
-- A `partial() -> PartialRunResult | None` method.
+- A `get_partial() -> PartialRunResult | None` method.
   It returns the transcript of a run that ended with an error or a cancellation.
 - A `steer(content: str | Sequence[UserContent]) -> str` method.
   It sends the content to the next model request of the run.
 - A `follow_up(content: str | Sequence[UserContent]) -> str` method.
   It sends the content when the model would end the run, so the model gets one more turn.
 
-`partial()` returns `None` while the run continues, after a completed or deferred run, and after a failure before the run added a message.
+`get_partial()` returns `None` while the run continues, after a completed or deferred run, and after a failure before the run added a message.
 The stream sets the partial before it raises the normalized error out of the context manager.
 Read it after the `async with` block:
 
@@ -270,7 +270,7 @@ try:
         async for event in events:
             render(event)
 except AgentRunError:
-    partial = events.partial()
+    partial = events.get_partial()
     if partial is not None:
         await store.append(partial.conversation_id, partial.messages)
     raise
@@ -282,7 +282,7 @@ The Ovid servers commit the partial for you, as [Persistence on failure](server.
 A custom `AgentRuntime` must accept both prompt types and the `resume` value.
 It must raise `AgentRunInputError` when `prompt` and `resume` are both `None`.
 It must also raise `AgentRunInputError` for a prompt together with `InterruptedRunResume`.
-A custom `AgentStream` that keeps no partial transcript returns `None` from `partial()`.
+A custom `AgentStream` that keeps no partial transcript returns `None` from `get_partial()`.
 
 `stream` also takes `journal`, a `RunJournal` from `ovid_core.persistence`.
 `OvidAgent.stream` accepts `journal=None` as the default and passes the value to its runtime.

@@ -5,11 +5,11 @@ from pydantic import JsonValue, TypeAdapter
 from pydantic_core import to_jsonable_python
 
 from ovid_core.errors import DeferredToolAnswerError
-from ovid_core.messages.models import AgentMessage, pending_tool_calls
+from ovid_core.messages.models import AgentMessage, find_pending_tool_calls
 from ovid_core.persistence import ConversationStore, DeferredToolRequestStore
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.runtime.results import DeferredRunResult, PartialRunResult, RunResult, _with_ending
-from ovid_core.server.errors import _DeferredToolsUnavailableError, _server_error_from_exception
+from ovid_core.server.errors import _build_server_error, _DeferredToolsUnavailableError
 from ovid_core.server.models import AgentRunRequest, AgentRunResponse
 from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume, InterruptedRunResume
 
@@ -17,7 +17,7 @@ from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume, I
 _JSON_VALUE_ADAPTER = TypeAdapter(JsonValue)
 
 
-async def _stored_resume(
+async def _load_stored_resume(
     store: ConversationStore | None,
     conversation_id: ConversationId,
     messages: tuple[AgentMessage, ...],
@@ -35,7 +35,7 @@ async def _stored_resume(
         raise _DeferredToolsUnavailableError
 
     record = await store.load_deferred_requests(conversation_id)
-    pending = {call.tool_call_id for call in pending_tool_calls(messages)}
+    pending = {call.tool_call_id for call in find_pending_tool_calls(messages)}
     calls = tuple(call for call in record.calls if call.tool_call_id in pending) if record is not None else ()
     if not calls or len(calls) != len(pending):
         raise DeferredToolAnswerError('The conversation has no stored pending tool calls to answer')
@@ -43,7 +43,7 @@ async def _stored_resume(
     return DeferredToolRequests(calls=calls).resume(request.answers)
 
 
-def _stopped_partial(
+def _build_stopped_partial(
     partial: PartialRunResult | None,
     error: BaseException,
     deadline: asyncio.Timeout,
@@ -52,12 +52,12 @@ def _stopped_partial(
     if partial is None or not (isinstance(error, asyncio.CancelledError) and deadline.expired()):
         return partial
 
-    failure = _server_error_from_exception(TimeoutError())
+    failure = _build_server_error(TimeoutError())
 
     return _with_ending(partial, outcome='timeout', error_type=TimeoutError.__name__, message=failure.message)
 
 
-def _response_from_result(result: RunResult[Any] | DeferredRunResult) -> AgentRunResponse:
+def _build_response_from_result(result: RunResult[Any] | DeferredRunResult) -> AgentRunResponse:
     output: JsonValue = None
     requests: DeferredToolRequests | None = None
     if isinstance(result, DeferredRunResult):

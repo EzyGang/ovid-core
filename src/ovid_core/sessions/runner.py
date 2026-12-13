@@ -24,13 +24,13 @@ class SessionHookRunner:
         self._hooks = tuple(hooks)
         self._timeout_seconds = timeout_seconds
 
-    async def on_session_start(self, context: SessionContext) -> None:
+    async def handle_session_start(self, context: SessionContext) -> None:
         for hook in self._hooks:
-            await self._notify(hook, 'on_session_start', hook.on_session_start(context))
+            await self._notify(hook, 'on_session_start', hook.handle_session_start(context))
 
-    async def on_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
+    async def handle_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
         for hook in reversed(self._hooks):
-            await self._notify(hook, 'on_session_shutdown', hook.on_session_shutdown(context, reason))
+            await self._notify(hook, 'on_session_shutdown', hook.handle_session_shutdown(context, reason))
 
     async def fork[Result](
         self,
@@ -40,7 +40,7 @@ class SessionHookRunner:
         fork: Callable[[ForkRequest], Awaitable[Result]],
     ) -> Result | ForkDecision:
         for hook in self._hooks:
-            decision = await self._decide(hook, 'before_fork', hook.before_fork(context, request))
+            decision = await self._decide(hook, 'before_fork', hook.handle_before_fork(context, request))
             if decision is not None and decision.cancel:
                 return decision
 
@@ -54,7 +54,7 @@ class SessionHookRunner:
         compact: Callable[[CompactionRequest], Awaitable[Result]],
     ) -> Result | CompactionDecision:
         for hook in self._hooks:
-            decision = await self._decide(hook, 'before_compact', hook.before_compact(context, request))
+            decision = await self._decide(hook, 'before_compact', hook.handle_before_compact(context, request))
             if decision is None:
                 continue
             if decision.cancel:
@@ -68,11 +68,11 @@ class SessionHookRunner:
             result = await compact(request)
         except Exception as error:
             for hook in self._hooks:
-                await self._notify(hook, 'on_compact_failed', hook.on_compact_failed(context, request, error))
+                await self._notify(hook, 'on_compact_failed', hook.handle_compact_failed(context, request, error))
             raise
 
         for hook in self._hooks:
-            await self._notify(hook, 'after_compact', hook.after_compact(context, request))
+            await self._notify(hook, 'after_compact', hook.handle_after_compact(context, request))
         return result
 
     async def _notify(self, hook: BaseSessionHook, phase: str, call: Awaitable[None]) -> None:

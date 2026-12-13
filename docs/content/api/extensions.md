@@ -165,7 +165,7 @@ An Ovid resume supplies no approval metadata, so the value is `None`.
 
 The context has two async methods that send events into the stream of the run:
 
-- `await context.progress(message, *, progress=None, data=None)` sends a `ToolProgressEvent`.
+- `await context.report_progress(message, *, progress=None, data=None)` sends a `ToolProgressEvent`.
 - `await context.emit(event, payload)` sends a `CapabilityEvent` with the `event` name and the JSON `payload`.
 
 Both methods call the same method of `events`.
@@ -189,7 +189,7 @@ It returns `None` when `events` is `None`, because no run can receive the conten
 
 A protocol with these methods:
 
-- `async progress(message: str, *, progress: float | None = None, data: JsonValue = None) -> None`
+- `async report_progress(message: str, *, progress: float | None = None, data: JsonValue = None) -> None`
 - `async emit(event: str, payload: JsonValue) -> None`
 - `enqueue(content: str | Sequence[UserContent], *, priority: EnqueuePriority) -> str | None`
 
@@ -216,7 +216,7 @@ class MyTool(BaseTool[Deps, ArgsModel, ResultModel]):
     defer_loading: bool = False
     presentation: ToolPresentation = ToolPresentation()
 
-    def idempotency_key(self, arguments: ArgsModel) -> str | None: ...
+    def get_idempotency_key(self, arguments: ArgsModel) -> str | None: ...
 
     async def execute(
         self,
@@ -232,7 +232,7 @@ the stable Ovid identity. Effective wire-name collisions fail deterministically.
 the exact bound Ovid tool instance, so a call from an earlier model step cannot dispatch to a later dynamic definition.
 JSON schema input remains the fallback when the provider or supported Pydantic AI API cannot advertise text grammar.
 
-`descriptor(source=..., approval=...)` returns the effective `AgentToolDescriptor` used during agent preparation.
+`build_descriptor(source=..., approval=...)` returns the effective `AgentToolDescriptor` used during agent preparation.
 The descriptor applies the effective wire name and optional agent-wide approval override.
 It also copies `effect`.
 
@@ -275,7 +275,7 @@ class ReadNoteTool(BaseTool[AppDeps, ReadNoteArgs, ReadNoteResult]):
 A tool that does not declare an effect gets `ToolEffect()`, which is `external` and `unsafe`.
 This default prevents a replay of a tool that nobody labelled.
 
-`idempotency_key(arguments)` returns `None` by default.
+`get_idempotency_key(arguments)` returns `None` by default.
 Override it to return a stable key when the tool can detect a call that it already completed.
 
 The adapter writes the effect to `ToolDefinition.metadata['ovid_effect']` as JSON, next to `ovid_approval`.
@@ -312,7 +312,7 @@ The model can then correct the call or continue with a different step.
 | The tool does not complete in `timeout_seconds`. | `failed` | `Tool '<name>' timed out after <seconds>s` | No |
 | The tool returns a value that does not match `result_type`. | `failed` | `Tool '<name>' returned an invalid result` | No |
 | The tool raises a different exception. | `failed` | `Tool '<name>' failed: <exception type>: <exception text>` | No |
-| An `after_tool` or `on_tool_error` hook raises an exception. | `failed` | `Tool call failed: hook <hook class> failed.` | No |
+| A `handle_after_tool` or `handle_tool_error` hook raises an exception. | `failed` | `Tool call failed: hook <hook class> failed.` | No |
 
 `<name>` is the tool name that the model called.
 This name is `ToolPresentation.wire_name` when the tool sets it, and the tool `id` otherwise.
@@ -391,13 +391,13 @@ The model receives the answer as the tool result.
 
 A deferral is not a failure.
 Both exceptions pause the run in the `'return'` and the `'raise'` failure modes.
-A deferral does not use the retry budget, and `on_tool_error` does not run for it.
+A deferral does not use the retry budget, and `handle_tool_error` does not run for it.
 The adapter also passes the Pydantic AI exceptions `ApprovalRequired` and `CallDeferred` through in both modes.
 
 The tool hooks run in this order:
 
-- `before_tool` runs before each start of the tool. This includes the start that raises the exception and the approved start.
-- `after_tool` runs only when the tool returns a valid result.
+- `handle_before_tool` runs before each start of the tool. This includes the start that raises the exception and the approved start.
+- `handle_after_tool` runs only when the tool returns a valid result.
 - No hook runs for a call that waits because the tool definition requires approval. That call starts only after approval.
 
 A hook can also ask for approval. It returns `RequireApproval`, as [Tool hooks](#tool-hooks) describes.
@@ -406,12 +406,12 @@ A hook can also ask for approval. It returns `RequireApproval`, as [Tool hooks](
 
 Define `id` and implement `async get_tools(context) -> Sequence[BaseTool[Deps, Any, Any]]`. Lifecycle methods have no-op defaults and may be overridden:
 
-- `for_run(context) -> Self`
-- `for_step(context) -> Self`
+- `prepare_for_run(context) -> Self`
+- `prepare_for_step(context) -> Self`
 - `__aenter__() -> Self`
 - `__aexit__(exception_type, exception, traceback) -> bool | None`
 
-`descriptor(source=..., approval=None)` returns the dynamic `AgentToolsetDescriptor` used during agent preparation.
+`build_descriptor(source=..., approval=None)` returns the dynamic `AgentToolsetDescriptor` used during agent preparation.
 Set the class attribute `approval` to declare one `ToolApproval` for all members of the toolset.
 The default is `None`, which means that the toolset declares no approval.
 When you give the `approval` keyword, the descriptor uses it instead of the class attribute.
@@ -425,9 +425,9 @@ Import `ToolCall`, `Proceed`, `Deny`, `RequireApproval`, and `ToolDecision` from
 Override any async method:
 
 ```python
-async def before_tool(self, context, call) -> ToolDecision | None: ...
-async def after_tool(self, context, call, result) -> ToolResult | None: ...
-async def on_tool_error(self, context, call, error) -> ToolResult | None: ...
+async def handle_before_tool(self, context, call) -> ToolDecision | None: ...
+async def handle_after_tool(self, context, call, result) -> ToolResult | None: ...
+async def handle_tool_error(self, context, call, error) -> ToolResult | None: ...
 ```
 
 Each default returns `None` and changes nothing.
@@ -447,7 +447,7 @@ The capability wraps the execution of each tool with `wrap_tool_execute`.
 `context` is the `ToolExecutionContext` of the call.
 The adapter builds it for every tool source.
 `context.approved` is `True` when the application approved the call.
-`context.events` is `None` in a hook, so `progress` and `emit` do nothing there.
+`context.events` is `None` in a hook, so `report_progress` and `emit` do nothing there.
 
 `call` is a `ToolCall` with these fields:
 
@@ -466,7 +466,7 @@ The adapter sets `source` with these rules:
 - `'mcp'`: the tool definition metadata has the `annotations` and `meta` keys. `MCPToolset` writes these keys for each MCP tool.
 - `'external'`: all other tools, for example passthrough, Pydantic AI Harness, and third-party plugin tools.
 
-`call.typed(args_type)` validates `arguments` with an Ovid `BaseModel` and returns the model.
+`call.parse_arguments(args_type)` validates `arguments` with an Ovid `BaseModel` and returns the model.
 It raises `ValidationError` when the arguments do not match.
 
 ```python
@@ -474,11 +474,11 @@ from ovid_core.hooks import BaseToolHook, RequireApproval, ToolCall, ToolDecisio
 
 
 class TransferLimitHook(BaseToolHook[AppDeps]):
-    async def before_tool(self, context, call: ToolCall) -> ToolDecision | None:
+    async def handle_before_tool(self, context, call: ToolCall) -> ToolDecision | None:
         if call.tool_id != 'transfer':
             return None
 
-        arguments = call.typed(TransferArgs)
+        arguments = call.parse_arguments(TransferArgs)
         if arguments.amount <= 100:
             return None
 
@@ -503,9 +503,9 @@ Thus only the agent hooks run for its tools, and `call.capability_id` names the 
 The agent hooks run first, and then the capability hooks.
 Each group runs in registration order, so the order of the hooks is deterministic.
 
-### Decisions of `before_tool`
+### Decisions of `handle_before_tool`
 
-`before_tool` runs before each start of the tool.
+`handle_before_tool` runs before each start of the tool.
 The adapter stops the chain at the first `Deny` or `RequireApproval`.
 
 | Return value | Result |
@@ -532,7 +532,7 @@ The adapter then ignores each `RequireApproval`, and the tool runs one time.
 
 ### Rewrite a result
 
-`after_tool` runs after each start of the tool that returns a result.
+`handle_after_tool` runs after each start of the tool that returns a result.
 `result` is the current `ToolResult`.
 Return a new `ToolResult` to replace the result, or return `None` to keep it.
 The next hooks receive the new result.
@@ -548,7 +548,7 @@ After a rewrite, the model receives `content` and `files`.
 
 ### Recover from a failure
 
-`on_tool_error` runs when the tool fails.
+`handle_tool_error` runs when the tool fails.
 The first hook that returns a `ToolResult` recovers the call.
 The model then receives that result with the outcome `success`.
 When no hook recovers the call, the failure continues as [Tool failure results](#tool-failure-results) describes.
@@ -561,7 +561,7 @@ When no hook recovers the call, the failure continues as [Tool failure results](
 
 In the last two cases, the original exception is `__cause__`.
 
-`on_tool_error` does not run for these conditions:
+`handle_tool_error` does not run for these conditions:
 
 - The arguments are not valid. The tool did not start.
 - A Pydantic AI `ModelRetry` or `ValidationError` asks the model to correct the call.
@@ -572,13 +572,13 @@ In the last two cases, the original exception is `__cause__`.
 
 The adapter fails closed:
 
-- An exception in `before_tool` denies the call. The message is `Tool call denied: hook <hook class> failed.`
-- An exception in `after_tool` or `on_tool_error` fails the call. The message is `Tool call failed: hook <hook class> failed.`
+- An exception in `handle_before_tool` denies the call. The message is `Tool call denied: hook <hook class> failed.`
+- An exception in `handle_after_tool` or `handle_tool_error` fails the call. The message is `Tool call failed: hook <hook class> failed.`
 - The adapter does not catch `asyncio.CancelledError`.
 
 The messages do not contain the exception text.
-After a failed `after_tool`, the original result does not go to the model.
-In the `'raise'` failure mode, a failed `after_tool` or `on_tool_error` raises `ToolExecutionError` with the message.
+After a failed `handle_after_tool`, the original result does not go to the model.
+In the `'raise'` failure mode, a failed `handle_after_tool` or `handle_tool_error` raises `ToolExecutionError` with the message.
 
 For `InterruptedRunResume`, the replay check runs outside the hooks.
 A stored answer and an UNKNOWN answer come back without a hook call.
@@ -629,7 +629,7 @@ A later run evaluates each source again and does not use the stored text.
 validates requirements and returns itself. Stateful capabilities return a frozen bound value whose contributions use
 the resolved service providers.
 
-`descriptor(source=...)` returns the `AgentCapabilityDescriptor` with the deferred-loading state and the instructions.
+`build_descriptor(source=...)` returns the `AgentCapabilityDescriptor` with the deferred-loading state and the instructions.
 Its `instructions` field contains only the static strings.
 Its `dynamic_instructions` field counts the callable instruction sources, and it defaults to `0`.
 Its `resource_schemes` field contains the scheme names, and its `content_formats` field contains the format handler IDs.
@@ -655,7 +655,7 @@ A `BaseCapability` subclass opts in to configuration with two class methods:
 
 | Method | Default | Meaning |
 | --- | --- | --- |
-| `serialization_name() -> str \| None` | `None` | The name that `CapabilitySpecConfig.type` uses. `None` keeps the type out of configuration. |
+| `get_serialization_name() -> str \| None` | `None` | The name that `CapabilitySpecConfig.type` uses. `None` keeps the type out of configuration. |
 | `from_spec(**args: JsonValue \| SecretStr) -> Self` | Calls the constructor with `args` | Builds one capability from the spec arguments. |
 
 Override `from_spec` only when the constructor needs values that JSON cannot express directly.
@@ -676,7 +676,7 @@ class TicketCapability[Deps](BaseCapability[Deps]):
     token: SecretStr | None = None
 
     @classmethod
-    def serialization_name(cls) -> str:
+    def get_serialization_name(cls) -> str:
         return 'jira.tickets'
 ```
 
@@ -732,25 +732,25 @@ These conditions raise an error:
 | `from_spec` raises an exception. The message names the type, and the error keeps the cause. | `ConfigurationError` | `prepare` |
 
 Ovid Core does not load Pydantic AI capabilities from configuration.
-Wrap a Pydantic AI capability with `pydantic_ai_capability()` in code.
+Wrap a Pydantic AI capability with `wrap_pydantic_ai_capability()` in code.
 
 ## Pydantic AI capability passthrough
 
-`pydantic_ai_capability` is the supported path for Pydantic AI and Pydantic AI Harness capabilities.
-`AgentDefinition.capabilities` takes only Ovid capabilities. Import `pydantic_ai_capability` from
+`wrap_pydantic_ai_capability` is the supported path for Pydantic AI and Pydantic AI Harness capabilities.
+`AgentDefinition.capabilities` takes only Ovid capabilities. Import `wrap_pydantic_ai_capability` from
 `ovid_core.adapters.pydantic_ai`. It accepts a Pydantic AI `AbstractCapability` and returns an Ovid `BaseCapability` that
 the default compiler recognizes:
 
 ```python
 from pydantic_ai_harness.planning import Planning
 
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_native.search import SearchCapability
 
 
 capabilities = (
     SearchCapability[AppDependencies](),
-    pydantic_ai_capability(Planning()),
+    wrap_pydantic_ai_capability(Planning()),
 )
 ```
 
@@ -762,7 +762,7 @@ The descriptor of the returned capability lists the static instruction strings o
 instruction functions in `dynamic_instructions`.
 
 An always-available capability without an explicit ID receives a stable snake-case class ID. Ovid does not change the
-source capability. `pydantic_ai_capability` wraps it in an upstream `WrapperCapability` that has the generated ID, and the
+source capability. `wrap_pydantic_ai_capability` wraps it in an upstream `WrapperCapability` that has the generated ID, and the
 tools of the source capability carry that ID as their capability ID. Deferred capabilities require an explicit upstream
 ID because message history must refer to a stable value. Explicit IDs must be non-empty and trimmed. Ovid rejects
 collisions between passthrough and Ovid capability IDs.
@@ -851,8 +851,8 @@ identity: RelayIdentity
 set_delivery_handler(handler: RelayDeliveryHandler | None) -> None
 await send(recipient, content, reply_to=None) -> RelayReceipt
 await wait(sender=None, reply_to=None, timeout_seconds=None) -> RelayMessage | None
-await pending(retain=False) -> tuple[RelayMessage, ...]
-await contacts() -> tuple[RelayContact, ...]
+await read_pending(retain=False) -> tuple[RelayMessage, ...]
+await list_contacts() -> tuple[RelayContact, ...]
 ```
 
 `RelayDeliveryHandler` is an async callable from `RelayMessage` to `RelayDisposition.ACKNOWLEDGE` or
@@ -860,7 +860,7 @@ await contacts() -> tuple[RelayContact, ...]
 An active matching `wait` takes precedence. Handler work is asynchronous to sender acceptance.
 
 `InMemoryRelay(capacity=100)` is an explicit process-local network.
-Call synchronous `connection(identity, delivery_handler=None)` for each unique identity.
+Call synchronous `create_connection(identity, delivery_handler=None)` for each unique identity.
 Connections from the same instance can communicate.
 Connections from separate instances cannot communicate.
 Each mailbox has a fixed capacity.

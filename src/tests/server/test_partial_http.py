@@ -16,9 +16,16 @@ from ovid_core.messages import AgentMessage
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, create_ag_ui_app, create_agent_app
-from tests.server.server_helpers import allow, server_client
+from tests.server.server_helpers import allow, open_server_client
 from tests.support.deferred_consumer import SafeTool
-from tests.support.partial_consumer import AppendOnlyStore, WaitingTool, registration, returned_calls, shape, tool_call
+from tests.support.partial_consumer import (
+    AppendOnlyStore,
+    WaitingTool,
+    build_registration,
+    build_tool_call,
+    count_returned_calls,
+    get_shape,
+)
 
 
 _HEADERS = {'Authorization': 'Bearer allowed'}
@@ -59,7 +66,7 @@ async def test_native_http_partial_commit_finishes_before_next_run_on_conversati
     store = InMemoryConversationStore()
     commit = store.commit
 
-    async def slow_commit(
+    async def commit_slowly(
         conversation_id: ConversationId,
         messages: tuple[AgentMessage, ...],
         history: tuple[AgentMessage, ...],
@@ -69,11 +76,11 @@ async def test_native_http_partial_commit_finishes_before_next_run_on_conversati
             await release.wait()
         await commit(conversation_id, messages, history)
 
-    mocker.patch.object(store, 'commit', side_effect=slow_commit)
-    app = create_agent_app(agents=(await registration(stream),), authorize=allow, store=store)
+    mocker.patch.object(store, 'commit', side_effect=commit_slowly)
+    app = create_agent_app(agents=(await build_registration(stream),), authorize=allow, store=store)
     conversation_id = ConversationId.new()
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         first = asyncio.create_task(_post(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id)))
         await entered.wait()
         busy = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
@@ -100,17 +107,17 @@ async def test_native_http_partial_commit_finishes_before_next_run_on_conversati
 async def test_ag_ui_persists_partial_transcript(store_type: Callable[[], ConversationStore]) -> None:
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[DeltaToolCalls]:
         del info
-        if returned_calls(messages):
+        if count_returned_calls(messages):
             raise ModelAPIError('partial', 'provider down')
-        yield tool_call('safe', 'c1')
+        yield build_tool_call('safe', 'c1')
 
     store = store_type()
-    app = create_ag_ui_app(agents=(await registration(stream, (SafeTool(),)),), authorize=allow, store=store)
-    async with server_client(app) as client:
+    app = create_ag_ui_app(agents=(await build_registration(stream, (SafeTool(),)),), authorize=allow, store=store)
+    async with open_server_client(app) as client:
         response = await client.post('/agents/writer', headers=_HEADERS, json=_AG_UI_BODY)
 
     assert '"type":"RUN_ERROR"' in response.text
-    assert shape(await store.load(_AG_UI_CONVERSATION_ID)) == [
+    assert get_shape(await store.load(_AG_UI_CONVERSATION_ID)) == [
         ('request', 'complete', ('user_prompt:Write.',)),
         ('response', 'complete', ('call:c1',)),
         ('request', 'complete', ('return:c1:success',)),
@@ -121,20 +128,20 @@ async def test_ag_ui_persists_partial_transcript(store_type: Callable[[], Conver
 async def test_ag_ui_cancellation_during_tool_persists_partial_transcript() -> None:
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[DeltaToolCalls]:
         del messages, info
-        yield tool_call('wait', 'c1')
+        yield build_tool_call('wait', 'c1')
 
     tool = WaitingTool()
     store = InMemoryConversationStore()
-    app = create_ag_ui_app(agents=(await registration(stream, (tool,)),), authorize=allow, store=store)
+    app = create_ag_ui_app(agents=(await build_registration(stream, (tool,)),), authorize=allow, store=store)
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         request = asyncio.create_task(client.post('/agents/writer', headers=_HEADERS, json=_AG_UI_BODY))
         await tool.started.wait()
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
             await request
 
-    assert shape(await store.load(_AG_UI_CONVERSATION_ID)) == [
+    assert get_shape(await store.load(_AG_UI_CONVERSATION_ID)) == [
         ('request', 'complete', ('user_prompt:Write.',)),
         ('response', 'complete', ('call:c1',)),
         ('request', 'interrupted', ()),

@@ -61,8 +61,8 @@ async def refresh_codex_tokens(
     )
 
 
-def codex_account_id(tokens: CodexTokens) -> str:
-    claims = _jwt_claims(tokens.id_token)
+def get_codex_account_id(tokens: CodexTokens) -> str:
+    claims = _decode_jwt_claims(tokens.id_token)
     auth = claims.get(_AUTH_CLAIM)
     if not isinstance(auth, Mapping):
         raise CodexAuthError('Codex identity token does not contain an account')
@@ -74,8 +74,8 @@ def codex_account_id(tokens: CodexTokens) -> str:
     return account_id
 
 
-def codex_expires_soon(token: SecretStr, refresh_window_seconds: float) -> bool:
-    claims = _jwt_claims(token)
+def is_codex_token_expiring_soon(token: SecretStr, refresh_window_seconds: float) -> bool:
+    claims = _decode_jwt_claims(token)
     expiration = claims.get('exp')
     if not isinstance(expiration, int) or isinstance(expiration, bool):
         raise CodexAuthError('Codex access token does not contain an expiration')
@@ -83,7 +83,7 @@ def codex_expires_soon(token: SecretStr, refresh_window_seconds: float) -> bool:
     return expiration <= time.time() + refresh_window_seconds
 
 
-def _jwt_claims(token: SecretStr) -> dict[str, JsonValue]:
+def _decode_jwt_claims(token: SecretStr) -> dict[str, JsonValue]:
     try:
         payload = token.get_secret_value().split('.')[1]
         decoded = base64.urlsafe_b64decode(f'{payload}{"=" * (-len(payload) % 4)}')

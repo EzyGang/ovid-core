@@ -127,7 +127,7 @@ They do not contain:
 
 Applications render these interactions and provide concrete credential stores.
 
-`default_provider_registry` automatically includes:
+`create_default_provider_registry` automatically includes:
 
 - every Pydantic AI model provider whose installed adapter accepts an API key
 - Codex browser and device authentication
@@ -144,7 +144,7 @@ Provider modules own provider-specific behavior.
 
 The registry and application surfaces contain no provider-specific dispatch.
 
-`default_provider_registry` and `codex_subscription_provider_definition` require `http_client: httpx2.AsyncClient`.
+`create_default_provider_registry` and `create_codex_subscription_provider_definition` require `http_client: httpx2.AsyncClient`.
 The Codex browser flow uses this client to submit the callback URL.
 The Claude browser flow uses the same client.
 

@@ -68,8 +68,8 @@ class ScopedPluginRegistrar:
         self._startup: list[PluginCallback] = []
         self._shutdown: list[PluginCallback] = []
 
-    def capability(self, capability: BaseCapability[Any] | CapabilityFactory) -> None:
-        identifier = self._namespaced(capability.id, kind='capability')
+    def register_capability(self, capability: BaseCapability[Any] | CapabilityFactory) -> None:
+        identifier = self._require_namespace(capability.id, kind='capability')
         requirements = capability.requirements
         builder = partial(self._build, capability)
         self._stage(
@@ -79,61 +79,61 @@ class ScopedPluginRegistrar:
         )
         self._capability_ids.append(identifier)
 
-    def capability_type(self, capability_type: type[BaseCapability[Any]]) -> None:
-        name = capability_type.serialization_name()
+    def register_capability_type(self, capability_type: type[BaseCapability[Any]]) -> None:
+        name = capability_type.get_serialization_name()
         if name is None:
             message = (
                 f'Plugin {self._plugin_id!r} capability type {capability_type.__qualname__!r} has no serialization name'
             )
             raise PluginError(message, plugin_id=self._plugin_id, phase='register')
 
-        self._namespaced(name, kind='capability type')
+        self._require_namespace(name, kind='capability type')
         self._capability_types.append(capability_type)
 
-    def skills(self, path: Path) -> None:
+    def register_skills(self, path: Path) -> None:
         self._skill_directories.append(path)
 
-    def resource_scheme(self, handler: SchemeHandler) -> None:
-        self._namespaced(handler.id, kind='resource scheme')
+    def register_resource_scheme(self, handler: SchemeHandler) -> None:
+        self._require_namespace(handler.id, kind='resource scheme')
         if handler.scheme in RESERVED_SCHEMES:
             message = f'Plugin {self._plugin_id!r} cannot register the reserved scheme {handler.scheme!r}'
             raise PluginError(message, plugin_id=self._plugin_id, phase='register')
 
         self._resource_schemes.append(handler)
 
-    def content_format(self, handler: FormatHandler) -> None:
-        self._namespaced(handler.id, kind='content format')
+    def register_content_format(self, handler: FormatHandler) -> None:
+        self._require_namespace(handler.id, kind='content format')
         self._content_formats.append(handler)
 
-    def service_provider(self, *, id: str, factory: ServiceProviderBuilder) -> None:
-        identifier = self._namespaced(id, kind='service provider')
+    def register_service_provider(self, *, id: str, factory: ServiceProviderBuilder) -> None:
+        identifier = self._require_namespace(id, kind='service provider')
         self._stage(
             lambda registrar: registrar.register_service_provider_factory(
                 id=identifier,
-                factory=lambda *, context, config: factory(context=self._scoped(context), config=config),
+                factory=lambda *, context, config: factory(context=self._scope_context(context), config=config),
             )
         )
 
-    def service_configurator(self, *, id: str, provider_id: str, factory: ServiceConfiguratorBuilder) -> None:
-        identifier = self._namespaced(id, kind='service configurator')
+    def register_service_configurator(self, *, id: str, provider_id: str, factory: ServiceConfiguratorBuilder) -> None:
+        identifier = self._require_namespace(id, kind='service configurator')
         self._stage(
             lambda registrar: registrar.register_service_configurator_factory(
                 id=identifier,
                 provider_id=provider_id,
                 factory=lambda binding, *, context, config: factory(
-                    binding, context=self._scoped(context), config=config
+                    binding, context=self._scope_context(context), config=config
                 ),
             )
         )
         self._service_configurator_ids.append(identifier)
 
-    def session_hooks(self, *hooks: BaseSessionHook) -> None:
+    def register_session_hooks(self, *hooks: BaseSessionHook) -> None:
         self._session_hooks.extend(hooks)
 
-    def on_startup(self, callback: PluginCallback) -> None:
+    def register_startup_callback(self, callback: PluginCallback) -> None:
         self._startup.append(callback)
 
-    def on_shutdown(self, callback: PluginCallback) -> None:
+    def register_shutdown_callback(self, callback: PluginCallback) -> None:
         self._shutdown.append(callback)
 
     def commit(self, registrar: PluginRegistrar) -> PluginActivation:
@@ -157,7 +157,7 @@ class ScopedPluginRegistrar:
         register(self._staged)
         self._pending.append(register)
 
-    def _namespaced(self, identifier: str, *, kind: str) -> str:
+    def _require_namespace(self, identifier: str, *, kind: str) -> str:
         prefix = f'{self._plugin_id}.'
         if identifier.startswith(prefix) and identifier != prefix:
             return identifier
@@ -165,7 +165,7 @@ class ScopedPluginRegistrar:
         message = f'Plugin {self._plugin_id!r} {kind} ID {identifier!r} must start with {prefix!r}'
         raise PluginError(message, plugin_id=self._plugin_id, phase='register')
 
-    def _scoped(self, context: PluginActivationContext) -> PluginActivationContext:
+    def _scope_context(self, context: PluginActivationContext) -> PluginActivationContext:
         return replace(context, configuration=self._configuration)
 
     def _build(
@@ -177,7 +177,7 @@ class ScopedPluginRegistrar:
         if isinstance(capability, BaseCapability):
             return capability
 
-        built = capability.create(context=self._scoped(context))
+        built = capability.create(context=self._scope_context(context))
         if built.id != capability.id:
             message = f'Plugin {self._plugin_id!r} capability factory {capability.id!r} built {built.id!r}'
             raise PluginError(message, plugin_id=self._plugin_id)

@@ -36,7 +36,7 @@ async def _allow(context: RequestContext, agent_id: str) -> AuthorizationResult:
     return AuthorizationResult(allowed=True, principal='user-1')
 
 
-def _runtime(
+def _build_runtime(
     registration: AgentRegistration[AgentDependencies, str],
     store: InMemoryConversationStore,
 ) -> _AgentServerRuntime:
@@ -55,7 +55,7 @@ async def test_server_starts_each_conversation_once_and_shuts_each_down_on_close
     first_hook = RecordingSessionHook('a', events)
     hooks = (first_hook, RecordingSessionHook('b', events, failing=frozenset({'start'})))
     registration = replace(await build_registration(), session_hooks=hooks, session_services=services)
-    runtime = _runtime(registration, InMemoryConversationStore())
+    runtime = _build_runtime(registration, InMemoryConversationStore())
     first, second = ConversationId.new(), ConversationId.new()
 
     await _run(runtime, AgentRunRequest(prompt='Write.', conversation_id=first))
@@ -85,8 +85,8 @@ async def test_refused_duplicate_request_starts_no_session() -> None:
     store = InMemoryConversationStore()
     registration = await build_registration()
     request = AgentRunRequest(prompt='Write.', conversation_id=ConversationId.new(), client_request_id='key')
-    await _run(_runtime(registration, store), request)
-    hooked = _runtime(replace(registration, session_hooks=(RecordingSessionHook('a', events),)), store)
+    await _run(_build_runtime(registration, store), request)
+    hooked = _build_runtime(replace(registration, session_hooks=(RecordingSessionHook('a', events),)), store)
 
     with pytest.raises(_DuplicateRequestError):
         await _run(hooked, request)
@@ -100,24 +100,28 @@ async def test_close_shuts_sessions_down_after_the_active_runs_end() -> None:
     operations: list[_ActiveRun] = []
     finished: list[bool] = []
 
-    async def blocked_stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+    async def stream_until_blocked(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
         del messages, info
         started.set()
         await asyncio.Event().wait()
         yield 'never'
 
     class ObservingHook(BaseSessionHook):
-        async def on_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
+        async def handle_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
             finished.append(operations[0].done.done())
 
     async def send(event: AgentEvent | AgentRunResponse | ServerErrorResponse) -> None:
         del event
 
-    registration = await build_registration(model=FunctionModel(stream_function=blocked_stream, model_name='server'))
-    runtime = _runtime(replace(registration, session_hooks=(ObservingHook(),)), InMemoryConversationStore())
+    registration = await build_registration(
+        model=FunctionModel(stream_function=stream_until_blocked, model_name='server')
+    )
+    runtime = _build_runtime(replace(registration, session_hooks=(ObservingHook(),)), InMemoryConversationStore())
 
     async def execute(operation: _ActiveRun) -> None:
-        await runtime.events('writer', AgentRunRequest(prompt='Wait.'), _CONTEXT, send=send, operation=operation)
+        await runtime.send_run_events(
+            'writer', AgentRunRequest(prompt='Wait.'), _CONTEXT, send=send, operation=operation
+        )
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
         operations.append(runtime.runs.start('writer', None, tasks, execute))

@@ -7,7 +7,7 @@ from ovid_core.codex._device import _DeviceAuthorization, _DeviceLoginFlow
 from ovid_core.codex._oauth import exchange_authorization_code
 from ovid_core.codex.keyring import KeyringCodexTokenStore
 from ovid_core.codex.models import CodexOAuthConfig, CodexTokens
-from ovid_core.codex.tokens import CODEX_ERRORS, codex_expires_soon, refresh_codex_tokens
+from ovid_core.codex.tokens import CODEX_ERRORS, is_codex_token_expiring_soon, refresh_codex_tokens
 from ovid_core.errors import CodexAuthError
 from ovid_core.oauth.login import BrowserLogin, OAuthLogin
 from ovid_core.oauth.pkce import PkceSecrets
@@ -39,14 +39,14 @@ class CodexAuth(OAuthService[CodexTokens, CodexOAuthConfig]):
         return await self._start_login(create)
 
     @classmethod
-    def _default_config(cls) -> CodexOAuthConfig:
+    def _get_default_config(cls) -> CodexOAuthConfig:
         return CodexOAuthConfig()
 
     @classmethod
-    def _keyring_store(cls, *, service: str, account: str) -> KeyringCodexTokenStore:
+    def _create_keyring_store(cls, *, service: str, account: str) -> KeyringCodexTokenStore:
         return KeyringCodexTokenStore(service=service, account=account)
 
-    def _authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str:
+    def _build_authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str:
         query = urlencode(
             {
                 'response_type': 'code',
@@ -74,8 +74,8 @@ class CodexAuth(OAuthService[CodexTokens, CodexOAuthConfig]):
     async def _refresh_tokens(self, tokens: CodexTokens) -> CodexTokens:
         return await refresh_codex_tokens(http_client=self._client, config=self._config, tokens=tokens)
 
-    def _expires_soon(self, tokens: CodexTokens) -> bool:
-        return codex_expires_soon(tokens.access_token, self._config.refresh_window_seconds)
+    def _is_expiring_soon(self, tokens: CodexTokens) -> bool:
+        return is_codex_token_expiring_soon(tokens.access_token, self._config.refresh_window_seconds)
 
 
 class CodexBrowserLogin(BrowserLogin[CodexTokens]):

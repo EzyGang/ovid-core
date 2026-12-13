@@ -19,9 +19,13 @@ from pytest_mock import MockerFixture
 
 import tests.support.integration_consumer as consumer
 from ovid_core import AgentConstructionError, MessageCodec, SkillLibraryConfig, SkillsCapability
-from ovid_core.adapters.pydantic_ai import adapt_integration_capability, message_from_pydantic, message_to_pydantic
+from ovid_core.adapters.pydantic_ai import (
+    adapt_integration_capability,
+    convert_message_from_pydantic,
+    convert_message_to_pydantic,
+)
 from ovid_core.messages import CapabilityLoadCallPart, CapabilityLoadReturnPart, OpaqueResponsePart
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 def write_skill(directory: Path, name: str, description: str, body: str) -> None:
@@ -33,7 +37,7 @@ def write_skill(directory: Path, name: str, description: str, body: str) -> None
     )
 
 
-async def run_leaves(adapted: AbstractCapability[None]) -> list[AbstractCapability[None]]:
+async def collect_run_leaves(adapted: AbstractCapability[None]) -> list[AbstractCapability[None]]:
     leaves: list[AbstractCapability[None]] = []
     context = RunContext[None](deps=None, model=TestModel(), usage=RunUsage())
 
@@ -62,7 +66,7 @@ async def test_skill_library_order_resolves_conflicts_before_selection(tmp_path:
     adapted = adapt(source)
 
     with pytest.warns(UserWarning, match="skill name 'code-review' is already taken"):
-        leaves = await run_leaves(adapted)
+        leaves = await collect_run_leaves(adapted)
 
     assert adapted.id == 'layered-skills'
     assert [leaf.id for leaf in leaves] == ['code-review', 'release-notes']
@@ -72,8 +76,8 @@ async def test_skill_library_order_resolves_conflicts_before_selection(tmp_path:
 async def test_skill_libraries_select_validated_deferred_capabilities(tmp_path: Path) -> None:
     write_skill(tmp_path, 'code-review', 'Review code.', 'Inspect correctness.')
     write_skill(tmp_path, 'release-notes', 'Write release notes.', 'Summarize changes.')
-    source = consumer.skills_capability(tmp_path)
-    leaves = await run_leaves(adapt(source))
+    source = consumer.build_skills_capability(tmp_path)
+    leaves = await collect_run_leaves(adapt(source))
 
     assert source.defer_loading is True
     assert [(leaf.id, leaf.description, leaf.defer_loading) for leaf in leaves] == [
@@ -90,7 +94,7 @@ async def test_skill_libraries_select_validated_deferred_capabilities(tmp_path: 
         config=SkillLibraryConfig(directories=(tmp_path,), include=('missing',)),
     )
     with pytest.raises(AgentConstructionError, match='construction failed') as failure:
-        await run_leaves(adapt(unknown))
+        await collect_run_leaves(adapt(unknown))
 
     assert isinstance(failure.value.__cause__, ValueError)
     assert 'Unknown skill in include: missing' in str(failure.value.__cause__)
@@ -99,7 +103,7 @@ async def test_skill_libraries_select_validated_deferred_capabilities(tmp_path: 
         id='excluded-skills',
         config=SkillLibraryConfig(directories=(tmp_path,), exclude=('release-notes',)),
     )
-    excluded_leaves = await run_leaves(adapt(excluded))
+    excluded_leaves = await collect_run_leaves(adapt(excluded))
 
     assert [leaf.id for leaf in excluded_leaves] == ['code-review']
 
@@ -117,7 +121,7 @@ async def test_relative_skill_library_resolves_from_build_working_directory(
     adapted = adapt(source)
     working_directory.return_value = tmp_path / 'elsewhere'
 
-    leaves = await run_leaves(adapted)
+    leaves = await collect_run_leaves(adapted)
 
     assert [leaf.id for leaf in leaves] == ['code-review']
 
@@ -155,8 +159,8 @@ async def test_skill_loading_round_trips_and_continues_from_normalized_history(t
         )
 
     model = FunctionModel(respond, model_name='skills')
-    definition = consumer.integration_definition((consumer.skills_capability(tmp_path),))
-    agent = await agent_factory({'primary': model}).build(definition)
+    definition = consumer.build_integration_definition((consumer.build_skills_capability(tmp_path),))
+    agent = await create_agent_factory({'primary': model}).build(definition)
     first = await agent.run('Review this.', deps=None)
     codec = MessageCodec()
     history = tuple(codec.decode(codec.encode(message)) for message in first.messages)
@@ -175,7 +179,7 @@ async def test_skill_adapter_rejects_invalid_library_and_keeps_invalid_capabilit
         id='missing-skills',
         config=SkillLibraryConfig(directories=(tmp_path / 'missing',)),
     )
-    agent = await agent_factory({'primary': TestModel()}).build(consumer.integration_definition((source,)))
+    agent = await create_agent_factory({'primary': TestModel()}).build(consumer.build_integration_definition((source,)))
     with pytest.raises(AgentConstructionError, match='construction failed') as failure:
         await agent.run('Review this.', deps=None)
 
@@ -186,7 +190,7 @@ async def test_skill_adapter_rejects_invalid_library_and_keeps_invalid_capabilit
         parts=(LoadCapabilityCallPart(args=None, tool_call_id='missing-id'),),
         usage=RequestUsage(),
     )
-    normalized = message_from_pydantic(upstream)
+    normalized = convert_message_from_pydantic(upstream)
 
     assert [type(part) for part in normalized.parts] == [OpaqueResponsePart]
-    assert message_to_pydantic(normalized).parts == upstream.parts
+    assert convert_message_to_pydantic(normalized).parts == upstream.parts

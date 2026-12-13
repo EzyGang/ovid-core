@@ -15,7 +15,7 @@ from ovid_core.messages import BinaryContent, ToolReturnPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import RunResult
 from ovid_core.tools import ToolResult
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.tool_result_consumer import FixedResultTool
 
 
@@ -23,7 +23,7 @@ _FULL = '\n'.join(f'line {index}' for index in range(300))
 _IMAGE = BinaryContent(data=base64.b64encode(b'\x89PNG\r\n\x1a\n'), media_type='image/png')
 
 
-def _tool_return(message: ModelMessage) -> PydanticToolReturnPart:
+def _get_tool_return(message: ModelMessage) -> PydanticToolReturnPart:
     assert isinstance(message, ModelRequest)
     part = message.parts[0]
     assert isinstance(part, PydanticToolReturnPart)
@@ -40,7 +40,7 @@ async def test_spilled_tool_result_reaches_the_model_as_a_preview_and_reads_back
         tool_names.append([tool.name for tool in info.function_tools])
         if len(messages) == 1:
             return ModelResponse(parts=(ToolCallPart('report', {}, tool_call_id='call-1'),))
-        returns.append(_tool_return(messages[-1]))
+        returns.append(_get_tool_return(messages[-1]))
         if len(messages) == 3:
             handle = re.search(r'handle[^\w/]*([\w./-]+)', returns[0].model_response_str())
             assert handle is not None
@@ -67,7 +67,7 @@ async def test_spilled_tool_result_reaches_the_model_as_a_preview_and_reads_back
         output_type=str,
         capabilities=(report, limits),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     result = await agent.run('Report.', deps=None)
 

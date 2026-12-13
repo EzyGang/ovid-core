@@ -14,9 +14,19 @@ from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.settings import ModelSettings
 
-from ovid_core.adapters.pydantic_ai._claude_http import SESSION_HEADER, _ClaudeHttpxAuth, _ClaudeTransport, error_code
-from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, subscription_provider_option
-from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _context_window, _get_capabilities, known_models
+from ovid_core.adapters.pydantic_ai._claude_http import (
+    SESSION_HEADER,
+    _ClaudeHttpxAuth,
+    _ClaudeTransport,
+    get_error_code,
+)
+from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, build_subscription_provider_option
+from ovid_core.adapters.pydantic_ai.models import (
+    DefaultModelFactory,
+    _get_capabilities,
+    _get_context_window,
+    get_known_models,
+)
 from ovid_core.claude.auth import ClaudeAuth
 from ovid_core.claude.identity import ClaudeCodeIdentity
 from ovid_core.config.models import ModelConfig
@@ -59,12 +69,12 @@ class ClaudeSubscriptionModelFactory:
         self._model_revision: int | None = None
         self._model_lock = asyncio.Lock()
 
-    async def provider_options(self) -> ModelProviderOption:
-        model_names = await self._listed_model_names() or tuple(
-            sorted(model.model for model in known_models() if model.provider == 'anthropic')
+    async def load_provider_options(self) -> ModelProviderOption:
+        model_names = await self._list_model_names() or tuple(
+            sorted(model.model for model in get_known_models() if model.provider == 'anthropic')
         )
 
-        return subscription_provider_option(_PROVIDER, model_names)
+        return build_subscription_provider_option(_PROVIDER, model_names)
 
     async def build(self, *, model_id: str, config: ModelConfig) -> ModelHandle:
         if config.provider != _PROVIDER:
@@ -73,7 +83,7 @@ class ClaudeSubscriptionModelFactory:
         client = AsyncAnthropic(
             auth_token='claude-oauth',
             base_url=self._config.api_base_url,
-            http_client=self._http_client(),
+            http_client=self._create_http_client(),
             max_retries=0,
         )
         runtime = _ClaudeModel(
@@ -87,26 +97,26 @@ class ClaudeSubscriptionModelFactory:
             model_name=runtime.model_name,
             capabilities=_get_capabilities(runtime, image_input=config.image_input),
             runtime=runtime,
-            context_window=_context_window(runtime),
+            context_window=_get_context_window(runtime),
         )
 
-    def _http_client(self) -> httpx2.AsyncClient:
+    def _create_http_client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
             auth=_ClaudeHttpxAuth(self._auth, self._identity),
             transport=_ClaudeTransport(self._backend_transport or httpx2.AsyncHTTPTransport()),
         )
 
-    async def _listed_model_names(self) -> tuple[str, ...]:
+    async def _list_model_names(self) -> tuple[str, ...]:
         async with self._model_lock:
-            revision = await self._auth._credential_revision()
+            revision = await self._auth._get_credential_revision()
             if not self._model_names or revision != self._model_revision:
-                self._model_names = await self._fetched_model_names()
+                self._model_names = await self._fetch_model_names()
                 self._model_revision = revision
             return self._model_names
 
-    async def _fetched_model_names(self) -> tuple[str, ...]:
+    async def _fetch_model_names(self) -> tuple[str, ...]:
         try:
-            async with self._http_client() as http_client:
+            async with self._create_http_client() as http_client:
                 response = await http_client.get(f'{self._config.api_base_url}/v1/models', params={'limit': 1000})
             if response.status_code in {401, 403}:
                 raise ClaudeAuthError('The Claude subscription rejected the model list request')
@@ -125,7 +135,7 @@ class _ClaudeModel(ClientClosingModel, AnthropicModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        with _provider_error_codes():
+        with _copy_provider_error_codes():
             return await super().request(messages, model_settings, model_request_parameters)
 
     @asynccontextmanager
@@ -140,16 +150,16 @@ class _ClaudeModel(ClientClosingModel, AnthropicModel):
         if run_context is not None and run_context.conversation_id is not None:
             headers = {**(model_settings or {}).get('extra_headers', {}), SESSION_HEADER: run_context.conversation_id}
             settings = cast(ModelSettings, {**(model_settings or {}), 'extra_headers': headers})
-        with _provider_error_codes():
+        with _copy_provider_error_codes():
             async with super().request_stream(messages, settings, model_request_parameters, run_context) as stream:
                 yield stream
 
 
 @contextmanager
-def _provider_error_codes() -> Generator[None]:
+def _copy_provider_error_codes() -> Generator[None]:
     """Copy the error code of the Claude error body, because Pydantic AI reads none for Anthropic."""
     try:
         yield
     except ModelHTTPError as error:
-        error.provider_error_code = error_code(error.body)
+        error.provider_error_code = get_error_code(error.body)
         raise

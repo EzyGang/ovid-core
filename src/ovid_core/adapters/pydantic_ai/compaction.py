@@ -9,10 +9,14 @@ from pydantic_ai.messages import CompactionPart, ModelMessage
 from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.compaction import SummarizingCompaction, compact_now, estimate_token_count
 
-from ovid_core.adapters.pydantic_ai.messages import keep_app_entries, message_from_pydantic, messages_to_pydantic
+from ovid_core.adapters.pydantic_ai.messages import (
+    convert_message_from_pydantic,
+    convert_messages_to_pydantic,
+    keep_app_entries,
+)
 from ovid_core.adapters.pydantic_ai.models import _resolve_model
-from ovid_core.adapters.pydantic_ai.routing import _route_primary
-from ovid_core.adapters.pydantic_ai.usage import aggregate_usage_from_pydantic
+from ovid_core.adapters.pydantic_ai.routing import _get_route_primary
+from ovid_core.adapters.pydantic_ai.usage import convert_aggregate_usage_from_pydantic
 from ovid_core.compaction.capability import CompactionCapability, SummaryAugmenter
 from ovid_core.compaction.models import CompactionResult
 from ovid_core.errors import AgentConstructionError
@@ -47,26 +51,26 @@ class OvidSummarizingCompaction[Deps](SummarizingCompaction[Deps]):
 
     async def compact(self, messages: list[ModelMessage], ctx: RunContext[Deps]) -> list[ModelMessage]:
         if not self.in_run:
-            return await self._summarized(messages, ctx)
+            return await self._summarize_messages(messages, ctx)
 
         await ctx.emit(CompactionStartedEvent(messages=len(messages), tokens=estimate_token_count(messages)))
         usage = RunUsage()
-        compacted = await self._summarized(messages, replace(ctx, usage=usage))
+        compacted = await self._summarize_messages(messages, replace(ctx, usage=usage))
         completed = CompactionCompletedEvent(
-            tokens=estimate_token_count(compacted), usage=aggregate_usage_from_pydantic(usage)
+            tokens=estimate_token_count(compacted), usage=convert_aggregate_usage_from_pydantic(usage)
         )
         await ctx.emit(completed)
 
         return compacted
 
-    async def _summarized(self, messages: list[ModelMessage], ctx: RunContext[Deps]) -> list[ModelMessage]:
+    async def _summarize_messages(self, messages: list[ModelMessage], ctx: RunContext[Deps]) -> list[ModelMessage]:
         strategy = self
         if self.summarizer is not None:
             strategy = copy.copy(self)
-            strategy.model = _route_primary(await _resolve_model(self.summarizer))
+            strategy.model = _get_route_primary(await _resolve_model(self.summarizer))
         summarized = await super(OvidSummarizingCompaction, strategy).compact(messages, ctx)
 
-        return _augmented(messages, summarized, self.augmenters)
+        return _augment_summary(messages, summarized, self.augmenters)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,9 +83,9 @@ class ManualCompaction:
     async def __call__(self, messages: tuple[AgentMessage, ...], *, instructions: str | None) -> CompactionResult:
         strategy = copy.copy(self.strategy)
         strategy.in_run = False
-        sent = list(messages_to_pydantic(messages))
+        sent = list(convert_messages_to_pydantic(messages))
         usage = RunUsage()
-        model = _route_primary(await _resolve_model(self.model))
+        model = _get_route_primary(await _resolve_model(self.model))
 
         compacted = await compact_now(strategy, sent, model=model, focus=instructions, usage=usage)
 
@@ -89,7 +93,7 @@ class ManualCompaction:
             history=keep_app_entries(messages, sent, compacted),
             tokens_before=estimate_token_count(sent),
             tokens_after=estimate_token_count(compacted),
-            usage=aggregate_usage_from_pydantic(usage),
+            usage=convert_aggregate_usage_from_pydantic(usage),
         )
 
 
@@ -117,7 +121,9 @@ def adapt_compaction_capability[Deps](source: CompactionCapability[Deps]) -> Ovi
     )
 
 
-def manual_compaction(capabilities: Sequence[AbstractCapability[Any]], model: ModelHandle) -> ManualCompaction | None:
+def find_manual_compaction(
+    capabilities: Sequence[AbstractCapability[Any]], model: ModelHandle
+) -> ManualCompaction | None:
     strategies = [capability for capability in capabilities if isinstance(capability, OvidSummarizingCompaction)]
     if len(strategies) > 1:
         raise AgentConstructionError('an agent accepts only one compaction capability')
@@ -125,13 +131,13 @@ def manual_compaction(capabilities: Sequence[AbstractCapability[Any]], model: Mo
     return ManualCompaction(strategy=strategies[0], model=model) if strategies else None
 
 
-def _augmented(
+def _augment_summary(
     messages: list[ModelMessage],
     compacted: list[ModelMessage],
     augmenters: tuple[SummaryAugmenter, ...],
 ) -> list[ModelMessage]:
     kept = {id(message) for message in compacted}
-    summarized = tuple(message_from_pydantic(message) for message in messages if id(message) not in kept)
+    summarized = tuple(convert_message_from_pydantic(message) for message in messages if id(message) not in kept)
     text = '\n\n'.join(filter(None, (augmenter(summarized) for augmenter in augmenters)))
     if not text:
         return compacted

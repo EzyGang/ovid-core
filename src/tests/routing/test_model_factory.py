@@ -12,7 +12,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pytest_mock import MockerFixture
 
 from ovid_core import DefaultModelFactory, ModelResolutionError
-from ovid_core.adapters.pydantic_ai import known_models
+from ovid_core.adapters.pydantic_ai import get_known_models
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.errors import CredentialError
 from ovid_core.routing import ModelRef, ModelRouter
@@ -79,10 +79,10 @@ async def test_context_discovery_falls_back_from_custom_url_to_provider(mocker: 
 async def test_application_gateway_key_preserves_gateway_endpoint(mocker: MockerFixture) -> None:
     mocker.patch.dict('os.environ', {'PYDANTIC_AI_GATEWAY_BASE_URL': 'https://gateway.example.test/proxy'})
 
-    async def provider_api_key(model_id: str, provider: str) -> SecretStr:
+    async def resolve_provider_api_key(model_id: str, provider: str) -> SecretStr:
         return SecretStr('synthetic-gateway-key')
 
-    handle = await DefaultModelFactory(provider_api_key=provider_api_key).build(
+    handle = await DefaultModelFactory(provider_api_key=resolve_provider_api_key).build(
         model_id='gateway',
         config=ModelConfig(provider='gateway/openai', model='gpt-4o'),
     )
@@ -116,11 +116,11 @@ async def test_resolver_none_preserves_provider_defaults(mocker: MockerFixture) 
 
 
 async def test_model_construction_preserves_application_credential_failure() -> None:
-    async def unavailable(_model_id: str, _provider: str) -> SecretStr:
+    async def raise_unavailable(_model_id: str, _provider: str) -> SecretStr:
         raise CredentialError('Provider credentials are unavailable')
 
     with pytest.raises(CredentialError):
-        await DefaultModelFactory(provider_api_key=unavailable).build(
+        await DefaultModelFactory(provider_api_key=raise_unavailable).build(
             model_id='primary', config=ModelConfig(provider='openai', model='gpt-4o')
         )
 
@@ -128,16 +128,16 @@ async def test_model_construction_preserves_application_credential_failure() -> 
 async def test_a_missing_provider_environment_variable_is_a_credential_failure(mocker: MockerFixture) -> None:
     mocker.patch.dict(os.environ, {}, clear=True)
 
-    async def environment(_model_id: str, _provider: str) -> SecretStr | None:
+    async def read_environment_key(_model_id: str, _provider: str) -> SecretStr | None:
         return None
 
     with pytest.raises(CredentialError, match='GROQ_API_KEY') as captured:
-        await DefaultModelFactory(provider_api_key=environment).build(
+        await DefaultModelFactory(provider_api_key=read_environment_key).build(
             model_id='primary', config=ModelConfig(provider='groq', model='llama-3.3-70b-versatile')
         )
     assert captured.value.__cause__ is None
     mocker.patch.dict(os.environ, {'GROQ_API_KEY': 'environment-secret'})
-    handle = await DefaultModelFactory(provider_api_key=environment).build(
+    handle = await DefaultModelFactory(provider_api_key=read_environment_key).build(
         model_id='primary', config=ModelConfig(provider='groq', model='llama-3.3-70b-versatile')
     )
     assert handle.model_name == 'llama-3.3-70b-versatile'
@@ -145,7 +145,7 @@ async def test_a_missing_provider_environment_variable_is_a_credential_failure(m
 
 @pytest.mark.asyncio
 async def test_known_catalog_and_generic_construction_errors_are_safe() -> None:
-    catalog = known_models()
+    catalog = get_known_models()
     factory = DefaultModelFactory()
 
     assert catalog

@@ -70,7 +70,7 @@ class CodeLogin[Tokens: BaseModel](OAuthLogin):
         submission = None
         try:
             async with asyncio.timeout(self._auth._config.login_timeout_seconds):
-                submission = await self._source.next_submission()
+                submission = await self._source.wait_for_submission()
                 tokens = await self._auth._exchange_code(
                     code=submission.code, redirect_uri=self.redirect_uri, pkce=self._pkce
                 )

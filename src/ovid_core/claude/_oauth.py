@@ -48,10 +48,10 @@ async def exchange_code(
     except httpx2.HTTPError, ValidationError:
         raise CLAUDE_ERRORS('token exchange failed') from None
 
-    tokens = _tokens_from_response(payload)
+    tokens = _build_tokens_from_response(payload)
     if tokens.account_id and tokens.email and tokens.organization_id:
         return tokens
-    return await _with_bootstrap_identity(http_client=http_client, config=config, tokens=tokens, organization=True)
+    return await _merge_bootstrap_identity(http_client=http_client, config=config, tokens=tokens, organization=True)
 
 
 async def refresh_tokens(
@@ -64,7 +64,7 @@ async def refresh_tokens(
     )
     try:
         response = await _post_refresh(http_client=http_client, config=config, request=request)
-        if _oauth_error(response).error == 'invalid_scope':
+        if _parse_oauth_error(response).error == 'invalid_scope':
             unscoped = request.model_copy(update={'scope': None})
             response = await _post_refresh(http_client=http_client, config=config, request=unscoped)
         _raise_refresh_failure(response)
@@ -72,13 +72,13 @@ async def refresh_tokens(
     except httpx2.HTTPError, ValidationError:
         raise CLAUDE_ERRORS('token refresh failed') from None
 
-    fresh = _tokens_from_response(payload)
+    fresh = _build_tokens_from_response(payload)
     refreshed = fresh.model_copy(
         update={name: getattr(tokens, name) for name in _KEPT_FIELDS if not getattr(fresh, name)}
     )
     if refreshed.account_id and refreshed.email:
         return refreshed
-    return await _with_bootstrap_identity(http_client=http_client, config=config, tokens=refreshed, organization=False)
+    return await _merge_bootstrap_identity(http_client=http_client, config=config, tokens=refreshed, organization=False)
 
 
 async def _post_refresh(
@@ -93,13 +93,13 @@ def _raise_refresh_failure(response: httpx2.Response) -> None:
     if response.is_success:
         return
 
-    error = _oauth_error(response)
+    error = _parse_oauth_error(response)
     if error.error == 'invalid_grant' and error.error_description != 'account_on_hold':
         raise LoginEndedError(ClaudeAuthError(_LOGIN_ENDED))
     raise CLAUDE_ERRORS(f'token refresh failed with status {response.status_code}')
 
 
-def _oauth_error(response: httpx2.Response) -> _ClaudeOAuthError:
+def _parse_oauth_error(response: httpx2.Response) -> _ClaudeOAuthError:
     if response.status_code != 400:
         return _ClaudeOAuthError()
     try:
@@ -108,7 +108,7 @@ def _oauth_error(response: httpx2.Response) -> _ClaudeOAuthError:
         return _ClaudeOAuthError()
 
 
-def _tokens_from_response(payload: _ClaudeTokenResponse) -> ClaudeTokens:
+def _build_tokens_from_response(payload: _ClaudeTokenResponse) -> ClaudeTokens:
     now = time.time()
     account = payload.account or _ClaudeAccount()
     organization = payload.organization or _ClaudeOrganization()
@@ -127,10 +127,10 @@ def _tokens_from_response(payload: _ClaudeTokenResponse) -> ClaudeTokens:
     )
 
 
-async def _with_bootstrap_identity(
+async def _merge_bootstrap_identity(
     *, http_client: httpx2.AsyncClient, config: ClaudeOAuthConfig, tokens: ClaudeTokens, organization: bool
 ) -> ClaudeTokens:
-    identity = await _bootstrap_identity(http_client=http_client, config=config, tokens=tokens)
+    identity = await _fetch_bootstrap_identity(http_client=http_client, config=config, tokens=tokens)
     update = {
         'account_id': tokens.account_id or identity.account_uuid,
         'email': tokens.email or identity.account_email,
@@ -142,7 +142,7 @@ async def _with_bootstrap_identity(
     return tokens.model_copy(update=update)
 
 
-async def _bootstrap_identity(
+async def _fetch_bootstrap_identity(
     *, http_client: httpx2.AsyncClient, config: ClaudeOAuthConfig, tokens: ClaudeTokens
 ) -> _BootstrapAccount:
     headers = httpx2.Headers(

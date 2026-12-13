@@ -59,7 +59,7 @@ class ClaudeTokens(BaseModel):
     organization_name: str | None = None
     scopes: tuple[str, ...] = ()
 
-    def expires_soon(self, window_seconds: float) -> bool:
+    def is_expiring_soon(self, window_seconds: float) -> bool:
         return self.expires_at <= time.time() + window_seconds
 
 

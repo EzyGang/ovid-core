@@ -24,11 +24,11 @@ from ovid_core.mcp import MCPHTTPTransportConfig, MCPServerConfig
 from ovid_core.routing import ModelRef, ModelRouteRef
 from ovid_core.tools import ToolApproval, ToolPresentation
 from tests.support.agent_consumer import AddTool, AgentDependencies, RecordingHook
-from tests.support.agent_helpers import agent_factory, failing_request, structured_test_model
+from tests.support.agent_helpers import create_agent_factory, create_structured_test_model, fail_request
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 
 
-async def text_stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+async def stream_text(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
     del messages, info
     yield 'Hello'
     yield ' world'
@@ -64,17 +64,17 @@ async def test_factory_builds_basic_agent_from_final_config() -> None:
 
 @pytest.mark.asyncio
 async def test_factory_applies_agent_tool_approval_override() -> None:
-    model = structured_test_model()
+    model = create_structured_test_model()
     tool_approval = ToolApproval(required=False, reason='Application permits all Ovid tools')
     definition = replace(
-        consumer.structured_definition(
+        consumer.build_structured_definition(
             model=ModelRef(name='primary'),
             tool=ApprovalAddTool(),
             hook=RecordingHook(),
         ),
         tool_approval=tool_approval,
     )
-    agent = await agent_factory({'primary': model}).build(definition)
+    agent = await create_agent_factory({'primary': model}).build(definition)
 
     result = await agent.run('Add values.', deps=AgentDependencies(prefix='consumer'))
 
@@ -91,9 +91,9 @@ async def test_factory_exposes_extension_context_before_compilation() -> None:
         custom_output_args={'value': 'done'},
         model_name='working',
     )
-    factory = agent_factory({'primary': model})
+    factory = create_agent_factory({'primary': model})
     definition = replace(
-        consumer.structured_definition(
+        consumer.build_structured_definition(
             model=ModelRef(name='primary'),
             tool=PresentedAddTool(),
             hook=RecordingHook(),
@@ -108,10 +108,10 @@ async def test_factory_exposes_extension_context_before_compilation() -> None:
     bound_capability = prepared.definition.capabilities[0]
     source_tool = bound_capability.contributions.tools[0]
 
-    assert capability == bound_capability.descriptor(source='caller')
-    assert tool == source_tool.descriptor(source='arithmetic', approval=prepared.definition.tool_approval)
+    assert capability == bound_capability.build_descriptor(source='caller')
+    assert tool == source_tool.build_descriptor(source='arithmetic', approval=prepared.definition.tool_approval)
     toolset = prepared.context.toolsets[0]
-    assert toolset == prepared.definition.toolsets[0].descriptor(
+    assert toolset == prepared.definition.toolsets[0].build_descriptor(
         source='caller',
         approval=prepared.definition.tool_approval,
     )
@@ -150,7 +150,7 @@ async def test_factory_exposes_extension_context_before_compilation() -> None:
 
 
 def test_factory_rejects_api_key_resolver_with_custom_model_factory(mocker: MockerFixture) -> None:
-    async def provider_api_key(model_id: str, provider: str) -> None:
+    async def resolve_provider_api_key(model_id: str, provider: str) -> None:
         del model_id, provider
 
     config = OvidConfig(models={'primary': ModelConfig(provider='test', model='test')})
@@ -159,19 +159,19 @@ def test_factory_rejects_api_key_resolver_with_custom_model_factory(mocker: Mock
         AgentFactory(
             config=config,
             model_factory=mocker.Mock(),
-            provider_api_key=provider_api_key,
+            provider_api_key=resolve_provider_api_key,
         )
 
 
 @pytest.mark.asyncio
 async def test_factory_compiles_exact_inputs_fallback_diagnostics_and_continuation() -> None:
-    failing = FunctionModel(failing_request, model_name='failing')
-    working = structured_test_model()
-    factory = agent_factory({'failing': failing, 'working': working}, route=True)
+    failing = FunctionModel(fail_request, model_name='failing')
+    working = create_structured_test_model()
+    factory = create_agent_factory({'failing': failing, 'working': working}, route=True)
     tool = AddTool()
     hook = RecordingHook()
     agent = await factory.build(
-        consumer.structured_definition(
+        consumer.build_structured_definition(
             model=ModelRouteRef(name='answer'),
             tool=tool,
             hook=hook,
@@ -220,8 +220,8 @@ async def test_factory_compiles_exact_inputs_fallback_diagnostics_and_continuati
 async def test_agent_overrides_model_for_one_run_and_stream() -> None:
     primary = TestModel(model_name='primary')
     alternate = TestModel(model_name='alternate')
-    factory = agent_factory({'primary': primary, 'alternate': alternate})
-    agent = await factory.build(consumer.text_definition())
+    factory = create_agent_factory({'primary': primary, 'alternate': alternate})
+    agent = await factory.build(consumer.build_text_definition())
 
     await agent.run(
         'Use the alternate model.',
@@ -241,8 +241,8 @@ async def test_agent_overrides_model_for_one_run_and_stream() -> None:
 
 @pytest.mark.asyncio
 async def test_direct_agent_rejects_unavailable_model_override(mocker: MockerFixture) -> None:
-    factory = agent_factory({'primary': structured_test_model()})
-    built = await factory.build(consumer.text_definition())
+    factory = create_agent_factory({'primary': create_structured_test_model()})
+    built = await factory.build(consumer.build_text_definition())
     agent = OvidAgent(runtime=mocker.Mock(), diagnostics=built.diagnostics)
 
     with pytest.raises(ModelResolutionError, match='does not support model overrides'):
@@ -259,16 +259,16 @@ async def test_factory_applies_session_model_override_and_configured_mcp() -> No
         id='configured-mcp',
         transport=MCPHTTPTransportConfig(url='https://mcp.example.com'),
     )
-    factory = agent_factory(
+    factory = create_agent_factory(
         {
-            'primary': structured_test_model(),
-            'alternate': structured_test_model(),
+            'primary': create_structured_test_model(),
+            'alternate': create_structured_test_model(),
         },
         mcp_servers=(mcp,),
     )
 
     agent = await factory.build(
-        consumer.text_definition(),
+        consumer.build_text_definition(),
         model=ModelRef(name='alternate'),
     )
 
@@ -284,8 +284,8 @@ async def test_factory_applies_session_model_override_and_configured_mcp() -> No
 async def test_instrumentation_preserves_global_defaults_and_supports_per_agent_settings(
     mocker: MockerFixture,
 ) -> None:
-    factory = agent_factory({'primary': structured_test_model()})
-    definition = consumer.text_definition()
+    factory = create_agent_factory({'primary': create_structured_test_model()})
+    definition = consumer.build_text_definition()
     instrument = mocker.patch.object(Agent, 'instrument', new_callable=mocker.PropertyMock)
 
     await factory.build(definition)
@@ -300,9 +300,9 @@ async def test_instrumentation_preserves_global_defaults_and_supports_per_agent_
 
 @pytest.mark.asyncio
 async def test_stream_normalizes_ordered_lifecycle_tools_output_and_usage() -> None:
-    factory = agent_factory({'working': structured_test_model()})
+    factory = create_agent_factory({'working': create_structured_test_model()})
     agent = await factory.build(
-        consumer.structured_definition(model=ModelRef(name='working'), tool=AddTool(), hook=RecordingHook())
+        consumer.build_structured_definition(model=ModelRef(name='working'), tool=AddTool(), hook=RecordingHook())
     )
 
     async with agent.stream(
@@ -336,9 +336,9 @@ async def test_stream_normalizes_ordered_lifecycle_tools_output_and_usage() -> N
 
 @pytest.mark.asyncio
 async def test_text_stream_preserves_deltas_without_implicit_tools() -> None:
-    model = FunctionModel(stream_function=text_stream, model_name='text')
-    factory = agent_factory({'primary': model})
-    agent = await factory.build(consumer.text_definition())
+    model = FunctionModel(stream_function=stream_text, model_name='text')
+    factory = create_agent_factory({'primary': model})
+    agent = await factory.build(consumer.build_text_definition())
 
     async with agent.stream('Write.', deps=AgentDependencies(prefix='text')) as stream:
         events = [event async for event in stream]
@@ -367,7 +367,7 @@ async def test_unknown_tool_is_retried_under_default_policy_in_stream_and_histor
             yield 'recovered'
 
     model = FunctionModel(stream_function=call_unknown_tool_once, model_name='retrying')
-    agent = await agent_factory({'primary': model}).build(consumer.text_definition())
+    agent = await create_agent_factory({'primary': model}).build(consumer.build_text_definition())
 
     async with agent.stream('Write.', deps=AgentDependencies(prefix='retry')) as stream:
         streamed = [event for event in [event async for event in stream] if event.kind == 'tool_result']

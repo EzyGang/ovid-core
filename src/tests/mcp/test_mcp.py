@@ -25,14 +25,14 @@ from ovid_core.mcp import (
     create_mcp_capability,
 )
 from ovid_core.messages import ToolReturnPart
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.hook_consumer import DecisionHook
 
 
 _SERVER_PATH = Path(__file__).with_name('mcp_server.py')
 
 
-def stdio_config(
+def build_stdio_config(
     *,
     include_tools: tuple[str, ...],
     environment: MCPValues,
@@ -50,15 +50,15 @@ def stdio_config(
 
 
 async def test_stdio_mcp_resolves_credentials_filters_namespaces_and_executes() -> None:
-    config = stdio_config(
+    config = build_stdio_config(
         include_tools=('credential_loaded',),
         environment=MCPValues(credentials={'MCP_TEST_SECRET': EnvironmentCredentialRef(variable='MCP_TEST_SECRET')}),
     )
     resolver = EnvironmentCredentialResolver({'MCP_TEST_SECRET': 'mcp-secret'})
     capability: MCPServerCapability[None] = await create_mcp_capability(config, resolver=resolver)
     model = TestModel(call_tools=['server_credential_loaded'])
-    definition = consumer.integration_definition((capability,))
-    agent = await agent_factory({'primary': model}).build(definition)
+    definition = consumer.build_integration_definition((capability,))
+    agent = await create_agent_factory({'primary': model}).build(definition)
     result = await agent.run('Check the credential.', deps=None)
     parameters = model.last_model_request_parameters
 
@@ -72,11 +72,13 @@ async def test_stdio_mcp_resolves_credentials_filters_namespaces_and_executes() 
 
 async def test_agent_hook_denies_an_mcp_tool_call_and_sees_its_source_and_capability() -> None:
     capability: MCPServerCapability[None] = await create_mcp_capability(
-        stdio_config(include_tools=('credential_loaded',), environment=MCPValues())
+        build_stdio_config(include_tools=('credential_loaded',), environment=MCPValues())
     )
     hook = DecisionHook[None](Deny(message='blocked'))
-    definition = replace(consumer.integration_definition((capability,)), hooks=(hook,))
-    agent = await agent_factory({'primary': TestModel(call_tools=['server_credential_loaded'])}).build(definition)
+    definition = replace(consumer.build_integration_definition((capability,)), hooks=(hook,))
+    agent = await create_agent_factory({'primary': TestModel(call_tools=['server_credential_loaded'])}).build(
+        definition
+    )
 
     result = await agent.run('Check the credential.', deps=None)
 
@@ -88,7 +90,9 @@ async def test_agent_hook_denies_an_mcp_tool_call_and_sees_its_source_and_capabi
 
 
 async def test_mcp_inspection_launches_server_and_reports_effective_tools() -> None:
-    inspection = await inspect_mcp_server(stdio_config(include_tools=('credential_loaded',), environment=MCPValues()))
+    inspection = await inspect_mcp_server(
+        build_stdio_config(include_tools=('credential_loaded',), environment=MCPValues())
+    )
 
     assert inspection.id == 'test-mcp'
     assert inspection.tools == ('server_credential_loaded',)
@@ -108,13 +112,13 @@ async def test_mcp_inspection_redacts_connection_failures() -> None:
 
 async def test_stdio_mcp_cancellation_propagates_and_closes_the_transport(tmp_path: Path) -> None:
     marker = tmp_path / 'started'
-    config = stdio_config(
+    config = build_stdio_config(
         include_tools=('wait_forever',),
         environment=MCPValues(plain={'MCP_MARKER': str(marker)}),
     )
     capability: MCPServerCapability[None] = await create_mcp_capability(config)
     model = TestModel(call_tools=['server_wait_forever'])
-    agent = await agent_factory({'primary': model}).build(consumer.integration_definition((capability,)))
+    agent = await create_agent_factory({'primary': model}).build(consumer.build_integration_definition((capability,)))
     task = asyncio.create_task(agent.run('Wait.', deps=None))
 
     for _ in range(200):
@@ -163,7 +167,7 @@ async def test_mcp_configuration_rejects_ambiguous_or_unresolved_credentials() -
             credentials={'TOKEN': EnvironmentCredentialRef(variable='TOKEN')},
         )
 
-    config = stdio_config(
+    config = build_stdio_config(
         include_tools=(),
         environment=MCPValues(credentials={'TOKEN': EnvironmentCredentialRef(variable='TOKEN')}),
     )

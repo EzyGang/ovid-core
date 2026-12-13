@@ -14,8 +14,8 @@ def adapt_web_search(config: WebSearchCapabilityConfig) -> WebSearch[Any]:
             native=config.strategy != 'local',
             local='duckduckgo' if config.strategy != 'native' else None,
             search_context_size=config.search_context_size,
-            allowed_domains=optional_list(config.allowed_domains),
-            blocked_domains=optional_list(config.blocked_domains),
+            allowed_domains=convert_to_optional_list(config.allowed_domains),
+            blocked_domains=convert_to_optional_list(config.blocked_domains),
             max_uses=config.max_uses,
             external_web_access=config.external_web_access,
         )
@@ -34,8 +34,8 @@ def adapt_web_fetch(config: WebFetchCapabilityConfig) -> AbstractCapability[Any]
 
     fetch = WebFetch[Any](
         native=True,
-        allowed_domains=optional_list(config.allowed_domains),
-        blocked_domains=optional_list(config.blocked_domains),
+        allowed_domains=convert_to_optional_list(config.allowed_domains),
+        blocked_domains=convert_to_optional_list(config.blocked_domains),
         max_uses=config.max_uses,
         enable_citations=config.enable_citations,
         max_content_tokens=config.max_content_tokens,
@@ -46,5 +46,5 @@ def adapt_web_fetch(config: WebFetchCapabilityConfig) -> AbstractCapability[Any]
     return fetch
 
 
-def optional_list(values: tuple[str, ...] | None) -> list[str] | None:
+def convert_to_optional_list(values: tuple[str, ...] | None) -> list[str] | None:
     return list(values) if values is not None else None

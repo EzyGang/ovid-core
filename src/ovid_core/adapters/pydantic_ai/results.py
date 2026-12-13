@@ -9,9 +9,9 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolRequests
 
-from ovid_core.adapters.pydantic_ai._deferred_tools import deferred_requests_from_pydantic
-from ovid_core.adapters.pydantic_ai.messages import keep_app_entries, message_from_pydantic
-from ovid_core.adapters.pydantic_ai.usage import usage_from_pydantic
+from ovid_core.adapters.pydantic_ai._deferred_tools import convert_deferred_requests_from_pydantic
+from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic, keep_app_entries
+from ovid_core.adapters.pydantic_ai.usage import convert_usage_from_pydantic
 from ovid_core.errors import ContextWindowError, ProviderError, UsageLimitError
 from ovid_core.messages.models import AgentMessage, MessagePart, ToolCallPart
 from ovid_core.runtime.identifiers import ConversationId, RunId
@@ -21,7 +21,7 @@ from ovid_core.runtime.results import (
     ResultMetadataEntry,
     RunOutcome,
     RunResult,
-    _boundary,
+    _build_boundary,
 )
 from ovid_core.tools.models import ToolApproval
 from ovid_core.usage.models import Usage
@@ -41,26 +41,26 @@ class RunTranscript:
     leading: tuple[AgentMessage, ...] = ()
 
 
-def result_from_pydantic[Output](
+def convert_result_from_pydantic[Output](
     value: AgentRunResult[Output] | AgentRunResult[Output | PydanticDeferredToolRequests],
     *,
     approvals: Mapping[str, ToolApproval] = MappingProxyType({}),
     transcript: RunTranscript = RunTranscript(),
 ) -> RunResult[Output] | DeferredRunResult:
     try:
-        messages, history = _run_messages(value.new_messages(), value.all_messages(), transcript)
+        messages, history = _build_run_messages(value.new_messages(), value.all_messages(), transcript)
         request_usage = tuple(
             message.request_usage
             for message in messages
             if message.role == 'response' and message.request_usage is not None
         )
-        usage = usage_from_pydantic(value.usage, request_usage)
+        usage = convert_usage_from_pydantic(value.usage, request_usage)
         run_id = RunId(value.run_id)
         conversation_id = ConversationId(value.conversation_id)
         output = value.output
         if isinstance(output, PydanticDeferredToolRequests):
             return DeferredRunResult(
-                requests=deferred_requests_from_pydantic(output, approvals),
+                requests=convert_deferred_requests_from_pydantic(output, approvals),
                 messages=messages,
                 history=history,
                 usage=usage,
@@ -83,7 +83,7 @@ def result_from_pydantic[Output](
         raise ProviderError('Pydantic AI returned an invalid run result') from error
 
 
-def partial_from_pydantic(
+def convert_partial_from_pydantic(
     captured: Sequence[ModelMessage],
     *,
     error: BaseException,
@@ -100,13 +100,13 @@ def partial_from_pydantic(
     if not run_messages:
         return None
 
-    messages, history = _run_messages(run_messages, captured, transcript)
-    outcome, error_type, text = _ending(error)
-    boundary = _boundary(run_id, conversation_id, outcome, text)
+    messages, history = _build_run_messages(run_messages, captured, transcript)
+    outcome, error_type, text = _classify_ending(error)
+    boundary = _build_boundary(run_id, conversation_id, outcome, text)
 
     return PartialRunResult(
-        messages=(*map(_without_unparsable_calls, messages), boundary),
-        history=(*map(_without_unparsable_calls, history), boundary),
+        messages=(*map(_drop_unparsable_calls, messages), boundary),
+        history=(*map(_drop_unparsable_calls, history), boundary),
         usage=usage,
         run_id=run_id,
         conversation_id=conversation_id,
@@ -116,13 +116,13 @@ def partial_from_pydantic(
     )
 
 
-def _run_messages(
+def _build_run_messages(
     new_messages: Sequence[ModelMessage],
     all_messages: Sequence[ModelMessage],
     transcript: RunTranscript,
 ) -> tuple[tuple[AgentMessage, ...], tuple[AgentMessage, ...]]:
     """Return the run delta and the history."""
-    messages = (*transcript.leading, *map(message_from_pydantic, new_messages))
+    messages = (*transcript.leading, *map(convert_message_from_pydantic, new_messages))
     earlier = all_messages[: len(all_messages) - len(new_messages)]
     upstream = transcript.upstream
     if upstream is None:
@@ -131,7 +131,7 @@ def _run_messages(
     return messages, (*keep_app_entries(transcript.history, upstream, earlier), *messages)
 
 
-def _ending(error: BaseException) -> tuple[RunOutcome, str, str]:
+def _classify_ending(error: BaseException) -> tuple[RunOutcome, str, str]:
     """Classify a normalized run error as an outcome, an error type and a message that is safe to store."""
     if isinstance(error, asyncio.CancelledError):
         return 'cancelled', 'CancelledError', 'Run cancelled'
@@ -147,16 +147,16 @@ def _ending(error: BaseException) -> tuple[RunOutcome, str, str]:
     return outcome, type(error).__name__, str(error) or 'Agent run failed'
 
 
-def _without_unparsable_calls(message: AgentMessage) -> AgentMessage:
+def _drop_unparsable_calls(message: AgentMessage) -> AgentMessage:
     if message.state != 'interrupted':
         return message
 
     return message.model_copy(
-        update={'parts': tuple(part for part in message.parts if not _unparsable_call(part))},
+        update={'parts': tuple(part for part in message.parts if not _is_unparsable_call(part))},
     )
 
 
-def _unparsable_call(part: MessagePart) -> bool:
+def _is_unparsable_call(part: MessagePart) -> bool:
     if not isinstance(part, ToolCallPart) or not isinstance(part.arguments, str) or not part.arguments:
         return False
     try:

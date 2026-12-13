@@ -11,7 +11,7 @@ from tests.support.resource_consumer import read_context
 SKILL = '---\nname: {name}\ndescription: The {name} skill.\n---\nUse {name}.\n'
 
 
-def _library(root: Path, *names: str) -> Path:
+def _create_library(root: Path, *names: str) -> Path:
     for name in names:
         folder = root / name
         folder.mkdir(parents=True)
@@ -20,7 +20,7 @@ def _library(root: Path, *names: str) -> Path:
     return root
 
 
-def _symlink(link: Path, target: Path) -> None:
+def _create_symlink(link: Path, target: Path) -> None:
     try:
         os.symlink(target, link)
     except OSError:
@@ -32,8 +32,8 @@ async def _read(handler: SkillSchemeHandler, url: str) -> str:
 
 
 async def test_skill_url_returns_the_skill_text_with_a_sorted_list_of_the_other_files(tmp_path: Path) -> None:
-    first = _library(tmp_path / 'first', 'demo')
-    second = _library(tmp_path / 'second', 'demo', 'other')
+    first = _create_library(tmp_path / 'first', 'demo')
+    second = _create_library(tmp_path / 'second', 'demo', 'other')
     folder = first / 'demo'
     (folder / 'references').mkdir()
     for path in ('notes.txt', 'references/guide.md', 'a.md'):
@@ -54,12 +54,14 @@ async def test_skill_url_returns_the_skill_text_with_a_sorted_list_of_the_other_
     assert (notes.text, notes.content_type) == ('notes.txt', 'text/plain')
     assert await _read(handler, 'skill://other') == SKILL.format(name='other')
     assert (handler.scheme, handler.spec.backing, handler.spec.immutable) == ('skill', 'virtual', True)
-    assert handler.prompt_doc().startswith('reads the `SKILL.md` file of the Agent Skill `<name>` and lists the other')
-    assert capability.descriptor(source='caller').resource_schemes == ('skill',)
+    assert handler.get_prompt_doc().startswith(
+        'reads the `SKILL.md` file of the Agent Skill `<name>` and lists the other'
+    )
+    assert capability.build_descriptor(source='caller').resource_schemes == ('skill',)
 
 
 async def test_skill_file_list_stops_at_the_cap(tmp_path: Path) -> None:
-    library = _library(tmp_path, 'demo')
+    library = _create_library(tmp_path, 'demo')
     (library / 'demo' / 'SKILL.md').write_text('Body')
     for index in range(52):
         (library / 'demo' / f'f{index:02}.txt').write_text('x')
@@ -77,7 +79,7 @@ async def test_skill_file_list_stops_at_the_cap(tmp_path: Path) -> None:
 
 
 async def test_symlinks_and_absolute_paths_out_of_the_skill_folder_are_denied_and_not_listed(tmp_path: Path) -> None:
-    library = _library(tmp_path / 'library', 'demo', 'other')
+    library = _create_library(tmp_path / 'library', 'demo', 'other')
     secret = tmp_path / 'secret.txt'
     secret.write_text('secret')
     handler = SkillSchemeHandler(SkillLibraryConfig(directories=(library,)))
@@ -87,7 +89,7 @@ async def test_symlinks_and_absolute_paths_out_of_the_skill_folder_are_denied_an
         with pytest.raises(ResourceReadError) as raised:
             await _read(handler, url)
         assert raised.value.kind == 'denied'
-    _symlink(library / 'demo' / 'leak.txt', secret)
+    _create_symlink(library / 'demo' / 'leak.txt', secret)
     with pytest.raises(ResourceReadError) as leaked:
         await _read(handler, 'skill://demo/leak.txt')
     assert leaked.value.kind == 'denied'
@@ -113,7 +115,7 @@ async def test_skill_selection_and_file_errors(
     url: str,
     kind: str,
 ) -> None:
-    library = _library(tmp_path, 'demo', 'other')
+    library = _create_library(tmp_path, 'demo', 'other')
     (library / 'demo' / 'assets').mkdir()
     (library / 'demo' / 'data.bin').write_bytes(b'\xff\xfe')
     handler = SkillSchemeHandler(SkillLibraryConfig(directories=(library,), include=include, exclude=exclude))

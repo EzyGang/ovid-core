@@ -12,27 +12,29 @@ from ovid_core.relay.memory import InMemoryRelay
 from ovid_core.relay.models import RelayAddress, RelayIdentity, RelayMessageId
 
 
-def identity(address: str) -> RelayIdentity:
+def build_identity(address: str) -> RelayIdentity:
     return RelayIdentity(address=RelayAddress(address), display_name=address.title())
 
 
 async def test_connections_are_explicit_unique_live_contacts() -> None:
     relay = InMemoryRelay()
-    alpha = relay.connection(identity('alpha'))
-    beta = relay.connection(identity('beta'))
+    alpha = relay.create_connection(build_identity('alpha'))
+    beta = relay.create_connection(build_identity('beta'))
 
-    assert alpha.identity == identity('alpha')
-    assert [contact.model_dump() for contact in await alpha.contacts()] == [{'address': 'beta', 'display_name': 'Beta'}]
+    assert alpha.identity == build_identity('alpha')
+    assert [contact.model_dump() for contact in await alpha.list_contacts()] == [
+        {'address': 'beta', 'display_name': 'Beta'}
+    ]
     with pytest.raises(RelayAddressInUseError, match='already registered'):
-        relay.connection(identity('alpha'))
+        relay.create_connection(build_identity('alpha'))
 
     beta.close()
     beta.close()
-    assert await alpha.contacts() == ()
+    assert await alpha.list_contacts() == ()
     with pytest.raises(UnknownRelayRecipientError, match='Unknown Relay recipient'):
         await alpha.send(RelayAddress('beta'), 'hello')
     with pytest.raises(RelayUnavailableError, match='unavailable'):
-        await beta.pending()
+        await beta.read_pending()
     with pytest.raises(RelayUnavailableError, match='unavailable'):
         beta.set_delivery_handler(None)
 
@@ -44,9 +46,9 @@ def test_relay_requires_positive_bounded_capacity() -> None:
 
 async def test_capacity_rejects_without_dropping_and_networks_are_isolated() -> None:
     relay = InMemoryRelay(capacity=1)
-    sender = relay.connection(identity('sender'))
-    recipient = relay.connection(identity('recipient'))
-    isolated = InMemoryRelay().connection(identity('isolated'))
+    sender = relay.create_connection(build_identity('sender'))
+    recipient = relay.create_connection(build_identity('recipient'))
+    isolated = InMemoryRelay().create_connection(build_identity('isolated'))
 
     first = await sender.send(RelayAddress('recipient'), 'first')
     with pytest.raises(RelayCapacityError, match='mailbox is full'):
@@ -54,31 +56,31 @@ async def test_capacity_rejects_without_dropping_and_networks_are_isolated() -> 
     with pytest.raises(UnknownRelayRecipientError):
         await isolated.send(RelayAddress('recipient'), 'separate network')
 
-    pending = await recipient.pending(retain=True)
+    pending = await recipient.read_pending(retain=True)
     assert [message.id for message in pending] == [first.message_id]
     assert [message.content for message in pending] == ['first']
 
 
 async def test_pending_retains_or_atomically_consumes_fifo_messages() -> None:
     relay = InMemoryRelay()
-    sender = relay.connection(identity('sender'))
-    recipient = relay.connection(identity('recipient'))
+    sender = relay.create_connection(build_identity('sender'))
+    recipient = relay.create_connection(build_identity('recipient'))
     await sender.send(RelayAddress('recipient'), 'one')
     await sender.send(RelayAddress('recipient'), 'two')
 
-    retained = await recipient.pending(retain=True)
-    consumed = await recipient.pending()
+    retained = await recipient.read_pending(retain=True)
+    consumed = await recipient.read_pending()
 
     assert [message.content for message in retained] == ['one', 'two']
     assert consumed == retained
-    assert await recipient.pending() == ()
+    assert await recipient.read_pending() == ()
 
 
 async def test_wait_filters_pending_by_exact_sender_and_reply_correlation() -> None:
     relay = InMemoryRelay()
-    alpha = relay.connection(identity('alpha'))
-    beta = relay.connection(identity('beta'))
-    gamma = relay.connection(identity('gamma'))
+    alpha = relay.create_connection(build_identity('alpha'))
+    beta = relay.create_connection(build_identity('beta'))
+    gamma = relay.create_connection(build_identity('gamma'))
     correlation = RelayMessageId.new()
     await beta.send(RelayAddress('alpha'), 'uncorrelated')
     await gamma.send(RelayAddress('alpha'), 'correlated', reply_to=correlation)
@@ -95,9 +97,9 @@ async def test_wait_filters_pending_by_exact_sender_and_reply_correlation() -> N
 
 async def test_oldest_matching_waiter_wins_and_cancellation_propagates() -> None:
     relay = InMemoryRelay(capacity=1)
-    alpha = relay.connection(identity('alpha'))
-    beta = relay.connection(identity('beta'))
-    gamma = relay.connection(identity('gamma'))
+    alpha = relay.create_connection(build_identity('alpha'))
+    beta = relay.create_connection(build_identity('beta'))
+    gamma = relay.create_connection(build_identity('gamma'))
     await beta.send(RelayAddress('alpha'), 'fills mailbox')
 
     nonmatching_waiter = asyncio.create_task(alpha.wait(sender=RelayAddress('delta')))
@@ -117,14 +119,14 @@ async def test_oldest_matching_waiter_wins_and_cancellation_propagates() -> None
         await nonmatching_waiter
     with pytest.raises(asyncio.CancelledError):
         await second_waiter
-    assert [message.content for message in await alpha.pending()] == ['fills mailbox']
+    assert [message.content for message in await alpha.read_pending()] == ['fills mailbox']
     await gamma.send(RelayAddress('alpha'), 'retained after cancellation')
-    assert [message.content for message in await alpha.pending()] == ['retained after cancellation']
+    assert [message.content for message in await alpha.read_pending()] == ['retained after cancellation']
 
 
 async def test_close_wakes_an_active_waiter_and_makes_all_operations_unavailable() -> None:
     relay = InMemoryRelay()
-    connection = relay.connection(identity('agent'))
+    connection = relay.create_connection(build_identity('agent'))
     waiter = asyncio.create_task(connection.wait())
     await asyncio.sleep(0)
 
@@ -137,4 +139,4 @@ async def test_close_wakes_an_active_waiter_and_makes_all_operations_unavailable
     with pytest.raises(RelayUnavailableError):
         await connection.wait(timeout_seconds=0)
     with pytest.raises(RelayUnavailableError):
-        await connection.contacts()
+        await connection.list_contacts()

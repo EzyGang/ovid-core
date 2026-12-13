@@ -22,7 +22,7 @@ class ReadCapability[Deps](BaseCapability[Deps]):
 
     def __post_init__(self) -> None:
         contributions = CapabilityContributions[Deps](
-            instructions=(self._router.instructions,),
+            instructions=(self._router.build_instructions,),
             tools=(ReadTool[Deps](self._router, self.limits),),
         )
         object.__setattr__(self, 'contributions', contributions)

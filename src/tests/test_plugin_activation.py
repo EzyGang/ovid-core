@@ -20,21 +20,21 @@ from ovid_core.plugins import (
 from ovid_core.routing.models import ModelRef
 from ovid_core.services import AgentServices
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.plugin_consumer import (
     AsyncRecordingPlugin,
     DescribedCapabilityFactory,
     RecordingPlugin,
     TrackerConfiguration,
-    plugin_catalog,
+    build_plugin_catalog,
 )
 
 
-def _config(*plugin_ids: str, allowlist: tuple[str, ...] | None = None, **plugins: PluginConfig) -> OvidConfig:
+def _build_config(*plugin_ids: str, allowlist: tuple[str, ...] | None = None, **plugins: PluginConfig) -> OvidConfig:
     return OvidConfig(plugins={**dict.fromkeys(plugin_ids, PluginConfig()), **plugins}, plugin_allowlist=allowlist)
 
 
-def _definition(*capabilities: BaseCapability[AgentDependencies]) -> AgentDefinition[AgentDependencies, str]:
+def _build_definition(*capabilities: BaseCapability[AgentDependencies]) -> AgentDefinition[AgentDependencies, str]:
     return AgentDefinition[AgentDependencies, str](
         model=ModelRef(name='primary'), deps_type=AgentDependencies, output_type=str, capabilities=capabilities
     )
@@ -60,17 +60,19 @@ def catalog_module(tmp_path: Path, mocker: MockerFixture) -> PluginCatalog:
 
 async def test_enabled_plugin_contributes_namespaced_extensions_with_its_configuration(mocker: MockerFixture) -> None:
     events: list[str] = []
-    catalog = plugin_catalog(mocker, RecordingPlugin(id='jira', events=events, config_model=TrackerConfiguration))
-    config = _config(jira=PluginConfig(config={'project': 'OPS'}))
+    catalog = build_plugin_catalog(mocker, RecordingPlugin(id='jira', events=events, config_model=TrackerConfiguration))
+    config = _build_config(jira=PluginConfig(config={'project': 'OPS'}))
     configured = repr(TrackerConfiguration(project='OPS'))
     context = PluginActivationContext(services=AgentServices())
 
     async with PluginHost.activate(config, catalog) as plugins:
-        capabilities = plugins.capabilities(services=AgentServices())
+        capabilities = plugins.build_capabilities(services=AgentServices())
         services = plugins.registrar.select_service_factories(providers=('jira.store',), configurators=('jira.label',))
         binding = services.providers[0].create(context=context, config={})
         labelled = services.configurators[0].configure(binding, context=context, config={})
-        agent = await agent_factory({'primary': TestModel(call_tools=['add'])}).build(_definition(*capabilities))
+        agent = await create_agent_factory({'primary': TestModel(call_tools=['add'])}).build(
+            _build_definition(*capabilities)
+        )
         deps = AgentDependencies(prefix='jira')
         await agent.run('Add.', deps=deps)
 
@@ -87,16 +89,16 @@ async def test_enabled_plugin_contributes_namespaced_extensions_with_its_configu
 
 
 async def test_contributions_select_capabilities_in_registration_order(mocker: MockerFixture) -> None:
-    catalog = plugin_catalog(mocker, RecordingPlugin(id='jira', events=[]))
+    catalog = build_plugin_catalog(mocker, RecordingPlugin(id='jira', events=[]))
 
-    async with PluginHost.activate(_config(jira=PluginConfig(contributions=('jira.notes',))), catalog) as plugins:
-        assert [capability.id for capability in plugins.capabilities(services=AgentServices())] == ['jira.notes']
+    async with PluginHost.activate(_build_config(jira=PluginConfig(contributions=('jira.notes',))), catalog) as plugins:
+        assert [capability.id for capability in plugins.build_capabilities(services=AgentServices())] == ['jira.notes']
 
 
 async def test_host_exposes_service_configurator_ids_in_registration_order(mocker: MockerFixture) -> None:
-    catalog = plugin_catalog(mocker, RecordingPlugin(id='jira', events=[]))
+    catalog = build_plugin_catalog(mocker, RecordingPlugin(id='jira', events=[]))
 
-    async with PluginHost.activate(_config('jira'), catalog) as plugins:
+    async with PluginHost.activate(_build_config('jira'), catalog) as plugins:
         ids = plugins.service_configurator_ids
         services = plugins.registrar.select_service_factories(providers=('jira.store',), configurators=ids)
 
@@ -105,7 +107,7 @@ async def test_host_exposes_service_configurator_ids_in_registration_order(mocke
 
 
 async def test_disabled_plugin_is_never_imported(catalog_module: PluginCatalog) -> None:
-    async with PluginHost.activate(_config(jira=PluginConfig(enabled=False)), catalog_module) as plugins:
+    async with PluginHost.activate(_build_config(jira=PluginConfig(enabled=False)), catalog_module) as plugins:
         assert plugins.capability_ids == ()
 
     assert 'jira_plugin' not in sys.modules
@@ -114,9 +116,13 @@ async def test_disabled_plugin_is_never_imported(catalog_module: PluginCatalog) 
 @pytest.mark.parametrize(
     ('config', 'plugin_id', 'message'),
     [
-        (_config('jira', allowlist=('confluence',)), 'jira', "Plugin 'jira' is not in the plugin allowlist"),
-        (_config('jira', 'confluence', allowlist=('jira',)), 'confluence', "'confluence' is not in the plugin allow"),
-        (_config('jira', 'absent'), 'absent', "Plugin 'absent' is not installed"),
+        (_build_config('jira', allowlist=('confluence',)), 'jira', "Plugin 'jira' is not in the plugin allowlist"),
+        (
+            _build_config('jira', 'confluence', allowlist=('jira',)),
+            'confluence',
+            "'confluence' is not in the plugin allow",
+        ),
+        (_build_config('jira', 'absent'), 'absent', "Plugin 'absent' is not installed"),
     ],
 )
 async def test_rejected_plugin_fails_before_any_import(
@@ -148,10 +154,10 @@ async def test_bad_plugin_configuration_names_plugin_and_problem(
     message: str,
 ) -> None:
     events: list[str] = []
-    catalog = plugin_catalog(mocker, RecordingPlugin(id='jira', events=events, config_model=model))
+    catalog = build_plugin_catalog(mocker, RecordingPlugin(id='jira', events=events, config_model=model))
 
     with pytest.raises(PluginError, match=message) as error:
-        async with PluginHost.activate(_config(jira=plugin_config), catalog):
+        async with PluginHost.activate(_build_config(jira=plugin_config), catalog):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('jira', 'config')
@@ -164,7 +170,7 @@ async def test_register_failure_starts_no_plugin(mocker: MockerFixture) -> None:
     beta = RecordingPlugin(id='beta', events=events, failure='register')
 
     with pytest.raises(PluginError, match="Plugin 'beta' failed to register: registration broke") as error:
-        async with PluginHost.activate(_config('alpha', 'beta'), plugin_catalog(mocker, alpha, beta)):
+        async with PluginHost.activate(_build_config('alpha', 'beta'), build_plugin_catalog(mocker, alpha, beta)):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('beta', 'register')
@@ -178,7 +184,9 @@ async def test_startup_failure_shuts_down_started_plugins_in_reverse_order(mocke
     gamma = RecordingPlugin(id='gamma', events=events, failure='startup')
 
     with pytest.raises(PluginError, match="Plugin 'gamma' failed during startup: startup broke") as error:
-        async with PluginHost.activate(_config('alpha', 'beta', 'gamma'), plugin_catalog(mocker, alpha, beta, gamma)):
+        async with PluginHost.activate(
+            _build_config('alpha', 'beta', 'gamma'), build_plugin_catalog(mocker, alpha, beta, gamma)
+        ):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('gamma', 'startup')
@@ -191,7 +199,7 @@ async def test_shutdown_runs_in_reverse_order_after_a_shutdown_failure(mocker: M
     beta = RecordingPlugin(id='beta', events=events)
 
     with pytest.raises(PluginError, match="Plugin 'alpha' failed during shutdown: shutdown broke") as error:
-        async with PluginHost.activate(_config('alpha', 'beta'), plugin_catalog(mocker, alpha, beta)):
+        async with PluginHost.activate(_build_config('alpha', 'beta'), build_plugin_catalog(mocker, alpha, beta)):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('alpha', 'shutdown')
@@ -199,11 +207,15 @@ async def test_shutdown_runs_in_reverse_order_after_a_shutdown_failure(mocker: M
 
 
 async def test_shared_tool_wire_name_names_both_plugins(mocker: MockerFixture) -> None:
-    catalog = plugin_catalog(mocker, RecordingPlugin(id='alpha', events=[]), RecordingPlugin(id='beta', events=[]))
+    catalog = build_plugin_catalog(
+        mocker, RecordingPlugin(id='alpha', events=[]), RecordingPlugin(id='beta', events=[])
+    )
 
-    async with PluginHost.activate(_config('alpha', 'beta'), catalog) as plugins:
-        capabilities = plugins.capabilities(services=AgentServices())
-        agent = await agent_factory({'primary': TestModel(call_tools=['add'])}).build(_definition(*capabilities))
+    async with PluginHost.activate(_build_config('alpha', 'beta'), catalog) as plugins:
+        capabilities = plugins.build_capabilities(services=AgentServices())
+        agent = await create_agent_factory({'primary': TestModel(call_tools=['add'])}).build(
+            _build_definition(*capabilities)
+        )
 
         with pytest.raises(ExtensionCollisionError) as error:
             await agent.run('Add.', deps=AgentDependencies(prefix='clash'))
@@ -218,11 +230,13 @@ async def test_shared_tool_id_names_both_plugins(mocker: MockerFixture) -> None:
     alpha = RecordingPlugin(id='alpha', events=[], tool_id='add')
     beta = RecordingPlugin(id='beta', events=[], tool_id='add')
 
-    async with PluginHost.activate(_config('alpha', 'beta'), plugin_catalog(mocker, alpha, beta)) as plugins:
-        capabilities = plugins.capabilities(services=AgentServices())
+    async with PluginHost.activate(
+        _build_config('alpha', 'beta'), build_plugin_catalog(mocker, alpha, beta)
+    ) as plugins:
+        capabilities = plugins.build_capabilities(services=AgentServices())
 
         with pytest.raises(ExtensionCollisionError) as error:
-            await agent_factory({'primary': TestModel()}).build(_definition(*capabilities))
+            await create_agent_factory({'primary': TestModel()}).build(_build_definition(*capabilities))
 
     assert str(error.value) == "Duplicate tool ID 'add' from capability 'alpha.math' and capability 'beta.math'"
 
@@ -232,7 +246,7 @@ def test_scoped_registrar_rejects_ids_outside_the_plugin_namespace(capability_id
     registrar = ScopedPluginRegistrar(plugin_id='jira')
 
     with pytest.raises(PluginError, match=f"capability ID '{capability_id}' must start with 'jira.'") as error:
-        registrar.capability(BaseCapability(id=capability_id))
+        registrar.register_capability(BaseCapability(id=capability_id))
 
     assert (error.value.plugin_id, error.value.phase) == ('jira', 'register')
 
@@ -240,7 +254,7 @@ def test_scoped_registrar_rejects_ids_outside_the_plugin_namespace(capability_id
 def test_capability_factory_must_build_its_registered_id() -> None:
     scope = ScopedPluginRegistrar(plugin_id='jira')
     registrar = PluginRegistrar()
-    scope.capability(DescribedCapabilityFactory(id='jira.notes', built_id='confluence.notes'))
+    scope.register_capability(DescribedCapabilityFactory(id='jira.notes', built_id='confluence.notes'))
     scope.commit(registrar)
     factory = registrar.select_capability_factories(('jira.notes',))[0]
 

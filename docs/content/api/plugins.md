@@ -59,11 +59,11 @@ class AcmeToolsPlugin:
     config_model = AcmeToolsConfig
 
     def register(self, registrar: ScopedPluginRegistrar) -> None:
-        registrar.capability(BaseCapability(id='acme.tools.search', contributions=search_contributions()))
-        registrar.capability(IssueCapabilityFactory(id='acme.tools.issues'))
-        registrar.skills(Path(__file__).parent / 'skills')
-        registrar.on_startup(connect)
-        registrar.on_shutdown(disconnect)
+        registrar.register_capability(BaseCapability(id='acme.tools.search', contributions=search_contributions()))
+        registrar.register_capability(IssueCapabilityFactory(id='acme.tools.issues'))
+        registrar.register_skills(Path(__file__).parent / 'skills')
+        registrar.register_startup_callback(connect)
+        registrar.register_shutdown_callback(disconnect)
 
 
 plugin = AcmeToolsPlugin()
@@ -129,16 +129,16 @@ The registrar has these methods:
 
 | Method | Contribution |
 | --- | --- |
-| `capability(capability)` | A `BaseCapability` instance, or a `CapabilityFactory` that builds one capability from a `PluginActivationContext`. |
-| `capability_type(capability_type)` | A `BaseCapability` subclass that configuration can build from a `CapabilitySpecConfig`. |
-| `skills(path)` | A trusted skill directory. |
-| `service_provider(id=..., factory=...)` | A service provider factory. |
-| `service_configurator(id=..., provider_id=..., factory=...)` | A service configurator factory for one provider. |
-| `session_hooks(*hooks)` | One or more [session hooks](sessions.md#plugin-session-hooks). |
-| `resource_scheme(handler)` | A [scheme handler](../guides/read-resources.md#scheme-handlers) for the `read` tool. |
-| `content_format(handler)` | A [format handler](../guides/read-resources.md#format-handlers) for the `read` tool. |
-| `on_startup(callback)` | An async callback that runs after all enabled plugins register. |
-| `on_shutdown(callback)` | An async callback that runs when the activation ends. |
+| `register_capability(capability)` | A `BaseCapability` instance, or a `CapabilityFactory` that builds one capability from a `PluginActivationContext`. |
+| `register_capability_type(capability_type)` | A `BaseCapability` subclass that configuration can build from a `CapabilitySpecConfig`. |
+| `register_skills(path)` | A trusted skill directory. |
+| `register_service_provider(id=..., factory=...)` | A service provider factory. |
+| `register_service_configurator(id=..., provider_id=..., factory=...)` | A service configurator factory for one provider. |
+| `register_session_hooks(*hooks)` | One or more [session hooks](sessions.md#plugin-session-hooks). |
+| `register_resource_scheme(handler)` | A [scheme handler](../guides/read-resources.md#scheme-handlers) for the `read` tool. |
+| `register_content_format(handler)` | A [format handler](../guides/read-resources.md#format-handlers) for the `read` tool. |
+| `register_startup_callback(callback)` | An async callback that runs after all enabled plugins register. |
+| `register_shutdown_callback(callback)` | An async callback that runs when the activation ends. |
 
 Every capability, service provider, and service configurator ID must start with `<plugin_id>.`.
 For example, the `jira` plugin can register `jira.search`, but not `search` or `confluence.search`.
@@ -159,7 +159,7 @@ The registrar raises `PluginError` with `phase='register'` for a type without a 
 A `ServiceCapability` subclass opts in the same way.
 For the opt-in contract, see [Capabilities from configuration](extensions.md#capabilities-from-configuration).
 
-A plugin that ships a Pydantic AI capability wraps it with `pydantic_ai_capability()` before it registers it.
+A plugin that ships a Pydantic AI capability wraps it with `wrap_pydantic_ai_capability()` before it registers it.
 The capability hooks in `CapabilityContributions.hooks` apply only to the tools of that capability.
 
 The registrar keeps all registrations in a buffer.
@@ -202,7 +202,7 @@ It takes the `PluginCatalog` from `discover_plugins()`.
 from ovid_core.plugins import PluginHost, discover_plugins
 
 async with PluginHost.activate(config, discover_plugins()) as plugins:
-    capabilities = plugins.capabilities(services=services)
+    capabilities = plugins.build_capabilities(services=services)
     skill_directories = plugins.skill_directories
     factories = plugins.registrar.select_service_factories(providers=('jira.store',))
 ```
@@ -220,7 +220,7 @@ Activation does these steps in this sequence:
 
 | Member | Meaning |
 | --- | --- |
-| `capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. |
+| `build_capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. |
 | `capability_ids` | The IDs of the selected capabilities. |
 | `service_configurator_ids` | The IDs of the service configurators of all enabled plugins, in plugin order and registration order. |
 | `capability_types` | The capability types of all enabled plugins, in plugin order and registration order. |
@@ -283,8 +283,8 @@ A subclass implements these methods:
 
 | Method | Meaning |
 | --- | --- |
-| `_service_ref()` | Returns the `AgentServiceRef` of the service. The reference holds the key and the binding name. |
-| `_required_features()` | Returns the service features that the capability needs. |
+| `_get_service_ref()` | Returns the `AgentServiceRef` of the service. The reference holds the key and the binding name. |
+| `_get_required_features()` | Returns the service features that the capability needs. |
 | `_contribute(service)` | Returns the `CapabilityContributions` for the resolved service. |
 
 The base class builds `requirements` from the reference and the features.
@@ -306,10 +306,10 @@ class NotebookCapability[Deps](ServiceCapability[Deps, Notebook]):
     id: str = 'acme.tools.notebook'
     notebook: str = 'default'
 
-    def _service_ref(self) -> AgentServiceRef[Notebook]:
+    def _get_service_ref(self) -> AgentServiceRef[Notebook]:
         return AgentServiceRef(key=NOTEBOOK_KEY, name=self.notebook)
 
-    def _required_features(self) -> frozenset[str]:
+    def _get_required_features(self) -> frozenset[str]:
         return frozenset({'read'})
 
     def _contribute(self, service: Notebook, /) -> CapabilityContributions[Deps]:

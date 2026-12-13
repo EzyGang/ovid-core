@@ -5,14 +5,14 @@ from ovid_core.tools.models import ToolResult
 
 
 class BaseToolHook[Deps]:
-    async def before_tool(
+    async def handle_before_tool(
         self,
         context: ToolExecutionContext[Deps],
         call: ToolCall,
     ) -> ToolDecision | None:
         return None
 
-    async def after_tool(
+    async def handle_after_tool(
         self,
         context: ToolExecutionContext[Deps],
         call: ToolCall,
@@ -20,7 +20,7 @@ class BaseToolHook[Deps]:
     ) -> ToolResult | None:
         return None
 
-    async def on_tool_error(
+    async def handle_tool_error(
         self,
         context: ToolExecutionContext[Deps],
         call: ToolCall,

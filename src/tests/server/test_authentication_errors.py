@@ -12,7 +12,7 @@ from ovid_core.server import (
     StdioCommandRequest,
     create_stdio_server,
 )
-from tests.server.test_stdio_server import _frame, _payloads, _serve_frames
+from tests.server.test_stdio_server import _encode_frame, _get_payloads, _serve_frames
 
 
 @pytest.mark.parametrize(
@@ -41,14 +41,14 @@ async def test_command_errors_keep_safe_classification_and_connection_usable(
     async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
         return AuthorizationResult(allowed=True)
 
-    async def command(_: RequestContext, __: AuthorizationResult, arguments: JsonValue) -> JsonValue:
+    async def run_command(_: RequestContext, __: AuthorizationResult, arguments: JsonValue) -> JsonValue:
         if arguments == 'fail':
             raise normalize_run_error(error)
         return 'recovered'
 
     server = create_stdio_server(
         agents=(),
-        commands=(CommandRegistration(id='state', description='Read state.', handler=command),),
+        commands=(CommandRegistration(id='state', description='Read state.', handler=run_command),),
         authorize=authorize,
     )
     writer = await _serve_frames(
@@ -56,10 +56,10 @@ async def test_command_errors_keep_safe_classification_and_connection_usable(
         mocker,
         'success',
         (
-            _frame(StdioCommandRequest(request_id='failure', command_id='state', arguments='fail')),
-            _frame(StdioCommandRequest(request_id='success', command_id='state')),
+            _encode_frame(StdioCommandRequest(request_id='failure', command_id='state', arguments='fail')),
+            _encode_frame(StdioCommandRequest(request_id='success', command_id='state')),
         ),
     )
-    payloads = {payload['request_id']: payload for payload in _payloads(writer)}
+    payloads = {payload['request_id']: payload for payload in _get_payloads(writer)}
     assert payloads['failure']['error'] == {'code': code, 'message': message}
     assert payloads['success']['result'] == 'recovered'

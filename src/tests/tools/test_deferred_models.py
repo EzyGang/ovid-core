@@ -15,7 +15,7 @@ from ovid_core.tools import (
 )
 
 
-def _requests() -> DeferredToolRequests:
+def _build_requests() -> DeferredToolRequests:
     return DeferredToolRequests(
         calls=(
             DeferredToolRequest(
@@ -37,7 +37,7 @@ def _requests() -> DeferredToolRequests:
 
 
 def test_resume_accepts_matching_answers_and_serializes() -> None:
-    requests = _requests()
+    requests = _build_requests()
 
     resume = requests.resume({'c1': ToolCallDenied(), 'e1': ToolCallReturned(value={'rows': 4})})
 
@@ -64,11 +64,11 @@ def test_resume_rejects_answers_that_do_not_match_requests(
     message: str,
 ) -> None:
     with pytest.raises(DeferredToolAnswerError, match=message):
-        _requests().resume(answers)
+        _build_requests().resume(answers)
 
 
 def test_requests_and_answers_reject_invalid_shapes() -> None:
-    call = _requests().calls[0]
+    call = _build_requests().calls[0]
 
     with pytest.raises(ValidationError, match='unique'):
         DeferredToolRequests(calls=(call, call))

@@ -8,12 +8,12 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
 from ovid_core import MessageCodec
-from ovid_core.adapters.pydantic_ai import message_to_pydantic
+from ovid_core.adapters.pydantic_ai import convert_message_to_pydantic
 from ovid_core.agents import AgentDefinition
 from ovid_core.messages import BinaryContent, DocumentUrl
 from ovid_core.routing import ModelRef
 from ovid_core.tools import ToolResult
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.tool_result_consumer import run_tool
 
 
@@ -23,7 +23,7 @@ _DOCUMENT = DocumentUrl(url='https://example.com/spec.pdf', media_type='applicat
 _RESULT = ToolResult(content='ui.png', metadata={'k': 1}, files=(_IMAGE, _DOCUMENT))
 
 
-def _files(part: PydanticToolReturnPart) -> list[tuple[str, bytes | str, str]]:
+def _get_files(part: PydanticToolReturnPart) -> list[tuple[str, bytes | str, str]]:
     """Return the kind, the bytes or URL, and the media type of each file in a tool return part."""
     return [
         ('binary', file.data, file.media_type)
@@ -41,7 +41,7 @@ async def test_tool_files_reach_the_model_in_the_tool_return_and_stream_in_the_u
     assert run.sent_return.model_response_str() == 'ui.png'
     assert run.sent_return.metadata == {'k': 1}
     assert isinstance(run.sent_return.files[1], PydanticDocumentUrl)
-    assert _files(run.sent_return) == [
+    assert _get_files(run.sent_return) == [
         ('binary', _PNG, 'image/png'),
         ('document-url', 'https://example.com/spec.pdf', 'application/pdf'),
     ]
@@ -74,9 +74,9 @@ async def test_stored_tool_files_survive_a_store_round_trip_and_a_second_run() -
     run = await run_tool(_RESULT)
     codec = MessageCodec()
     history = tuple(codec.decode(codec.encode(message)) for message in run.result.messages)
-    restored = message_to_pydantic(history[2])
+    restored = convert_message_to_pydantic(history[2])
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     result = await agent.run('Continue.', deps=None, messages=history)
 
@@ -88,13 +88,13 @@ async def test_stored_tool_files_survive_a_store_round_trip_and_a_second_run() -
     assert history == run.result.messages
     assert isinstance(restored, ModelRequest)
     assert isinstance(restored.parts[0], PydanticToolReturnPart)
-    assert _files(restored.parts[0]) == expected
+    assert _get_files(restored.parts[0]) == expected
     assert result.output == 'Continued.'
     assert isinstance(sent, ModelRequest)
     assert isinstance(sent.parts[0], PydanticToolReturnPart)
     assert sent.parts[0].model_response_str() == 'ui.png'
     assert sent.parts[0].metadata == {'k': 1}
-    assert _files(sent.parts[0]) == expected
+    assert _get_files(sent.parts[0]) == expected
 
 
 async def test_model_without_image_input_gets_the_upstream_note_and_the_run_completes() -> None:

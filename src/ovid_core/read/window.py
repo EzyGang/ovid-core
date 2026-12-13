@@ -4,7 +4,7 @@ from ovid_core.messages.content import BinaryContent
 from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest
 
 
-def bounded(resource: Resource, request: ResourceRequest, limits: ResourceLimits) -> Resource:
+def bound_resource(resource: Resource, request: ResourceRequest, limits: ResourceLimits) -> Resource:
     """Apply the line window, the output text limit, and the returned-file limit to one resource.
 
     The router selects the line window of a resource whose `offset` is `None`, and a text cut keeps whole lines.
@@ -25,7 +25,7 @@ def bounded(resource: Resource, request: ResourceRequest, limits: ResourceLimits
 
     start = request.offset or 1
     stop = len(lines) if request.limit is None else min(len(lines), start - 1 + request.limit)
-    text, count, cut = _fitted(lines[start - 1 : stop], limits.output_chars)
+    text, count, cut = _fit_lines(lines[start - 1 : stop], limits.output_chars)
     end = start - 1 + count
     window = {
         'text': text,
@@ -38,7 +38,7 @@ def bounded(resource: Resource, request: ResourceRequest, limits: ResourceLimits
     return resource.model_copy(update={**update, **window})
 
 
-def _fitted(lines: list[str], limit: int) -> tuple[str, int, bool]:
+def _fit_lines(lines: list[str], limit: int) -> tuple[str, int, bool]:
     """Return the whole lines that fit in `limit` characters, their count, and whether lines were cut."""
     size = 0
     for index, line in enumerate(lines):

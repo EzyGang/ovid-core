@@ -13,9 +13,12 @@ from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import to_json, to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import HOOK_APPROVAL_KEY
-from ovid_core.adapters.pydantic_ai._tool_context import tool_context_from_pydantic
-from ovid_core.adapters.pydantic_ai._tool_execution import invalid_arguments_message, tool_result_to_pydantic
-from ovid_core.adapters.pydantic_ai._user_content import user_content_item_from_pydantic
+from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
+from ovid_core.adapters.pydantic_ai._tool_execution import (
+    convert_tool_result_to_pydantic,
+    format_invalid_arguments_message,
+)
+from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_item_from_pydantic
 from ovid_core.adapters.pydantic_ai.tools import PydanticAIToolsetAdapter
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.errors import ToolExecutionError, ToolValidationError
@@ -67,16 +70,16 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         if hooked is None:
             return await handler(args)
 
-        hooked, args = await hooked.before(ctx, args)
+        hooked, args = await hooked.run_before_hooks(ctx, args)
 
         try:
             value = await handler(args)
         except SkipToolExecution, CallDeferred, ApprovalRequired:
             raise
         except Exception as error:
-            return await hooked.recovered(error)
+            return await hooked.run_error_hooks(error)
 
-        return await hooked.after(value)
+        return await hooked.run_after_hooks(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +107,7 @@ class _HookedCall[Deps]:
         assert manager is not None and manager.tools is not None
         tool = manager.tools[call.tool_name]
         toolset = tool.toolset
-        ovid_tool = toolset.listed_tool(call.tool_name) if isinstance(toolset, PydanticAIToolsetAdapter) else None
+        ovid_tool = toolset.get_listed_tool(call.tool_name) if isinstance(toolset, PydanticAIToolsetAdapter) else None
         try:
             if ovid_tool is not None:
                 ovid_tool.args_type.model_validate(args)
@@ -121,18 +124,18 @@ class _HookedCall[Deps]:
             source='ovid' if ovid_tool is not None else 'mcp' if mcp else 'external',
         )
 
-        return cls(hooks, tool_context_from_pydantic(ctx, events=None), tool_call, tool, ovid_tool, retries)
+        return cls(hooks, build_tool_context_from_pydantic(ctx, events=None), tool_call, tool, ovid_tool, retries)
 
-    async def before(
+    async def run_before_hooks(
         self,
         ctx: PydanticRunContext[Deps],
         args: ValidatedToolArgs,
     ) -> tuple[_HookedCall[Deps], ValidatedToolArgs]:
-        """Chain `before_tool` in order, and stop at the first denial or approval request."""
+        """Chain `handle_before_tool` in order, and stop at the first denial or approval request."""
         hooked = self
         for hook in self.hooks:
             try:
-                decision = await hook.before_tool(hooked.context, hooked.call)
+                decision = await hook.handle_before_tool(hooked.context, hooked.call)
             except Exception as error:
                 raise SkipToolExecution(ToolDenied(f'Tool call denied: hook {type(hook).__name__} failed.')) from error
             if isinstance(decision, Deny):
@@ -147,14 +150,16 @@ class _HookedCall[Deps]:
                     if hooked.ovid_tool is not None:
                         hooked.ovid_tool.args_type.model_validate(args)
                 except ValidationError as error:
-                    message = invalid_arguments_message(hooked.call.tool_name, error, hooked.retries.error_max_chars)
+                    message = format_invalid_arguments_message(
+                        hooked.call.tool_name, error, hooked.retries.error_max_chars
+                    )
                     raise SkipToolExecution(ToolDenied(message)) from error
                 hooked = replace(hooked, call=hooked.call.model_copy(update={'arguments': decision.arguments}))
 
         return hooked, args
 
-    async def after[Result](self, value: Result) -> Result | ToolReturn[Any]:
-        """Give each `after_tool` the current result. A rewrite replaces the whole result."""
+    async def run_after_hooks[Result](self, value: Result) -> Result | ToolReturn[Any]:
+        """Give each `handle_after_tool` the current result. A rewrite replaces the whole result."""
         returned = value if isinstance(value, ToolReturn) else ToolReturn(return_value=value)
         items = returned.return_value if isinstance(returned.return_value, list) else [returned.return_value]
         files = [item for item in items if isinstance(item, _FILE_TYPES)]
@@ -166,22 +171,22 @@ class _HookedCall[Deps]:
                     fallback=str,
                 ),
                 'metadata': to_jsonable_python(returned.metadata or {}, fallback=str),
-                'files': [user_content_item_from_pydantic(item) for item in files],
+                'files': [convert_user_content_item_from_pydantic(item) for item in files],
             }
         )
         rewritten = False
         for hook in self.hooks:
             try:
-                result = await hook.after_tool(self.context, self.call, current)
+                result = await hook.handle_after_tool(self.context, self.call, current)
             except Exception as error:
-                raise self._hook_failure(hook) from error
+                raise self._build_hook_failure(hook) from error
             if result is not None:
                 current, rewritten = result, True
 
-        return tool_result_to_pydantic(current) if rewritten else value
+        return convert_tool_result_to_pydantic(current) if rewritten else value
 
-    async def recovered(self, error: Exception) -> ToolReturn[Any]:
-        """Give the failure to each `on_tool_error`. The first result recovers the call. A retry is not a failure."""
+    async def run_error_hooks(self, error: Exception) -> ToolReturn[Any]:
+        """Give the failure to each `handle_tool_error`. The first result recovers the call. A retry is no failure."""
         cause: BaseException | None = error
         while cause is not None and not isinstance(cause, ToolExecutionError):
             cause = cause.__cause__
@@ -194,15 +199,15 @@ class _HookedCall[Deps]:
             failure.__cause__ = error
         for hook in self.hooks:
             try:
-                result = await hook.on_tool_error(self.context, self.call, failure)
+                result = await hook.handle_tool_error(self.context, self.call, failure)
             except Exception as hook_error:
-                raise self._hook_failure(hook) from hook_error
+                raise self._build_hook_failure(hook) from hook_error
             if result is not None:
-                return tool_result_to_pydantic(result)
+                return convert_tool_result_to_pydantic(result)
 
         raise error
 
-    def _hook_failure(self, hook: BaseToolHook[Deps]) -> ToolFailed | ToolExecutionError:
+    def _build_hook_failure(self, hook: BaseToolHook[Deps]) -> ToolFailed | ToolExecutionError:
         message = f'Tool call failed: hook {type(hook).__name__} failed.'
 
         return ToolExecutionError(message) if self.retries.tool_failures == 'raise' else ToolFailed(message)

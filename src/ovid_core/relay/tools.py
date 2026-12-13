@@ -134,7 +134,7 @@ class RelayPendingTool[Deps](BaseTool[Deps, RelayPendingArguments, RelayPendingR
         arguments: RelayPendingArguments,
     ) -> RelayPendingResult:
         del context
-        messages = await self._connection.pending(retain=arguments.retain)
+        messages = await self._connection.read_pending(retain=arguments.retain)
         content: JsonValue = [message.model_dump(mode='json') for message in messages]
 
         return RelayPendingResult(content=content, messages=messages)
@@ -157,7 +157,7 @@ class RelayContactsTool[Deps](BaseTool[Deps, RelayContactsArguments, RelayContac
         arguments: RelayContactsArguments,
     ) -> RelayContactsResult:
         del context, arguments
-        contacts = await self._connection.contacts()
+        contacts = await self._connection.list_contacts()
         content: JsonValue = [contact.model_dump(mode='json') for contact in contacts]
 
         return RelayContactsResult(content=content, contacts=contacts)

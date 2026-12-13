@@ -31,7 +31,7 @@ from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent, RunResult
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolPresentation, ToolResult
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset, WaitTool
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 class FailArguments(BaseModel):
@@ -74,7 +74,7 @@ class ErrorHook(BaseToolHook[AgentDependencies]):
         self.errors: list[ToolExecutionError] = []
         self.tool_ids: list[str | None] = []
 
-    async def on_tool_error(
+    async def handle_tool_error(
         self,
         context: ToolExecutionContext[AgentDependencies],
         call: ToolCall,
@@ -101,7 +101,7 @@ class CallingModel:
         return ModelResponse(parts=[TextPart('done')])
 
 
-async def failing_agent(
+async def build_failing_agent(
     model: FunctionModel,
     *,
     retries: AgentRetryPolicy = AgentRetryPolicy(),
@@ -117,10 +117,10 @@ async def failing_agent(
         policy=AgentRunPolicy(retries=retries, limits=limits),
     )
 
-    return await agent_factory({'primary': model}).build(definition)
+    return await create_agent_factory({'primary': model}).build(definition)
 
 
-def tool_returns(result: RunResult[str]) -> list[tuple[str, JsonValue]]:
+def get_tool_returns(result: RunResult[str]) -> list[tuple[str, JsonValue]]:
     return [
         (part.outcome, part.content)
         for message in result.messages
@@ -140,7 +140,7 @@ async def test_tool_execution_error_returns_failed_result_in_history_and_stream(
         else:
             yield 'done'
 
-    agent = await failing_agent(FunctionModel(stream_function=call_failing_tool_once))
+    agent = await build_failing_agent(FunctionModel(stream_function=call_failing_tool_once))
 
     async with agent.stream('Read.', deps=AgentDependencies(prefix='failed')) as stream:
         streamed = [event for event in [event async for event in stream] if event.kind == 'tool_result']
@@ -148,19 +148,19 @@ async def test_tool_execution_error_returns_failed_result_in_history_and_stream(
 
     assert result.output == 'done'
     assert [(event.outcome, event.content) for event in streamed] == [('failed', 'missing file')]
-    assert tool_returns(result) == [('failed', 'missing file')]
+    assert get_tool_returns(result) == [('failed', 'missing file')]
     assert (result.usage.request_count, result.usage.tool_calls) == (2, 0)
 
 
 async def test_each_failure_kind_returns_its_result_under_the_wire_name_and_hooks_keep_the_tool_id() -> None:
     kinds = ('execution', 'retry', 'generic', 'own_timeout', 'slow', 'invalid', 'model_retry', 'tool_failed')
     hook = ErrorHook()
-    agent = await failing_agent(FunctionModel(CallingModel(*({'kind': kind} for kind in kinds))), hook=hook)
+    agent = await build_failing_agent(FunctionModel(CallingModel(*({'kind': kind} for kind in kinds))), hook=hook)
 
     result = await agent.run('Fail.', deps=AgentDependencies(prefix='kinds'))
 
     assert result.output == 'done'
-    assert tool_returns(result) == [
+    assert get_tool_returns(result) == [
         ('failed', 'missing file'),
         ('retried', 'use an absolute path'),
         ('failed', "Tool 'fail' failed: ValueError: boom"),
@@ -180,19 +180,19 @@ async def test_each_failure_kind_returns_its_result_under_the_wire_name_and_hook
         (ToolExecutionError, "Tool 'consumer_fail' failed", ToolFailedError),
     ]
     assert set(hook.tool_ids) == {'consumer_fail'}
-    assert 'private result' not in str(tool_returns(result))
+    assert 'private result' not in str(get_tool_returns(result))
 
 
 async def test_invalid_arguments_are_retried_until_the_tool_budget_is_exhausted() -> None:
-    recovering = await failing_agent(FunctionModel(CallingModel({'kindd': 'generic'}, {}, {'kind': 'execution'})))
+    recovering = await build_failing_agent(FunctionModel(CallingModel({'kindd': 'generic'}, {}, {'kind': 'execution'})))
     exhausting_model = CallingModel({}, repeat=True)
-    exhausting = await failing_agent(FunctionModel(exhausting_model))
+    exhausting = await build_failing_agent(FunctionModel(exhausting_model))
 
     result = await recovering.run('Fail.', deps=AgentDependencies(prefix='invalid'))
     with pytest.raises(AgentRunError, match='Agent run failed'):
         await exhausting.run('Fail.', deps=AgentDependencies(prefix='invalid'))
 
-    assert tool_returns(result) == [
+    assert get_tool_returns(result) == [
         ('retried', "Invalid arguments for tool 'fail':\nkind: Field required\nkindd: Extra inputs are not permitted"),
         ('retried', "Invalid arguments for tool 'fail':\nkind: Field required"),
         ('failed', 'missing file'),
@@ -203,20 +203,20 @@ async def test_invalid_arguments_are_retried_until_the_tool_budget_is_exhausted(
 async def test_tool_retry_error_consumes_the_budget_and_execution_error_does_not() -> None:
     retries = AgentRetryPolicy(tools=1)
     retrying_model = CallingModel({'kind': 'retry'}, repeat=True)
-    retrying = await failing_agent(FunctionModel(retrying_model), retries=retries)
-    failing = await failing_agent(FunctionModel(CallingModel(*({'kind': 'execution'},) * 3)), retries=retries)
+    retrying = await build_failing_agent(FunctionModel(retrying_model), retries=retries)
+    failing = await build_failing_agent(FunctionModel(CallingModel(*({'kind': 'execution'},) * 3)), retries=retries)
 
     with pytest.raises(AgentRunError, match='Agent run failed'):
         await retrying.run('Fail.', deps=AgentDependencies(prefix='retry'))
     result = await failing.run('Fail.', deps=AgentDependencies(prefix='retry'))
 
     assert retrying_model.requests == 2
-    assert tool_returns(result) == [('failed', 'missing file')] * 3
+    assert get_tool_returns(result) == [('failed', 'missing file')] * 3
 
 
 async def test_endless_tool_failures_stop_at_the_request_limit() -> None:
     model = CallingModel({'kind': 'execution'}, repeat=True)
-    agent = await failing_agent(FunctionModel(model), limits=AgentUsageLimits(requests=3))
+    agent = await build_failing_agent(FunctionModel(model), limits=AgentUsageLimits(requests=3))
 
     with pytest.raises(UsageLimitError, match='Agent usage limit exceeded'):
         await agent.run('Fail.', deps=AgentDependencies(prefix='limit'))
@@ -239,7 +239,7 @@ async def test_raise_mode_aborts_the_run_with_the_ovid_tool_error(
     message: str,
 ) -> None:
     model = CallingModel(arguments)
-    agent = await failing_agent(FunctionModel(model), retries=AgentRetryPolicy(tool_failures='raise'))
+    agent = await build_failing_agent(FunctionModel(model), retries=AgentRetryPolicy(tool_failures='raise'))
 
     with pytest.raises(error_type, match=message) as raised:
         await agent.run('Fail.', deps=AgentDependencies(prefix='raise'))
@@ -251,8 +251,8 @@ async def test_raise_mode_aborts_the_run_with_the_ovid_tool_error(
 async def test_on_tool_error_fires_once_per_failed_execution_in_both_modes() -> None:
     returning_hook = ErrorHook()
     raising_hook = ErrorHook()
-    returning = await failing_agent(FunctionModel(CallingModel({'kind': 'generic'})), hook=returning_hook)
-    raising = await failing_agent(
+    returning = await build_failing_agent(FunctionModel(CallingModel({'kind': 'generic'})), hook=returning_hook)
+    raising = await build_failing_agent(
         FunctionModel(CallingModel({'kind': 'generic'})),
         retries=AgentRetryPolicy(tool_failures='raise'),
         hook=raising_hook,
@@ -262,7 +262,7 @@ async def test_on_tool_error_fires_once_per_failed_execution_in_both_modes() -> 
     with pytest.raises(ToolExecutionError) as raised:
         await raising.run('Fail.', deps=AgentDependencies(prefix='hook'))
 
-    assert tool_returns(result) == [('failed', "Tool 'fail' failed: ValueError: boom")]
+    assert get_tool_returns(result) == [('failed', "Tool 'fail' failed: ValueError: boom")]
     assert raising_hook.errors == [raised.value]
     for hook in (returning_hook, raising_hook):
         assert [(type(error), str(error)) for error in hook.errors] == [
@@ -273,19 +273,19 @@ async def test_on_tool_error_fires_once_per_failed_execution_in_both_modes() -> 
 
 async def test_long_error_is_truncated_to_error_max_chars() -> None:
     retries = AgentRetryPolicy(error_max_chars=40)
-    agent = await failing_agent(FunctionModel(CallingModel({'kind': 'long'})), retries=retries)
+    agent = await build_failing_agent(FunctionModel(CallingModel({'kind': 'long'})), retries=retries)
 
     result = await agent.run('Fail.', deps=AgentDependencies(prefix='long'))
 
-    assert tool_returns(result) == [('failed', f'{"x" * 25}... [truncated]')]
-    assert len(str(tool_returns(result)[0][1])) == 40
+    assert get_tool_returns(result) == [('failed', f'{"x" * 25}... [truncated]')]
+    assert len(str(get_tool_returns(result)[0][1])) == 40
 
 
 async def test_cancelled_stream_raises_cancelled_error_without_a_failed_result() -> None:
     tool = WaitTool()
     hook = ErrorHook()
-    definition = replace(consumer.waiting_definition(tool=tool), hooks=(hook,))
-    agent = await agent_factory({'primary': TestModel(call_tools=['wait'])}).build(definition)
+    definition = replace(consumer.build_waiting_definition(tool=tool), hooks=(hook,))
+    agent = await create_agent_factory({'primary': TestModel(call_tools=['wait'])}).build(definition)
     deps = AgentDependencies(prefix='cancel')
     events: list[AgentEvent] = []
 

@@ -15,7 +15,7 @@ from ovid_core.authentication.models import (
     ProviderAuthentication,
 )
 from ovid_core.errors import AuthenticationError
-from ovid_core.routing import ModelProviderOption, ModelSelectionOptions, model_selection_options_from_providers
+from ovid_core.routing import ModelProviderOption, ModelSelectionOptions, build_model_selection_options_from_providers
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +33,8 @@ class ProviderDefinition:
         if not flow_ids or len(set(flow_ids)) != len(flow_ids):
             raise ValueError(f'provider {self.id!r} must have unique authentication flows')
 
-    async def connected(self) -> bool:
-        return await self.credentials.connected()
+    async def is_connected(self) -> bool:
+        return await self.credentials.is_connected()
 
     async def disconnect(self) -> None:
         await self.credentials.disconnect()
@@ -45,7 +45,7 @@ class ProviderDefinition:
             raise AuthenticationError(f'Authentication flow {flow_id!r} is not available for provider {self.id!r}')
         return await flow.create_session()
 
-    async def models(self) -> ModelProviderOption:
+    async def fetch_models(self) -> ModelProviderOption:
         options = await self.load_models()
         if options.value != self.id:
             raise AuthenticationError(f'Model options for provider {self.id!r} returned a different provider')
@@ -66,17 +66,17 @@ class ProviderRegistry:
     def definitions(self) -> tuple[ProviderDefinition, ...]:
         return self._definitions
 
-    def provider(self, provider_id: str) -> ProviderDefinition:
+    def get_provider(self, provider_id: str) -> ProviderDefinition:
         try:
             return self._by_id[provider_id]
         except KeyError:
             raise AuthenticationError(f'Provider {provider_id!r} is not available') from None
 
-    async def status(
+    async def get_status(
         self,
         active: Mapping[str, AuthenticationState] | None = None,
     ) -> AuthenticationStatus:
-        connected = await asyncio.gather(*(definition.connected() for definition in self._definitions))
+        connected = await asyncio.gather(*(definition.is_connected() for definition in self._definitions))
         active_states = active or {}
         providers = []
         for definition, is_connected in zip(self._definitions, connected, strict=True):
@@ -97,12 +97,12 @@ class ProviderRegistry:
             providers=tuple(providers),
         )
 
-    async def model_options(self) -> ModelSelectionOptions:
-        connected = await asyncio.gather(*(definition.connected() for definition in self._definitions))
+    async def get_model_options(self) -> ModelSelectionOptions:
+        connected = await asyncio.gather(*(definition.is_connected() for definition in self._definitions))
         definitions = tuple(
             definition for definition, is_connected in zip(self._definitions, connected, strict=True) if is_connected
         )
         if not definitions:
             raise AuthenticationError('No model provider is connected')
-        providers = await asyncio.gather(*(definition.models() for definition in definitions))
-        return model_selection_options_from_providers(providers)
+        providers = await asyncio.gather(*(definition.fetch_models() for definition in definitions))
+        return build_model_selection_options_from_providers(providers)

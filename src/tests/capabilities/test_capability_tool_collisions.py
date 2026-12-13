@@ -10,7 +10,7 @@ from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_ai.usage import RunUsage
 from starlette.applications import Starlette
 
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai._tool_collisions import OvidToolCollisionsCapability, _CollisionCheckedToolset
 from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
@@ -18,9 +18,9 @@ from ovid_core.errors import ExtensionCollisionError
 from ovid_core.routing.models import ModelRef
 from ovid_core.server import AgentRegistration, create_agent_app
 from ovid_core.tools.base import BaseToolset
-from tests.server.server_helpers import allow, dependencies, server_client
+from tests.server.server_helpers import allow, build_dependencies, open_server_client
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 def add(left: int, right: int) -> int:
@@ -37,7 +37,7 @@ class FlakyToolset(FunctionToolset[None]):
         return await super().get_tools(ctx)
 
 
-def _ovid(capability_id: str, *, toolset: bool = False) -> BaseCapability[AgentDependencies]:
+def _build_ovid_capability(capability_id: str, *, toolset: bool = False) -> BaseCapability[AgentDependencies]:
     contributions = CapabilityContributions[AgentDependencies](
         tools=() if toolset else (AddTool(),),
         toolsets=(ConsumerToolset((AddTool(),)),) if toolset else (),
@@ -45,11 +45,11 @@ def _ovid(capability_id: str, *, toolset: bool = False) -> BaseCapability[AgentD
     return BaseCapability[AgentDependencies](id=capability_id, contributions=contributions)
 
 
-def _wrapped(capability_id: str) -> BaseCapability[AgentDependencies]:
-    return pydantic_ai_capability(Toolset[AgentDependencies](FunctionToolset([add]), id=capability_id))
+def _build_wrapped_capability(capability_id: str) -> BaseCapability[AgentDependencies]:
+    return wrap_pydantic_ai_capability(Toolset[AgentDependencies](FunctionToolset([add]), id=capability_id))
 
 
-def _definition(
+def _build_definition(
     *capabilities: BaseCapability[AgentDependencies],
     toolsets: tuple[BaseToolset[AgentDependencies], ...] = (),
 ) -> AgentDefinition[AgentDependencies, str]:
@@ -65,11 +65,20 @@ def _definition(
 @pytest.mark.parametrize(
     ('definition', 'sources'),
     [
-        (_definition(_ovid('math'), _wrapped('adder')), "capability 'math' and capability 'adder'"),
-        (_definition(_ovid('one'), _ovid('two', toolset=True)), "capability 'one' and capability 'two'"),
-        (_definition(_wrapped('left'), _wrapped('right')), "capability 'left' and capability 'right'"),
         (
-            _definition(_wrapped('adder'), toolsets=(ConsumerToolset((AddTool(),)),)),
+            _build_definition(_build_ovid_capability('math'), _build_wrapped_capability('adder')),
+            "capability 'math' and capability 'adder'",
+        ),
+        (
+            _build_definition(_build_ovid_capability('one'), _build_ovid_capability('two', toolset=True)),
+            "capability 'one' and capability 'two'",
+        ),
+        (
+            _build_definition(_build_wrapped_capability('left'), _build_wrapped_capability('right')),
+            "capability 'left' and capability 'right'",
+        ),
+        (
+            _build_definition(_build_wrapped_capability('adder'), toolsets=(ConsumerToolset((AddTool(),)),)),
             "toolset 'consumer' and capability 'adder'",
         ),
     ],
@@ -78,7 +87,7 @@ async def test_tool_name_clash_raises_extension_collision_with_both_sources(
     definition: AgentDefinition[AgentDependencies, str],
     sources: str,
 ) -> None:
-    agent = await agent_factory({'primary': TestModel()}).build(definition)
+    agent = await create_agent_factory({'primary': TestModel()}).build(definition)
 
     with pytest.raises(ExtensionCollisionError) as raised:
         await agent.run('Add.', deps=AgentDependencies(prefix='clash'))
@@ -105,11 +114,13 @@ def test_collision_capability_leaves_toolsets_without_a_combination_unchanged() 
 
 
 async def test_server_reports_a_tool_name_clash_with_its_message() -> None:
-    agent = await agent_factory({'primary': TestModel()}).build(_definition(_ovid('math'), _wrapped('adder')))
-    registration = AgentRegistration(id='writer', description='Add.', agent=agent, dependencies=dependencies)
+    agent = await create_agent_factory({'primary': TestModel()}).build(
+        _build_definition(_build_ovid_capability('math'), _build_wrapped_capability('adder'))
+    )
+    registration = AgentRegistration(id='writer', description='Add.', agent=agent, dependencies=build_dependencies)
     app = cast(Starlette, create_agent_app(agents=(registration,), authorize=allow))
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         failed = await client.post(
             '/agents/writer/events', headers={'Authorization': 'Bearer allowed'}, json={'prompt': 'Add.'}
         )

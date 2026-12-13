@@ -61,10 +61,10 @@ async def test_in_memory_state_keeps_saved_value_apart_from_caller_objects() -> 
 class NotesCapability(ServiceCapability[None, ConversationStateStore]):
     id: str = 'acme.notes'
 
-    def _service_ref(self) -> AgentServiceRef[ConversationStateStore]:
+    def _get_service_ref(self) -> AgentServiceRef[ConversationStateStore]:
         return AgentServiceRef(key=CONVERSATION_STATE_SERVICE_KEY)
 
-    def _required_features(self) -> frozenset[str]:
+    def _get_required_features(self) -> frozenset[str]:
         return frozenset()
 
     def _contribute(self, service: ConversationStateStore, /) -> CapabilityContributions[None]:

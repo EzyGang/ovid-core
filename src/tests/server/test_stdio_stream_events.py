@@ -18,7 +18,7 @@ from ovid_core.server import (
     StdioRunRequest,
     create_stdio_server,
 )
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.progress_consumer import BuildTool, BuildToolset
 
 
@@ -40,19 +40,19 @@ async def _authorize(_: RequestContext, __: str) -> AuthorizationResult:
     return AuthorizationResult(allowed=True, principal='stdio-user')
 
 
-async def _dependencies(_: RequestContext, __: AuthorizationResult) -> None:
+async def _build_dependencies(_: RequestContext, __: AuthorizationResult) -> None:
     return None
 
 
-async def _frames() -> list[dict[str, JsonValue]]:
+async def _collect_frames() -> list[dict[str, JsonValue]]:
     definition = AgentDefinition[None, str](
         model=ModelRef(name='primary'),
         deps_type=type(None),
         output_type=str,
         toolsets=(BuildToolset(BuildTool()),),
     )
-    agent = await agent_factory({'primary': FunctionModel(stream_function=_respond)}).build(definition)
-    registration = AgentRegistration(id='builder', description='Build.', agent=agent, dependencies=_dependencies)
+    agent = await create_agent_factory({'primary': FunctionModel(stream_function=_respond)}).build(definition)
+    registration = AgentRegistration(id='builder', description='Build.', agent=agent, dependencies=_build_dependencies)
     server = create_stdio_server(agents=(registration,), authorize=_authorize)
     request = StdioRunRequest(request_id='r1', agent_id='builder', request=AgentRunRequest(prompt='Build.'))
     pending = [f'{request.model_dump_json()}\n'.encode()]
@@ -77,7 +77,7 @@ async def _frames() -> list[dict[str, JsonValue]]:
 
 
 async def test_stdio_frames_carry_thinking_progress_and_capability_events_that_decode_again() -> None:
-    frames = [frame for frame in await _frames() if frame['type'] == 'event']
+    frames = [frame for frame in await _collect_frames() if frame['type'] == 'event']
 
     responses = [StdioEventResponse.model_validate(frame) for frame in frames]
     events = [response.event for response in responses]

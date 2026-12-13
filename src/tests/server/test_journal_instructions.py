@@ -8,19 +8,19 @@ from pydantic_ai.messages import InstructionPart, ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from ovid_core import AgentDefinition
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability
 from ovid_core.messages import AgentMessage, OpaqueRequestPart
 from ovid_core.persistence import ConversationStore
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRegistration, AgentRunRequest
-from tests.server.server_helpers import dependencies
+from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import DangerTool, SafeTool
-from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, run_request
-from tests.support.partial_consumer import shape, stdio_session
+from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, build_run_request
+from tests.support.partial_consumer import get_shape, open_stdio_session
 
 
 _CONVERSATION_ID = ConversationId.new()
@@ -35,17 +35,17 @@ class NotesCapability(AbstractCapability[AgentDependencies]):
         self.id = 'notes'
 
     def get_instructions(self) -> Callable[[PydanticRunContext[AgentDependencies]], InstructionPart]:
-        def notes(ctx: PydanticRunContext[AgentDependencies]) -> InstructionPart:
+        def get_notes(ctx: PydanticRunContext[AgentDependencies]) -> InstructionPart:
             return InstructionPart(content=f'Keep notes for {ctx.deps.prefix}.', name='notes', on_change='append')
 
-        return notes
+        return get_notes
 
 
-def _view(messages: Sequence[ModelMessage]) -> tuple[str, ...]:
+def _get_instruction_view(messages: Sequence[ModelMessage]) -> tuple[str, ...]:
     return tuple(part.part_kind for message in messages for part in message.parts)
 
 
-def _recorded(messages: Sequence[AgentMessage]) -> list[tuple[str, ...]]:
+def _get_recorded_instructions(messages: Sequence[AgentMessage]) -> list[tuple[str, ...]]:
     return [
         tuple(part.part_kind for part in message.parts if isinstance(part, OpaqueRequestPart)) for message in messages
     ]
@@ -58,7 +58,7 @@ async def _run(
     calls = (('safe', 'c1'), ('danger', 'c2')) if case == 'deferred' else (('safe', 'c1'),)
 
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
-        views.append((info.instructions, _view(messages)))
+        views.append((info.instructions, _get_instruction_view(messages)))
         if len(views) == 1:
             yield {
                 index: DeltaToolCall(name=name, json_args='{"value": 1}', tool_call_id=call_id)
@@ -78,19 +78,21 @@ async def _run(
         capabilities=capabilities,
     )
     model = FunctionModel(stream_function=stream, model_name='instructions')
-    agent = await agent_factory({'primary': model}).build(definition)
-    registration = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=dependencies)
+    agent = await create_agent_factory({'primary': model}).build(definition)
+    registration = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=build_dependencies)
     first = AgentRunRequest(prompt='Go.', conversation_id=_CONVERSATION_ID)
     second = AgentRunRequest(prompt='Next.', conversation_id=_CONVERSATION_ID)
 
-    await stdio_session(registration, store, run_request('r1', first), 'r1', run_request('r2', second), 'r2')
+    await open_stdio_session(
+        registration, store, build_run_request('r1', first), 'r1', build_run_request('r2', second), 'r2'
+    )
 
     return views
 
 
 @pytest.mark.parametrize('case', ['completed', 'partial', 'deferred'])
 @pytest.mark.parametrize(
-    'capabilities', [(), (pydantic_ai_capability(NotesCapability()),)], ids=['agent', 'capability']
+    'capabilities', [(), (wrap_pydantic_ai_capability(NotesCapability()),)], ids=['agent', 'capability']
 )
 async def test_journal_stores_requests_with_their_instruction_records_once(
     case: str,
@@ -104,10 +106,10 @@ async def test_journal_stores_requests_with_their_instruction_records_once(
 
     stored = await store.load(_CONVERSATION_ID)
     assert store.transcript == stored
-    assert shape(stored) == shape(plain.messages)
-    assert _recorded(stored) == _recorded(plain.messages)
+    assert get_shape(stored) == get_shape(plain.messages)
+    assert _get_recorded_instructions(stored) == _get_recorded_instructions(plain.messages)
     assert journaled_views == plain_views
-    assert any('instruction-baseline' in kinds for kinds in _recorded(stored)) == bool(capabilities)
+    assert any('instruction-baseline' in kinds for kinds in _get_recorded_instructions(stored)) == bool(capabilities)
     assert [run.outcome for run in (await store.load_journal(_CONVERSATION_ID)).runs] == [
         {'completed': 'completed', 'partial': 'failed', 'deferred': 'deferred'}[case],
         'completed',

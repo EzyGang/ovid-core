@@ -11,13 +11,13 @@ from pydantic_core import to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import adapt_deferred_answer_capability
 from ovid_core.adapters.pydantic_ai.budget import adapt_request_budget_capability
-from ovid_core.adapters.pydantic_ai.capabilities import _pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai.capabilities import _unwrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.output_limits import adapt_tool_output_limits_capability
 from ovid_core.adapters.pydantic_ai.pruning import ContextPruningAdapter
 from ovid_core.adapters.pydantic_ai.skills import adapt_skills_capability
-from ovid_core.adapters.pydantic_ai.web import adapt_web_fetch, adapt_web_search, optional_list
+from ovid_core.adapters.pydantic_ai.web import adapt_web_fetch, adapt_web_search, convert_to_optional_list
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.capabilities.budget import RequestBudgetCapability
 from ovid_core.capabilities.deferred import DeferredToolAnswerCapability
@@ -44,7 +44,7 @@ from ovid_core.skills import SkillsCapability
 
 
 def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> AbstractCapability[Deps] | None:
-    capability = _pydantic_ai_capability(source)
+    capability = _unwrap_pydantic_ai_capability(source)
     if capability is not None:
         return capability
 
@@ -89,8 +89,8 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
     elif isinstance(config, XSearchCapabilityConfig):
         capability = XSearch(
             native=True,
-            allowed_x_handles=optional_list(config.allowed_x_handles),
-            excluded_x_handles=optional_list(config.excluded_x_handles),
+            allowed_x_handles=convert_to_optional_list(config.allowed_x_handles),
+            excluded_x_handles=convert_to_optional_list(config.excluded_x_handles),
             from_date=config.from_date,
             to_date=config.to_date,
             enable_image_understanding=config.enable_image_understanding,
@@ -100,9 +100,9 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
     elif isinstance(config, ToolSearchCapabilityConfig):
         capability = ToolSearch(strategy=config.strategy, max_results=config.max_results)
     elif isinstance(config, OpenAICompactionCapabilityConfig):
-        capability = _openai_compaction(config)
+        capability = _build_openai_compaction(config)
     else:
-        capability = _anthropic_compaction(config)
+        capability = _build_anthropic_compaction(config)
 
     capability.id = source.id
     capability.description = source.description
@@ -111,7 +111,7 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
     return capability
 
 
-def _openai_compaction(config: OpenAICompactionCapabilityConfig) -> AbstractCapability[Any]:
+def _build_openai_compaction(config: OpenAICompactionCapabilityConfig) -> AbstractCapability[Any]:
     try:
         from pydantic_ai.models.openai import OpenAICompaction
     except ImportError:
@@ -133,7 +133,7 @@ def _openai_compaction(config: OpenAICompactionCapabilityConfig) -> AbstractCapa
     )
 
 
-def _anthropic_compaction(config: AnthropicCompactionCapabilityConfig) -> AbstractCapability[Any]:
+def _build_anthropic_compaction(config: AnthropicCompactionCapabilityConfig) -> AbstractCapability[Any]:
     try:
         from pydantic_ai.models.anthropic import AnthropicCompaction
     except ImportError:
@@ -153,7 +153,7 @@ async def inspect_mcp_server(
 ) -> MCPServerInspection:
     source = await create_mcp_capability(config, resolver=resolver)
     try:
-        toolset = _mcp_toolset(source)
+        toolset = _build_mcp_toolset(source)
         async with toolset:
             discovered = await toolset.list_tools()
     except Exception:
@@ -167,7 +167,7 @@ async def inspect_mcp_server(
 
 def _adapt_mcp_capability(source: MCPServerCapability[Any]) -> AbstractCapability[Any]:
     try:
-        adapted = _filter_and_namespace(_mcp_toolset(source), source)
+        adapted = _filter_and_namespace(_build_mcp_toolset(source), source)
 
         return Capability(
             id=source.id,
@@ -179,20 +179,20 @@ def _adapt_mcp_capability(source: MCPServerCapability[Any]) -> AbstractCapabilit
         raise AgentConstructionError('MCP capability construction failed') from None
 
 
-def _mcp_toolset(source: MCPServerCapability[Any]) -> MCPToolset[Any]:
+def _build_mcp_toolset(source: MCPServerCapability[Any]) -> MCPToolset[Any]:
     transport = source.config.transport
     if isinstance(transport, MCPHTTPTransportConfig):
         return MCPToolset(
             str(transport.url),
             id=source.id,
-            headers=_resolved_values(transport.headers.plain, source._resolved_headers),
+            headers=_resolve_values(transport.headers.plain, source._resolved_headers),
             include_instructions=source.config.include_instructions,
         )
 
     stdio = StdioTransport(
         command=transport.command,
         args=list(transport.args),
-        env=_resolved_values(transport.environment.plain, source._resolved_environment),
+        env=_resolve_values(transport.environment.plain, source._resolved_environment),
         cwd=str(transport.cwd) if transport.cwd is not None else None,
         keep_alive=False,
     )
@@ -218,7 +218,7 @@ def _filter_and_namespace(
     return toolset
 
 
-def _resolved_values(plain: dict[str, str], credentials: tuple[tuple[str, Any], ...]) -> dict[str, str] | None:
+def _resolve_values(plain: dict[str, str], credentials: tuple[tuple[str, Any], ...]) -> dict[str, str] | None:
     values = dict(plain)
     values.update((name, secret.get_secret_value()) for name, secret in credentials)
 

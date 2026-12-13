@@ -14,7 +14,7 @@ class ServiceCapability[Deps, Service](BaseCapability[Deps], ABC):
     requirements: tuple[AgentServiceRequirement, ...] = field(init=False)
 
     def __post_init__(self) -> None:
-        ref = self._service_ref()
+        ref = self._get_service_ref()
         object.__setattr__(self, 'contributions', CapabilityContributions())
         object.__setattr__(
             self,
@@ -24,23 +24,23 @@ class ServiceCapability[Deps, Service](BaseCapability[Deps], ABC):
                     service_id=ref.key.id,
                     api_version=ref.key.api_version,
                     name=ref.name,
-                    required_features=self._required_features(),
+                    required_features=self._get_required_features(),
                 ),
             ),
         )
 
     def bind(self, services: AgentServices) -> Self:
         super().bind(services)
-        service = services.resolve(self._service_ref())
+        service = services.resolve(self._get_service_ref())
         bound = replace(self)
         object.__setattr__(bound, 'contributions', self._contribute(service))
         return bound
 
     @abstractmethod
-    def _service_ref(self) -> AgentServiceRef[Service]: ...
+    def _get_service_ref(self) -> AgentServiceRef[Service]: ...
 
     @abstractmethod
-    def _required_features(self) -> frozenset[str]: ...
+    def _get_required_features(self) -> frozenset[str]: ...
 
     @abstractmethod
     def _contribute(self, service: Service, /) -> CapabilityContributions[Deps]: ...

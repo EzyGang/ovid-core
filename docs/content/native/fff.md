@@ -23,7 +23,7 @@ from ovid_core.agents import AgentDefinition
 from ovid_core.routing.models import ModelRef
 from ovid_core.services import AgentServices
 from ovid_native.fff import FffCapability
-from ovid_native.workspace.service import NativeWorkspaceSession, workspace_binding
+from ovid_native.workspace.service import NativeWorkspaceSession, create_workspace_binding
 
 
 workspace = NativeWorkspaceSession(root=Path('/workspace/project'))
@@ -32,7 +32,7 @@ definition = AgentDefinition[AppDependencies, str](
     model=ModelRef(name='primary'),
     deps_type=AppDependencies,
     output_type=str,
-    services=AgentServices((workspace_binding(workspace),)),
+    services=AgentServices((create_workspace_binding(workspace),)),
     capabilities=(FffCapability(),),
 )
 ```
@@ -160,7 +160,7 @@ Refer to [Restore observations after a restart](files.md#restore-observations-af
 from ovid_native.fff import FffMultiGrepRequest
 
 
-result = await fff.multi_grep(
+result = await fff.grep_multiple(
     FffMultiGrepRequest(
         patterns=('CredentialResolver', 'credential_resolver', 'credentialResolver'),
         limit=20,
@@ -168,7 +168,7 @@ result = await fff.multi_grep(
 )
 ```
 
-`multi_grep` searches all patterns in one indexed operation.
+`grep_multiple` searches all patterns in one indexed operation.
 Patterns are literals, including regex punctuation.
 The result shape and file-offset pagination match `grep`.
 

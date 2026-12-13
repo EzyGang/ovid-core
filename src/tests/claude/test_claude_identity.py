@@ -21,12 +21,14 @@ _ATTESTED_BODY = (
 )
 
 
-def _body(identity: ClaudeCodeIdentity, payload: dict[str, Any], *, account_id: str | None = None) -> dict[str, Any]:
-    return json.loads(identity.body(json.dumps(payload).encode(), session_id='session-1', account_id=account_id))
+def _build_body(
+    identity: ClaudeCodeIdentity, payload: dict[str, Any], *, account_id: str | None = None
+) -> dict[str, Any]:
+    return json.loads(identity.build_body(json.dumps(payload).encode(), session_id='session-1', account_id=account_id))
 
 
-def _cc_version(payload: dict[str, Any]) -> str:
-    return _body(ClaudeCodeIdentity(install_id='install-1'), payload)['system'][0]['text'].split('; cch=')[0]
+def _get_cc_version(payload: dict[str, Any]) -> str:
+    return _build_body(ClaudeCodeIdentity(install_id='install-1'), payload)['system'][0]['text'].split('; cch=')[0]
 
 
 def test_body_matches_the_oh_my_pi_attestation_for_a_fixed_body() -> None:
@@ -38,7 +40,7 @@ def test_body_matches_the_oh_my_pi_attestation_for_a_fixed_body() -> None:
         'stream': True,
     }
 
-    body = ClaudeCodeIdentity(install_id='install-1').body(
+    body = ClaudeCodeIdentity(install_id='install-1').build_body(
         json.dumps(payload).encode(), session_id='session-1', account_id='account-1'
     )
 
@@ -62,7 +64,7 @@ def test_body_prefixes_custom_tool_names_and_keeps_built_in_tools_and_cache_mark
         'metadata': {'user_id': 'chosen-by-a-setting'},
     }
 
-    body = _body(ClaudeCodeIdentity(), payload)
+    body = _build_body(ClaudeCodeIdentity(), payload)
 
     assert [tool['name'] for tool in body['tools']] == ['_read', 'web_search', 'web_fetch']
     assert body['tool_choice']['name'] == '_read'
@@ -72,7 +74,7 @@ def test_body_prefixes_custom_tool_names_and_keeps_built_in_tools_and_cache_mark
 
 
 def test_body_without_system_or_tool_choice_adds_the_claude_code_blocks() -> None:
-    body = _body(ClaudeCodeIdentity(), {'messages': [], 'tool_choice': {'type': 'auto'}})
+    body = _build_body(ClaudeCodeIdentity(), {'messages': [], 'tool_choice': {'type': 'auto'}})
 
     assert body['tool_choice'] == {'type': 'auto'}
     assert [block['text'][:27] for block in body['system']] == [
@@ -89,7 +91,7 @@ def test_body_without_system_or_tool_choice_adds_the_claude_code_blocks() -> Non
     ],
 )
 def test_billing_suffix_uses_zero_characters_without_user_text(messages: list[dict[str, Any]]) -> None:
-    assert _cc_version({'messages': messages}) == _cc_version({'messages': [{'role': 'user', 'content': ''}]})
+    assert _get_cc_version({'messages': messages}) == _get_cc_version({'messages': [{'role': 'user', 'content': ''}]})
 
 
 def test_billing_suffix_reads_the_first_user_text_after_other_turns() -> None:
@@ -100,21 +102,23 @@ def test_billing_suffix_reads_the_first_user_text_after_other_turns() -> None:
         {'role': 'user', 'content': [{'type': 'text', 'text': ' '}, {'type': 'text', 'text': text}]},
     ]
 
-    assert _cc_version({'messages': later_text}) == _cc_version({'messages': [{'role': 'user', 'content': text}]})
-    assert 'cc_version=2.1.326.d42;' in _cc_version({'messages': later_text})
+    assert _get_cc_version({'messages': later_text}) == _get_cc_version(
+        {'messages': [{'role': 'user', 'content': text}]}
+    )
+    assert 'cc_version=2.1.326.d42;' in _get_cc_version({'messages': later_text})
 
 
 def test_device_id_depends_on_install_id_and_account() -> None:
-    def user_id(install_id: str, account_id: str | None) -> dict[str, str]:
-        body = _body(ClaudeCodeIdentity(install_id=install_id), {'messages': []}, account_id=account_id)
+    def get_user_id(install_id: str, account_id: str | None) -> dict[str, str]:
+        body = _build_body(ClaudeCodeIdentity(install_id=install_id), {'messages': []}, account_id=account_id)
         return json.loads(body['metadata']['user_id'])
 
-    without_account = user_id('install-1', None)
+    without_account = get_user_id('install-1', None)
 
     assert set(without_account) == {'device_id', 'session_id'}
-    assert without_account == user_id('install-1', None)
-    assert without_account['device_id'] != user_id('install-2', None)['device_id']
-    assert user_id('install-1', 'account-1')['device_id'] != user_id('install-1', 'account-2')['device_id']
+    assert without_account == get_user_id('install-1', None)
+    assert without_account['device_id'] != get_user_id('install-2', None)['device_id']
+    assert get_user_id('install-1', 'account-1')['device_id'] != get_user_id('install-1', 'account-2')['device_id']
 
 
 def test_headers_merge_betas_and_drop_the_long_context_beta(mocker: MockerFixture) -> None:
@@ -122,13 +126,15 @@ def test_headers_merge_betas_and_drop_the_long_context_beta(mocker: MockerFixtur
     mocker.patch('platform.machine', return_value='x86_64')
     identity = ClaudeCodeIdentity()
 
-    headers = identity.headers(session_id='session-1', betas='context-1m-2025-08-07, files-api, oauth-2025-04-20')
+    headers = identity.build_headers(session_id='session-1', betas='context-1m-2025-08-07, files-api, oauth-2025-04-20')
 
     assert headers['anthropic-beta'] == 'claude-code-20250219,oauth-2025-04-20,files-api'
     assert headers['user-agent'] == f'claude-cli/{DEFAULT_CLAUDE_CODE_VERSION} (external, cli)'
     assert headers['x-claude-code-session-id'] == 'session-1'
     assert (headers['x-stainless-os'], headers['x-stainless-arch']) == ('Other::plan9', 'x64')
-    assert identity.headers(session_id='s', betas=None)['anthropic-beta'] == 'claude-code-20250219,oauth-2025-04-20'
+    assert (
+        identity.build_headers(session_id='s', betas=None)['anthropic-beta'] == 'claude-code-20250219,oauth-2025-04-20'
+    )
 
 
 @pytest.mark.parametrize(

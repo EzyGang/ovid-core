@@ -44,7 +44,7 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
             offset=arguments.offset, limit=arguments.limit, sheet=arguments.sheet, operation=arguments.operation
         )
         try:
-            target = self._router.target(arguments.path, request, context.run)
+            target = self._router.resolve_target(arguments.path, request, context.run)
             if target.handler.spec.read_tier == 'ask' and not context.approved:
                 raise ToolApprovalRequired({'scheme': target.scheme, 'url': arguments.path})
             resource = await self._router.read(target, self._limits, context)
@@ -55,10 +55,12 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
             )
 
         return ToolResult(
-            content=self._text(target, resource), metadata=_metadata(target, resource), files=resource.files
+            content=self._format_text(target, resource),
+            metadata=_build_metadata(target, resource),
+            files=resource.files,
         )
 
-    def _text(self, target: ResourceTarget, resource: Resource) -> str:
+    def _format_text(self, target: ResourceTarget, resource: Resource) -> str:
         lines = [resource.text]
         if resource.framed:
             total = '' if resource.total is None else f' of {resource.total}'
@@ -87,7 +89,7 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
         return '\n'.join(lines)
 
 
-def _metadata(target: ResourceTarget, resource: Resource) -> dict[str, JsonValue]:
+def _build_metadata(target: ResourceTarget, resource: Resource) -> dict[str, JsonValue]:
     return {
         'url': target.path,
         'scheme': target.scheme,

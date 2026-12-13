@@ -5,7 +5,7 @@ import httpx2
 from pydantic import JsonValue
 
 from ovid_core.claude import ClaudeOAuthConfig
-from tests.support.helpers import json_body
+from tests.support.helpers import parse_json_body
 
 
 TOKEN_URL = 'https://api.anthropic.example/v1/oauth/token'
@@ -15,7 +15,7 @@ API_BASE_URL = 'https://api.anthropic.example'
 type Responder = Callable[[httpx2.Request], httpx2.Response]
 
 
-def claude_config(**overrides: float | tuple[int, ...]) -> ClaudeOAuthConfig:
+def build_claude_config(**overrides: float | tuple[int, ...]) -> ClaudeOAuthConfig:
     return ClaudeOAuthConfig.model_validate(
         {
             'token_url': TOKEN_URL,
@@ -28,7 +28,7 @@ def claude_config(**overrides: float | tuple[int, ...]) -> ClaudeOAuthConfig:
     )
 
 
-def token_payload(*, suffix: str = 'new', identity: bool = True) -> dict[str, JsonValue]:
+def build_token_payload(*, suffix: str = 'new', identity: bool = True) -> dict[str, JsonValue]:
     payload: dict[str, JsonValue] = {
         'access_token': f'sk-ant-oat01-{suffix}',
         'refresh_token': f'sk-ant-ort01-{suffix}',
@@ -42,7 +42,7 @@ def token_payload(*, suffix: str = 'new', identity: bool = True) -> dict[str, Js
     return payload
 
 
-def bootstrap_payload() -> dict[str, JsonValue]:
+def build_bootstrap_payload() -> dict[str, JsonValue]:
     return {
         'oauth_account': {
             'account_uuid': 'bootstrap-account',
@@ -57,16 +57,16 @@ def bootstrap_payload() -> dict[str, JsonValue]:
 class FakeClaudeServer:
     """Answer the Claude token, refresh and bootstrap endpoints, and record each request."""
 
-    token: Responder = field(default=lambda _: httpx2.Response(200, json=token_payload()))
-    refresh: Responder = field(default=lambda _: httpx2.Response(200, json=token_payload(suffix='refreshed')))
-    bootstrap: Responder = field(default=lambda _: httpx2.Response(200, json=bootstrap_payload()))
+    token: Responder = field(default=lambda _: httpx2.Response(200, json=build_token_payload()))
+    refresh: Responder = field(default=lambda _: httpx2.Response(200, json=build_token_payload(suffix='refreshed')))
+    bootstrap: Responder = field(default=lambda _: httpx2.Response(200, json=build_bootstrap_payload()))
     requests: list[httpx2.Request] = field(default_factory=list)
 
-    def client(self) -> httpx2.AsyncClient:
+    def create_client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(transport=httpx2.MockTransport(self._handle))
 
-    def bodies(self, url: str) -> list[dict[str, JsonValue]]:
-        return [json_body(request) for request in self.requests if str(request.url) == url]
+    def get_bodies(self, url: str) -> list[dict[str, JsonValue]]:
+        return [parse_json_body(request) for request in self.requests if str(request.url) == url]
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)

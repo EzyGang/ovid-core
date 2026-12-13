@@ -44,27 +44,27 @@ Each converted `ModelResolutionError` omits the original message and cause.
 
 Gateway-prefixed providers use the upstream gateway factory, so the application key remains scoped to the gateway endpoint.
 
-### `known_models`
+### `get_known_models`
 
 ```text
-def known_models() -> tuple[KnownModel, ...]
+def get_known_models() -> tuple[KnownModel, ...]
 ```
 
-`known_models()` delegates to the Pydantic AI model catalog.
+`get_known_models()` delegates to the Pydantic AI model catalog.
 It divides each identifier into a typed provider and model pair.
 
 The catalog gives information only.
 An unknown future pair remains valid until model construction cannot resolve it.
 
-### `available_api_key_models`
+### `get_available_api_key_models`
 
 ```text
-def available_api_key_models() -> tuple[KnownModel, ...]
+def get_available_api_key_models() -> tuple[KnownModel, ...]
 ```
 
-`available_api_key_models()` returns catalog models whose provider adapter is installed and accepts an explicit `api_key` argument.
+`get_available_api_key_models()` returns catalog models whose provider adapter is installed and accepts an explicit `api_key` argument.
 
-`available_api_key_model_options()` returns the same installed subset as grouped `ModelSelectionOptions`.
+`get_available_api_key_model_options()` returns the same installed subset as grouped `ModelSelectionOptions`.
 
 Availability does not validate remote credentials or model access.
 Provider-specific environment requirements still apply, including AWS region configuration for Bedrock and Bedrock Mantle.
@@ -123,7 +123,7 @@ Import from `ovid_core.adapters.pydantic_ai.tools`:
   For each tool call, the adapter gives the tool a `ToolEventSink` that emits through Pydantic AI `RunContext.emit`.
   The sink emits a Pydantic AI `CapabilityEvent` when `ctx.capabilities` contains `deferred_capability_id`, and a `CustomEvent` in all other cases.
   A tool event has `capability_id` as its `capability_id`, so a tool from `AgentDefinition.toolsets` has `None`.
-  `listed_tool(name)` returns the Ovid tool of the latest listing with that wire name, or `None`.
+  `get_listed_tool(name)` returns the Ovid tool of the latest listing with that wire name, or `None`.
 - `PydanticAICapabilityAdapter(source)` adapts the instructions and model settings of an Ovid capability.
   It keeps static instruction strings and wraps each dynamic source in a Pydantic AI instruction function or model-settings callable that receives the Ovid `RunContext`.
   `adapt_agent_extensions` adapts the tools and toolsets of the capability.
@@ -208,7 +208,7 @@ The capability maps the hook decisions to Pydantic AI values:
 | `Deny(message)` | `SkipToolExecution(ToolDenied(message))`, which records a tool result with the outcome `denied` |
 | `RequireApproval(reason, metadata)` | `ApprovalRequired` when `ctx.tool_call_approved` is `False` |
 | `Proceed(arguments)` | The arguments that the tool validator returns for the new JSON arguments |
-| A `ToolResult` from `after_tool` or `on_tool_error` | A `ToolReturn` with `content` and `files` as the return value and `metadata` out of band |
+| A `ToolResult` from `handle_after_tool` or `handle_tool_error` | A `ToolReturn` with `content` and `files` as the return value and `metadata` out of band |
 
 The `ApprovalRequired` metadata carries the `ToolApproval` of the decision under the key `ovid_hook_approval`.
 The result conversion reads this key and gives the request its `approval` and the decision `metadata`.
@@ -223,8 +223,8 @@ Pydantic AI does not call `on_tool_execute_error` for `ToolFailed` or `ModelRetr
 Import from `ovid_core.adapters.pydantic_ai.messages`.
 
 ```text
-def message_from_pydantic(value: ModelMessage) -> AgentMessage
-def message_to_pydantic(value: AgentMessage) -> ModelMessage
+def convert_message_from_pydantic(value: ModelMessage) -> AgentMessage
+def convert_message_to_pydantic(value: AgentMessage) -> ModelMessage
 ```
 
 Both functions convert:
@@ -242,11 +242,11 @@ The state conversion is exact in both directions.
 `ModelResponse.state` maps with the values `complete`, `interrupted`, `incomplete`, and `suspended`.
 An `interrupted` message keeps its state after a store round trip, so Pydantic AI can close the unanswered tool calls on the next run.
 
-`message_from_pydantic` does not raise for a part kind that Ovid Core does not model.
+`convert_message_from_pydantic` does not raise for a part kind that Ovid Core does not model.
 It converts that part to an `OpaqueRequestPart` or an `OpaqueResponsePart`.
 It also converts a part to an opaque part when the typed Ovid part cannot hold its value.
 Examples are a request part with more data than the typed part holds, a capability load call without an ID, and a tool call with an empty tool name.
-`message_to_pydantic` restores the same upstream part from the payload of an opaque part.
+`convert_message_to_pydantic` restores the same upstream part from the payload of an opaque part.
 
 The conversion of these parts is exact, except for part timestamps:
 
@@ -256,28 +256,28 @@ The conversion of these parts is exact, except for part timestamps:
 - The content of a `ToolReturnPart` that holds files
 - The `metadata` of a `ToolReturnPart` that holds a JSON value
 
-`message_to_pydantic` selects the Pydantic AI subclass for a provider-run tool part from `tool_kind`.
+`convert_message_to_pydantic` selects the Pydantic AI subclass for a provider-run tool part from `tool_kind`.
 For example, `tool_kind='tool-search'` restores a `NativeToolSearchCallPart`.
 
 Other typed parts do not keep each Pydantic AI field.
 [Pydantic AI fields that typed parts do not keep](runtime.md#pydantic-ai-fields-that-typed-parts-do-not-keep) lists those fields.
 
-`message_from_pydantic` raises `ProviderError` only for these conditions:
+`convert_message_from_pydantic` raises `ProviderError` only for these conditions:
 
 - A run ID or a conversation ID that is not a UUID.
 - Usage data that Ovid Core cannot normalize.
 - A part with a value that Pydantic AI cannot serialize to JSON.
 
-`message_to_pydantic` raises `ProviderError` for an invalid normalized conversion, such as a changed opaque payload.
+`convert_message_to_pydantic` raises `ProviderError` for an invalid normalized conversion, such as a changed opaque payload.
 It also raises `ProviderError` for a message with an `AppEntryPart`, because the model never receives app entries.
 The runtime leaves such messages out of the history that it gives to Pydantic AI.
 
 ## Result conversion
 
-Import `result_from_pydantic` from `ovid_core.adapters.pydantic_ai.results`.
+Import `convert_result_from_pydantic` from `ovid_core.adapters.pydantic_ai.results`.
 
 ```text
-def result_from_pydantic[Output](
+def convert_result_from_pydantic[Output](
     value: AgentRunResult[Output] | AgentRunResult[Output | DeferredToolRequests],
     *,
     approvals: Mapping[str, ToolApproval] = {},
@@ -285,7 +285,7 @@ def result_from_pydantic[Output](
 ) -> RunResult[Output] | DeferredRunResult
 ```
 
-`result_from_pydantic`:
+`convert_result_from_pydantic`:
 
 - converts the new messages and their usage
 - converts UUIDs
@@ -306,7 +306,7 @@ Invalid upstream state raises `ProviderError`.
 
 `PydanticAIAgentRuntime.stream` wraps the upstream run in Pydantic AI `capture_run_messages()`.
 When the run raises an error or is cancelled, the stream builds a `PartialRunResult` from the captured messages before it raises the normalized error.
-`PydanticAIStream.partial()` returns it.
+`PydanticAIStream.get_partial()` returns it.
 
 Pydantic AI marks the message that the run stopped in:
 
@@ -338,10 +338,10 @@ The capability uses these Pydantic AI hooks:
 The intent append completes before the tool runs.
 The settle entry comes from `wrap_tool_execute` because Pydantic AI does not call `after_tool_execute` or `on_tool_execute_error` for `ToolFailed`, `ModelRetry`, `SkipToolExecution`, `ApprovalRequired`, or `CallDeferred`.
 The capability hooks into Pydantic AI tool execution, so it records Ovid tools, passthrough Pydantic AI tools, and MCP tools.
-The run messages are the messages with the run ID of the run, converted with `message_from_pydantic`.
+The run messages are the messages with the run ID of the run, converted with `convert_message_from_pydantic`.
 [Step commits](persistence.md#step-commits) describes the entries and the end-of-run writes.
 
-`PydanticAIToolsetAdapter.idempotency_key(name, arguments)` returns the idempotency key of a call to an Ovid tool of the latest tool listing.
+`PydanticAIToolsetAdapter.get_idempotency_key(name, arguments)` returns the idempotency key of a call to an Ovid tool of the latest tool listing.
 It returns `None` for a tool that the listing does not contain and for arguments that are not valid.
 
 ## Usage conversion
@@ -350,9 +350,9 @@ Import from `ovid_core.adapters.pydantic_ai.usage`.
 
 | Function | Contract |
 | --- | --- |
-| `request_usage_from_pydantic(value, provider_namespace=...)` | Normalizes one request, preserving provider details under the supplied namespace. |
-| `usage_from_pydantic(value, requests)` | Aggregates normalized requests and rejects disagreement with upstream run totals. |
-| `aggregate_usage_from_pydantic(value)` | Converts aggregate counters when request detail is unavailable. |
+| `convert_request_usage_from_pydantic(value, provider_namespace=...)` | Normalizes one request, preserving provider details under the supplied namespace. |
+| `convert_usage_from_pydantic(value, requests)` | Aggregates normalized requests and rejects disagreement with upstream run totals. |
+| `convert_aggregate_usage_from_pydantic(value)` | Converts aggregate counters when request detail is unavailable. |
 
 Invalid or inconsistent provider usage raises `ProviderError`.
 
@@ -397,10 +397,10 @@ Import from `ovid_core.adapters.pydantic_ai.ag_ui` when building a custom transp
 `PydanticAIAGUIRun` exposes:
 
 - the deterministic `conversation_id`
-- `native_stream(deps, messages, conversation_id)`
+- `stream_native_events(deps, messages, conversation_id)`
 - `stream(events, on_complete=...)`
-- `streaming_response(events)`
-- `partial()`, which returns the `PartialRunResult` of a failed or cancelled `native_stream`, or `None`
+- `build_streaming_response(events)`
+- `get_partial()`, which returns the `PartialRunResult` of a failed or cancelled `stream_native_events`, or `None`
 
 The bridge uses `upstream_agent` without `DeferredToolRequests` in its output types.
 A pause therefore ends the native stream with `AGUIDeferredToolsError`.
@@ -422,7 +422,7 @@ Use the high-level factories unless your application needs a concrete Starlette 
 `ovid_core.adapters.starlette.http` also exposes transport helpers for custom Starlette adapters:
 
 - `read_json_body(request, *, max_body_bytes, timeout_seconds) -> bytes`
-- `request_context(request) -> RequestContext`
+- `build_request_context(request) -> RequestContext`
 - `BodyTooLargeError`
 - `ClientAuthorityError`
 - `InvalidRequestError`

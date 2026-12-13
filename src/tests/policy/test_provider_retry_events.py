@@ -9,10 +9,10 @@ from pytest_mock import MockerFixture
 from ovid_core import AgentDefinition, AgentRunPolicy, ProviderError, ProviderRetryPolicy
 from ovid_core.routing import ModelRef
 from ovid_core.runtime.events import AgentEvent, ProviderRetryEvent, RunFailedEvent
-from tests.support.agent_helpers import RETRY_SLEEP, agent_factory
+from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
 
 
-def _failing_model(failures: int) -> FunctionModel:
+def _build_failing_model(failures: int) -> FunctionModel:
     attempts: list[int] = []
 
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
@@ -27,7 +27,7 @@ def _failing_model(failures: int) -> FunctionModel:
 
 async def _stream(model: FunctionModel, events: list[AgentEvent]) -> None:
     policy = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=3, initial_delay_seconds=0.5))
-    agent = await agent_factory({'primary': model}).build(
+    agent = await create_agent_factory({'primary': model}).build(
         AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str, policy=policy)
     )
     async with agent.stream('Hello.', deps=None) as stream:
@@ -35,7 +35,7 @@ async def _stream(model: FunctionModel, events: list[AgentEvent]) -> None:
             events.append(event)
 
 
-def _retry(events: list[AgentEvent], *, sequence: int, attempt: int, delay: float) -> ProviderRetryEvent:
+def _build_retry_event(events: list[AgentEvent], *, sequence: int, attempt: int, delay: float) -> ProviderRetryEvent:
     return ProviderRetryEvent(
         run_id=events[0].run_id,
         conversation_id=events[0].conversation_id,
@@ -50,7 +50,7 @@ async def test_stream_reports_one_retry_before_the_model_answers(mocker: MockerF
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     events: list[AgentEvent] = []
 
-    await _stream(_failing_model(1), events)
+    await _stream(_build_failing_model(1), events)
 
     (delay,) = [call.args[0] for call in sleep.await_args_list]
     assert [event.kind for event in events] == [
@@ -61,7 +61,7 @@ async def test_stream_reports_one_retry_before_the_model_answers(mocker: MockerF
         'usage_update',
         'run_completed',
     ]
-    assert events[1] == _retry(events, sequence=1, attempt=1, delay=delay)
+    assert events[1] == _build_retry_event(events, sequence=1, attempt=1, delay=delay)
 
 
 async def test_stream_reports_each_retry_when_every_attempt_fails(mocker: MockerFixture) -> None:
@@ -69,13 +69,13 @@ async def test_stream_reports_each_retry_when_every_attempt_fails(mocker: Mocker
     events: list[AgentEvent] = []
 
     with pytest.raises(ProviderError, match='status 503'):
-        await _stream(_failing_model(3), events)
+        await _stream(_build_failing_model(3), events)
 
     first, second = [call.args[0] for call in sleep.await_args_list]
     assert [event.kind for event in events] == ['run_started', 'provider_retry', 'provider_retry', 'run_failed']
     assert events[1:3] == [
-        _retry(events, sequence=1, attempt=1, delay=first),
-        _retry(events, sequence=2, attempt=2, delay=second),
+        _build_retry_event(events, sequence=1, attempt=1, delay=first),
+        _build_retry_event(events, sequence=2, attempt=2, delay=second),
     ]
 
 

@@ -38,15 +38,20 @@ from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent
 from ovid_core.usage import UsageTracker
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset, RecordingHook, WaitTool
-from tests.support.agent_helpers import UnsupportedRuntime, agent_factory, failing_request, structured_test_model
+from tests.support.agent_helpers import (
+    UnsupportedRuntime,
+    create_agent_factory,
+    create_structured_test_model,
+    fail_request,
+)
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 
 
 @pytest.mark.asyncio
 async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None:
     wait_tool = WaitTool()
-    wait_factory = agent_factory({'primary': TestModel(call_tools=['wait'])})
-    waiting_agent = await wait_factory.build(consumer.waiting_definition(tool=wait_tool))
+    wait_factory = create_agent_factory({'primary': TestModel(call_tools=['wait'])})
+    waiting_agent = await wait_factory.build(consumer.build_waiting_definition(tool=wait_tool))
     deps = AgentDependencies(prefix='cancel')
     tracker = UsageTracker()
     task = asyncio.create_task(waiting_agent.run('Wait.', deps=deps, usage_tracker=tracker))
@@ -59,7 +64,7 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
 
     timeout_tool = WaitTool()
     timeout_agent = await wait_factory.build(
-        consumer.waiting_definition(tool=timeout_tool, policy=AgentRunPolicy(timeout_seconds=0.1))
+        consumer.build_waiting_definition(tool=timeout_tool, policy=AgentRunPolicy(timeout_seconds=0.1))
     )
     timeout_deps = AgentDependencies(prefix='timeout')
     timeout_task = asyncio.create_task(timeout_agent.run('Wait.', deps=timeout_deps))
@@ -68,9 +73,9 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
         await timeout_task
     assert timeout_tool.cancelled is True
 
-    limited_factory = agent_factory({'primary': structured_test_model()})
+    limited_factory = create_agent_factory({'primary': create_structured_test_model()})
     limited_agent = await limited_factory.build(
-        consumer.structured_definition(
+        consumer.build_structured_definition(
             model=ModelRef(name='primary'),
             tool=AddTool(),
             hook=RecordingHook(),
@@ -90,9 +95,9 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
             del messages, model_settings, model_request_parameters
             return RequestUsage(input_tokens=2)
 
-    context_agent = await agent_factory({'primary': CountedModel()}).build(
+    context_agent = await create_agent_factory({'primary': CountedModel()}).build(
         replace(
-            consumer.text_definition(),
+            consumer.build_text_definition(),
             policy=AgentRunPolicy(
                 limits=AgentUsageLimits(per_request_input_tokens=1, count_tokens_before_request=True)
             ),
@@ -101,7 +106,7 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
     with pytest.raises(ContextWindowError, match='Compact the conversation'):
         await context_agent.run('Too large.', deps=AgentDependencies(prefix='context'))
 
-    def overflow(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def raise_context_overflow(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
         raise ModelHTTPError(
             400,
@@ -109,15 +114,15 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
             {'error': {'code': 'context_length_exceeded', 'message': 'private prompt detail'}},
         )
 
-    overflow_agent = await agent_factory({'primary': FunctionModel(overflow, model_name='overflow')}).build(
-        consumer.text_definition()
-    )
+    overflow_agent = await create_agent_factory(
+        {'primary': FunctionModel(raise_context_overflow, model_name='overflow')}
+    ).build(consumer.build_text_definition())
     with pytest.raises(ContextWindowError) as context_error:
         await overflow_agent.run('Overflow.', deps=AgentDependencies(prefix='context'))
     assert 'private prompt detail' not in str(context_error.value)
 
-    failing_factory = agent_factory({'primary': FunctionModel(failing_request, model_name='failing')})
-    failing_agent = await failing_factory.build(consumer.waiting_definition(tool=WaitTool()))
+    failing_factory = create_agent_factory({'primary': FunctionModel(fail_request, model_name='failing')})
+    failing_agent = await failing_factory.build(consumer.build_waiting_definition(tool=WaitTool()))
     with pytest.raises(ProviderError, match=r'^Provider request failed \(unavailable\)$') as error:
         await failing_agent.run('Fail.', deps=AgentDependencies(prefix='failure'))
     assert 'provider-secret' not in str(error.value)
@@ -125,9 +130,9 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
 
 @pytest.mark.asyncio
 async def test_stream_cancellation_timeout_and_failure_cleanup_are_stable() -> None:
-    wait_factory = agent_factory({'primary': TestModel(call_tools=['wait'])})
+    wait_factory = create_agent_factory({'primary': TestModel(call_tools=['wait'])})
     cancelled_tool = WaitTool()
-    cancelled_agent = await wait_factory.build(consumer.waiting_definition(tool=cancelled_tool))
+    cancelled_agent = await wait_factory.build(consumer.build_waiting_definition(tool=cancelled_tool))
     cancelled_deps = AgentDependencies(prefix='stream-cancel')
     stream_tracker = UsageTracker()
 
@@ -141,15 +146,15 @@ async def test_stream_cancellation_timeout_and_failure_cleanup_are_stable() -> N
 
     timeout_tool = WaitTool()
     timeout_agent = await wait_factory.build(
-        consumer.waiting_definition(tool=timeout_tool, policy=AgentRunPolicy(timeout_seconds=0.1))
+        consumer.build_waiting_definition(tool=timeout_tool, policy=AgentRunPolicy(timeout_seconds=0.1))
     )
     with pytest.raises(AgentTimeoutError, match='timed out'):
         async with timeout_agent.stream('Wait.', deps=AgentDependencies(prefix='stream-timeout')) as stream:
             await _collect(stream)
     assert timeout_tool.cancelled is True
 
-    failing_factory = agent_factory({'primary': FunctionModel(failing_request, model_name='failing')})
-    failing_agent = await failing_factory.build(consumer.waiting_definition(tool=WaitTool()))
+    failing_factory = create_agent_factory({'primary': FunctionModel(fail_request, model_name='failing')})
+    failing_agent = await failing_factory.build(consumer.build_waiting_definition(tool=WaitTool()))
     async with failing_agent.stream('Fail.', deps=AgentDependencies(prefix='failure')) as stream:
         assert (await anext(stream)).kind == 'run_started'
         failed = await anext(stream)
@@ -163,11 +168,11 @@ async def test_stream_cancellation_timeout_and_failure_cleanup_are_stable() -> N
 
 @pytest.mark.asyncio
 async def test_construction_failures_extension_provenance_and_core_only_surface() -> None:
-    unsupported_factory = agent_factory({'primary': UnsupportedRuntime()})
+    unsupported_factory = create_agent_factory({'primary': UnsupportedRuntime()})
     with pytest.raises(AgentConstructionError, match='not compatible'):
-        await unsupported_factory.build(consumer.waiting_definition(tool=WaitTool()))
+        await unsupported_factory.build(consumer.build_waiting_definition(tool=WaitTool()))
 
-    factory = agent_factory({'primary': TestModel(custom_output_text='done')})
+    factory = create_agent_factory({'primary': TestModel(custom_output_text='done')})
     local_hook = RecordingHook()
     direct_hook = RecordingHook()
     capability = BaseCapability[AgentDependencies](
@@ -217,7 +222,7 @@ def test_error_normalization_preserves_owned_errors_and_rejects_invalid_data() -
     assert str(normalize_run_error(invalid.value)) == 'Pydantic AI returned invalid agent data'
 
 
-async def _multiple_response_parts() -> AsyncIterator[AgentStreamEvent]:
+async def _stream_multiple_response_parts() -> AsyncIterator[AgentStreamEvent]:
     yield PartStartEvent(index=0, part=PydanticToolCallPart('first', {}, 'call-1'))
     yield PartStartEvent(index=1, part=PydanticToolCallPart('second', {}, 'call-2'))
 
@@ -225,7 +230,7 @@ async def _multiple_response_parts() -> AsyncIterator[AgentStreamEvent]:
 @pytest.mark.asyncio
 async def test_multiple_response_parts_share_one_model_request_event() -> None:
     stream = PydanticAIStream[str](
-        events=_multiple_response_parts(),
+        events=_stream_multiple_response_parts(),
         run_id=RUN_ID,
         conversation_id=CONVERSATION_ID,
         approvals={},

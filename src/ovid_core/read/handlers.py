@@ -35,7 +35,7 @@ class SchemeHandler(Protocol):
     ) -> Resource: ...
 
     @abstractmethod
-    def prompt_doc(self) -> str | None:
+    def get_prompt_doc(self) -> str | None:
         """Return one instruction line for the model, or `None` to keep the scheme out of the instructions."""
 
 

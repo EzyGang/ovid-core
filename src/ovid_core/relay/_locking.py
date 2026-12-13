@@ -11,12 +11,12 @@ class _LockOwner(Protocol):
     def _lock(self) -> asyncio.Lock: ...
 
 
-def locked[Owner: _LockOwner, **P, Result](
+def hold_lock[Owner: _LockOwner, **P, Result](
     function: Callable[Concatenate[Owner, P], Result],
 ) -> Callable[Concatenate[Owner, P], Awaitable[Result]]:
     @wraps(function)
-    async def wrapped(self: Owner, *args: P.args, **kwargs: P.kwargs) -> Result:
+    async def run_locked(self: Owner, *args: P.args, **kwargs: P.kwargs) -> Result:
         async with self._lock:
             return function(self, *args, **kwargs)
 
-    return wrapped
+    return run_locked

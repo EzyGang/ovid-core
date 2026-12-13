@@ -30,7 +30,7 @@ Usage.from_requests(requests: Iterable[RequestUsage] = (), *, tool_calls: int = 
 usage.total_tokens -> int
 usage.is_zero -> bool
 usage + other -> Usage
-usage.delta_since(previous) -> Usage
+usage.compute_delta_since(previous) -> Usage
 ```
 
 `from_requests` counts and aggregates every request. Addition and delta operations apply to scalar counters and nested provider details. Values are immutable.

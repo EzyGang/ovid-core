@@ -79,7 +79,7 @@ Pattern metavariables follow ast-grep syntax:
 - `$$$ARGS` captures zero or more nodes
 - Reusing a metavariable requires identical syntax in each position
 
-Set `language` to apply one language to every selected file. Omit it to infer the language from each file extension. Use `supported_ast_languages()` to inspect canonical identifiers, aliases, and extensions.
+Set `language` to apply one language to every selected file. Omit it to infer the language from each file extension. Use `list_supported_ast_languages()` to inspect canonical identifiers, aliases, and extensions.
 
 Strictness accepts `cst`, `smart`, `ast`, `relaxed`, `signature`, and `template`. The default is `smart`.
 

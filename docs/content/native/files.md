@@ -20,7 +20,7 @@ from ovid_core.routing.models import ModelRef
 from ovid_core.services import AgentServices
 from ovid_core.tools import ToolApproval
 from ovid_native.files import EditMode, WorkspaceFilesCapability
-from ovid_native.workspace.service import NativeWorkspaceSession, workspace_binding
+from ovid_native.workspace.service import NativeWorkspaceSession, create_workspace_binding
 
 
 workspace = NativeWorkspaceSession(
@@ -32,7 +32,7 @@ definition = AgentDefinition[AppDependencies, str](
     model=ModelRef(name='primary'),
     deps_type=AppDependencies,
     output_type=str,
-    services=AgentServices((workspace_binding(workspace),)),
+    services=AgentServices((create_workspace_binding(workspace),)),
     capabilities=(WorkspaceFilesCapability(), ReadCapability()),
     tool_approval=ToolApproval(required=False),
 )
@@ -498,14 +498,14 @@ Source tools write this key in the Hashline and the plain presentations.
 A `read` result keeps the key in the `resource` field of its metadata.
 
 ```python
-from ovid_native.files.rehydration import receipts_from_tool_results
+from ovid_native.files.rehydration import collect_receipts_from_tool_results
 
-requests = receipts_from_tool_results(part.metadata for part in tool_returns)
+requests = collect_receipts_from_tool_results(part.metadata for part in tool_returns)
 report = await workspace.observations.rehydrate(requests)
 ```
 
 Give the metadata values in transcript order.
-`receipts_from_tool_results` reads plain JSON and ignores values without a valid `observations` list.
+`collect_receipts_from_tool_results` reads plain JSON and ignores values without a valid `observations` list.
 For a `read` result, it reads the list in the `resource` field.
 For a result that was stored before tool metadata moved out of the content, the caller gives the `metadata` object from the stored envelope.
 
@@ -540,7 +540,7 @@ FFF retains one view for the index lifetime.
 Content results include its revision.
 
 A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
-`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.runtime_info()` is `23`.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `24`.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.
@@ -550,7 +550,7 @@ Plugins register provider, configurator, and capability factories through `Scope
 `PluginHost.activate()` commits them into `PluginHost.registrar`.
 Applications then select the namespaced IDs from that registrar.
 `activate_workspace_services()` consumes the selected `PluginServiceFactories`.
-A provider returns `workspace_builder_binding(builder, provider_id=...)`.
+A provider returns `create_workspace_builder_binding(builder, provider_id=...)`.
 Configurators obtain that unfrozen builder through `require_workspace_builder()`.
 The adapter builds each session after all selected configurators run.
 
@@ -573,7 +573,7 @@ activated = await activate_workspace_services(
     context=PluginActivationContext(services=base_services),
     configs={'example.workspace': {'root': '/workspace/project'}},
 )
-workspace = activated.services.resolve(workspace_ref())
+workspace = activated.services.resolve(create_workspace_ref())
 ```
 
 Close the owning workspace when the application is finished:

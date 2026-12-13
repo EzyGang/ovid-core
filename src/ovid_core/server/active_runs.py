@@ -14,7 +14,7 @@ from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.contracts import AuthorizationResult
 from ovid_core.server.errors import _ConversationBusyError
 from ovid_core.server.models import RunSteerRequest, RunSteerResponse
-from ovid_core.server.pending import _continued_prompt, _PendingQueues
+from ovid_core.server.pending import _build_continued_prompt, _PendingQueues
 
 
 class _ConnectionOwner:
@@ -159,7 +159,7 @@ class _ActiveRuns:
 
     def cancel(self, run_id: RunId, agent_id: str, principal: str) -> None:
         active = self._runs.get(run_id)
-        if active is not None and _owns(_PrincipalOwner(agent_id, principal), active):
+        if active is not None and _is_owner(_PrincipalOwner(agent_id, principal), active):
             self._cancel(active)
 
     def steer(
@@ -173,27 +173,29 @@ class _ActiveRuns:
         An unknown run and a run of another owner get the same error, so a caller cannot find the runs of others.
         """
         active = self._runs.get(run_id)
-        if active is not None and active.stream is not None and _owns(caller, active):
+        if active is not None and active.stream is not None and _is_owner(caller, active):
             send = active.stream.steer if request.mode == 'steer' else active.stream.follow_up
             with suppress(RunNotActiveError):
                 return RunSteerResponse(enqueue_id=send(request.content), queued=False)
 
         run = active if active is not None and active.conversation_id is not None else self._ended.get(run_id)
-        if run is None or run.conversation_id is None or not _owns(caller, run):
+        if run is None or run.conversation_id is None or not _is_owner(caller, run):
             raise RunNotActiveError('Run is not active')
         self._pending.add(run.conversation_id, request.content)
 
         return RunSteerResponse(enqueue_id=str(uuid.uuid7()), queued=True)
 
-    def pending(self, active: _ActiveRun, conversation_id: ConversationId) -> PendingContent:
+    def get_pending_content(self, active: _ActiveRun, conversation_id: ConversationId) -> PendingContent:
         """Give the run the queued content. The queue keeps it until the run sends it in a model request."""
-        active.pending = self._pending.content(conversation_id)
+        active.pending = self._pending.get_content(conversation_id)
 
         return active.pending
 
-    def continued(self, active: _ActiveRun, conversation_id: ConversationId) -> str | tuple[UserContent, ...]:
+    def get_continued_prompt(
+        self, active: _ActiveRun, conversation_id: ConversationId
+    ) -> str | tuple[UserContent, ...]:
         """Give a `continue_pending` run the whole queue as its prompt. The run takes the queue when it starts."""
-        return _continued_prompt(self.pending(active, conversation_id))
+        return _build_continued_prompt(self.get_pending_content(active, conversation_id))
 
     async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
         """Send the content to the active run of the conversation, or keep it for the next run of the conversation."""
@@ -231,7 +233,7 @@ class _ActiveRuns:
         await asyncio.gather(*(asyncio.shield(active.done) for active in active_runs))
 
 
-def _owns(caller: _ConnectionOwner | _PrincipalOwner, run: _ActiveRun | _EndedRun) -> bool:
+def _is_owner(caller: _ConnectionOwner | _PrincipalOwner, run: _ActiveRun | _EndedRun) -> bool:
     """A stdio run belongs to its connection. An HTTP run belongs to its agent and authorized principal."""
     if isinstance(caller, _ConnectionOwner):
         return run.owner is caller

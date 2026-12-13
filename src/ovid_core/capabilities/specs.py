@@ -18,12 +18,15 @@ class CapabilityTypeRegistry:
         self._types: dict[str, type[BaseCapability[Any]]] = {}
 
         for capability_type in (RequestBudgetCapability, *capability_types):
-            name = capability_type.serialization_name()
+            name = capability_type.get_serialization_name()
             if name is None:
-                raise ConfigurationError(f'Capability type {_qualified(capability_type)} has no serialization name')
+                raise ConfigurationError(
+                    f'Capability type {_get_qualified_name(capability_type)} has no serialization name'
+                )
             if name in self._types:
                 message = (
-                    f'Capability types {_qualified(self._types[name])} and {_qualified(capability_type)} '
+                    f'Capability types {_get_qualified_name(self._types[name])} and '
+                    f'{_get_qualified_name(capability_type)} '
                     f'share the serialization name {name!r}'
                 )
                 raise ConfigurationError(message)
@@ -42,7 +45,7 @@ class CapabilityTypeRegistry:
             raise ConfigurationError(f'Unknown capability type {spec.type!r}. Known capability types: {known}')
 
         args = {
-            name: await _argument(spec.type, value, credentials=credentials, resolver=resolver)
+            name: await _resolve_argument(spec.type, value, credentials=credentials, resolver=resolver)
             for name, value in spec.args.items()
         }
         try:
@@ -51,7 +54,7 @@ class CapabilityTypeRegistry:
             raise ConfigurationError(f'Capability type {spec.type!r} rejected its arguments: {error}') from error
 
 
-async def _argument(
+async def _resolve_argument(
     type_name: str,
     value: JsonValue,
     *,
@@ -71,5 +74,5 @@ async def _argument(
     return await resolver.resolve(reference)
 
 
-def _qualified(capability_type: type[BaseCapability[Any]]) -> str:
+def _get_qualified_name(capability_type: type[BaseCapability[Any]]) -> str:
     return f'{capability_type.__module__}.{capability_type.__qualname__}'

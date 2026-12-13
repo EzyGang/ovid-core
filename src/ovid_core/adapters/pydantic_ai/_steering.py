@@ -11,8 +11,8 @@ from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.run import PendingMessage, PendingMessagePriority
 
 from ovid_core.adapters.pydantic_ai._journal import TranscriptJournalCapability
-from ovid_core.adapters.pydantic_ai._request_parts import request_part_to_pydantic
-from ovid_core.adapters.pydantic_ai._user_content import enqueue_content_to_pydantic
+from ovid_core.adapters.pydantic_ai._request_parts import convert_request_part_to_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import convert_enqueue_content_to_pydantic
 from ovid_core.agent_runtime import PendingContent
 from ovid_core.errors import AgentRunInputError, RunNotActiveError
 from ovid_core.messages.content import UserContent
@@ -32,7 +32,7 @@ class SteeringCapability[Deps](AbstractCapability[Deps]):
         self._parts = (
             ()
             if pending is None
-            else tuple(request_part_to_pydantic(UserPromptPart(content=content)) for content in pending.items)
+            else tuple(convert_request_part_to_pydantic(UserPromptPart(content=content)) for content in pending.items)
         )
         self._carried: PendingContent | None = None
         self._queue: list[PendingMessage] = []
@@ -82,7 +82,7 @@ class SteeringCapability[Deps](AbstractCapability[Deps]):
         return request_context
 
     def enqueue(self, content: str | Sequence[UserContent], priority: PendingMessagePriority) -> str:
-        message = PendingMessage.from_content(*enqueue_content_to_pydantic(content), priority=priority)
+        message = PendingMessage.from_content(*convert_enqueue_content_to_pydantic(content), priority=priority)
         if message is None:
             raise AgentRunInputError('Steering content must not be empty')
         try:

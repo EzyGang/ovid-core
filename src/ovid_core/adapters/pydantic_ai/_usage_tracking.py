@@ -9,7 +9,7 @@ from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
 
-from ovid_core.adapters.pydantic_ai.usage import aggregate_usage_from_pydantic
+from ovid_core.adapters.pydantic_ai.usage import convert_aggregate_usage_from_pydantic
 from ovid_core.policy import AgentRunPolicy
 from ovid_core.usage.models import Usage
 from ovid_core.usage.tracking import UsageTracker
@@ -25,7 +25,7 @@ class RunUsageRecorder:
         return self._previous
 
     async def record(self, current: Usage) -> None:
-        delta = current.delta_since(self._previous)
+        delta = current.compute_delta_since(self._previous)
         self._previous = current
         if self._tracker is not None:
             await self._tracker.add(delta)
@@ -59,7 +59,7 @@ class UsageTrackingCapability[Deps](AbstractCapability[Deps]):
         result: NodeResult[Deps],
     ) -> NodeResult[Deps]:
         del node
-        await self._recorder.record(aggregate_usage_from_pydantic(ctx.usage))
+        await self._recorder.record(convert_aggregate_usage_from_pydantic(ctx.usage))
 
         return result
 
@@ -86,10 +86,10 @@ class UsageTrackingCapability[Deps](AbstractCapability[Deps]):
         try:
             return await handler()
         finally:
-            await self._recorder.record(aggregate_usage_from_pydantic(ctx.usage))
+            await self._recorder.record(convert_aggregate_usage_from_pydantic(ctx.usage))
 
 
-def usage_limits(policy: AgentRunPolicy) -> UsageLimits:
+def build_usage_limits(policy: AgentRunPolicy) -> UsageLimits:
     limits = policy.limits
 
     return UsageLimits(

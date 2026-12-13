@@ -32,7 +32,7 @@ def keyring_values(mocker: MockerFixture) -> dict[tuple[str, str], str]:
 
 @pytest.mark.asyncio
 async def test_persistent_auth_uses_keyring_store(keyring_values: dict[tuple[str, str], str]) -> None:
-    async with CodexAuth.persistent(service='test', account='user') as auth:
+    async with CodexAuth.create_persistent(service='test', account='user') as auth:
         with pytest.raises(CodexAuthError):
             await auth._request_tokens()
 
@@ -43,33 +43,33 @@ async def test_keyring_revisions_survive_replacement_and_deletion(
 ) -> None:
     store = KeyringCodexTokenStore(service='test', account='user')
     other = KeyringCodexTokenStore(service='test', account='user')
-    initial = await store.snapshot()
+    initial = await store.load_snapshot()
     assert initial.tokens is None
     tokens = make_codex_tokens()
     await store.save(tokens)
-    saved = await other.snapshot()
+    saved = await other.load_snapshot()
     assert saved.tokens == tokens
     assert saved.revision > initial.revision
 
     replacement = make_codex_tokens(suffix='replacement')
     assert await other.compare_and_swap(saved.revision, replacement)
-    replaced = await store.snapshot()
+    replaced = await store.load_snapshot()
     assert replaced.tokens == replacement
     assert replaced.revision > saved.revision
     assert not await store.compare_and_swap(saved.revision, tokens)
-    assert await other.snapshot() == replaced
+    assert await other.load_snapshot() == replaced
 
     await store.delete()
-    deleted = await other.snapshot()
+    deleted = await other.load_snapshot()
     assert deleted.tokens is None
     assert deleted.revision > replaced.revision
     assert not await other.compare_and_swap(replaced.revision, tokens)
-    assert await store.snapshot() == deleted
+    assert await store.load_snapshot() == deleted
     await other.delete()
-    assert (await store.snapshot()).revision > deleted.revision
+    assert (await store.load_snapshot()).revision > deleted.revision
     await store.save(tokens)
     assert await other.load() == tokens
-    assert (await other.snapshot()).revision > deleted.revision
+    assert (await other.load_snapshot()).revision > deleted.revision
 
 
 @pytest.mark.asyncio
@@ -78,7 +78,7 @@ async def test_keyring_conditional_writers_share_account_lock(
 ) -> None:
     first = KeyringCodexTokenStore(service='test', account='user')
     second = KeyringCodexTokenStore(service='test', account='user')
-    initial = await first.snapshot()
+    initial = await first.load_snapshot()
     candidates = [make_codex_tokens(suffix='first'), make_codex_tokens(suffix='second')]
     results = await asyncio.gather(
         first.compare_and_swap(initial.revision, candidates[0]),
@@ -100,12 +100,12 @@ async def test_keyring_reads_and_replaces_legacy_credentials(keyring_values: dic
         }
     )
     store = KeyringCodexTokenStore(service='test', account='user')
-    legacy = await store.snapshot()
+    legacy = await store.load_snapshot()
     assert legacy.tokens == tokens
     replacement = make_codex_tokens(suffix='replacement')
     assert await store.compare_and_swap(legacy.revision, replacement)
     assert await store.load() == replacement
-    assert (await store.snapshot()).revision > legacy.revision
+    assert (await store.load_snapshot()).revision > legacy.revision
 
 
 @pytest.mark.asyncio
@@ -115,15 +115,15 @@ async def test_failed_keyring_write_preserves_snapshot(
 ) -> None:
     store = KeyringCodexTokenStore(service='test', account='user')
     await store.save(make_codex_tokens())
-    before = await store.snapshot()
+    before = await store.load_snapshot()
     mocker.patch('keyring.set_password', side_effect=KeyringError('backend-secret'))
 
     with pytest.raises(CodexAuthError):
         await store.compare_and_swap(before.revision, make_codex_tokens(suffix='replacement'))
-    assert await store.snapshot() == before
+    assert await store.load_snapshot() == before
     with pytest.raises(CodexAuthError):
         await store.delete()
-    assert await store.snapshot() == before
+    assert await store.load_snapshot() == before
 
 
 @pytest.mark.asyncio
@@ -134,7 +134,7 @@ async def test_keyring_failures_are_redacted(mocker: MockerFixture) -> None:
         await store.load()
     get_password.side_effect = KeyringError('backend-secret')
     with pytest.raises(CodexAuthError) as read_error:
-        await store.snapshot()
+        await store.load_snapshot()
     get_password.side_effect = None
     get_password.return_value = None
     mocker.patch('keyring.set_password', side_effect=KeyringError('backend-secret'))
@@ -144,7 +144,7 @@ async def test_keyring_failures_are_redacted(mocker: MockerFixture) -> None:
         await store.delete()
     mocker.patch('ovid_core.oauth.keyring.FileLock', side_effect=Timeout('backend-secret'))
     with pytest.raises(CodexAuthError) as lock_error:
-        await store.snapshot()
+        await store.load_snapshot()
 
     for error in (invalid_error, read_error, save_error, delete_error, lock_error):
         assert 'backend-secret' not in ''.join(format_exception(error.value))

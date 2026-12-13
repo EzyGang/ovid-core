@@ -11,7 +11,7 @@ from ovid_core.tools import ToolGrammar, ToolPresentation
 from tests.tools.tool_consumer import AddTool, Dependencies, FastAddTool, TrackingToolset
 
 
-def upstream_context() -> PydanticRunContext[Dependencies]:
+def build_upstream_context() -> PydanticRunContext[Dependencies]:
     return PydanticRunContext(
         deps=Dependencies(prefix='sum'),
         model=TestModel(),
@@ -34,7 +34,7 @@ async def test_effective_wire_name_and_text_fallback_are_advertised() -> None:
     )
     adapter = PydanticAIToolsetAdapter(source=TrackingToolset((tool,)))
 
-    definitions = await adapter.get_tools(upstream_context())
+    definitions = await adapter.get_tools(build_upstream_context())
 
     assert tuple(definitions) == ('edit',)
     assert definitions['edit'].tool_def.name == 'edit'
@@ -55,4 +55,4 @@ async def test_effective_wire_name_collisions_fail_before_advertisement() -> Non
     adapter = PydanticAIToolsetAdapter(source=TrackingToolset((first, second)))
 
     with pytest.raises(ExtensionCollisionError, match="Duplicate or empty effective tool name: 'edit'"):
-        await adapter.get_tools(upstream_context())
+        await adapter.get_tools(build_upstream_context())

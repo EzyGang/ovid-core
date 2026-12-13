@@ -14,11 +14,11 @@ from ovid_core.routing.models import ModelRef
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.skills import SkillLibraryConfig, SkillsCapability
 from ovid_core.tools import ToolPresentation
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.resource_consumer import (
     FakeScheme,
     HandlerCapability,
-    mounted_read,
+    get_mounted_read,
     read_context,
     read_definition,
     read_factory,
@@ -54,7 +54,7 @@ async def test_agent_run_reads_skills_and_hides_an_unloaded_deferred_capability(
             ReadCapability[None](),
         ),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond, model_name='reader')}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond, model_name='reader')}).build(definition)
 
     result = await agent.run('Read the skill.', deps=None, conversation_id=ConversationId.new())
 
@@ -71,7 +71,9 @@ async def test_extended_agent_routes_the_handlers_of_the_new_capabilities() -> N
     capability = HandlerCapability(schemes=(FakeScheme('docs', 'docs'),))
 
     extended = factory.extend_prepared(prepared, (capability,))
-    result = await mounted_read(extended).contributions.tools[0].execute(read_context(), ReadArguments(path='docs://a'))
+    result = (
+        await get_mounted_read(extended).contributions.tools[0].execute(read_context(), ReadArguments(path='docs://a'))
+    )
 
     assert factory.extend_prepared(prepared, ()) is prepared
     assert str(result.content).endswith('scheme text')
@@ -83,7 +85,7 @@ async def test_a_second_tool_named_read_raises_the_duplicate_tool_error() -> Non
     native.id = 'ovid_native.files.read'
     native.presentation = ToolPresentation(wire_name='read')
     files = BaseCapability[None](id='files', contributions=CapabilityContributions[None](tools=(native,)))
-    agent = await agent_factory({'primary': TestModel()}).build(read_definition(files))
+    agent = await create_agent_factory({'primary': TestModel()}).build(read_definition(files))
 
     with pytest.raises(ExtensionCollisionError, match="Tool name 'read' comes from capability 'files'"):
         await agent.run('Read.', deps=None)

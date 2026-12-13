@@ -26,7 +26,7 @@ class Plugin:
     config_model = None
 
     def register(self, registrar):
-        registrar.capability(BaseCapability(id='acme.demo.capability'))
+        registrar.register_capability(BaseCapability(id='acme.demo.capability'))
 
 
 plugin = Plugin()

@@ -8,8 +8,8 @@ from ovid_core.conversation_tree import (
     ContextEntry,
     ConversationEntry,
     ConversationTree,
+    get_workspace_tool_names,
     resolve_branch_target,
-    workspace_tool_names,
 )
 from ovid_core.errors import PersistenceError
 from ovid_core.identifiers import EntryId
@@ -61,11 +61,11 @@ class _ConversationTrees:
         self._sessions = sessions
         self._authorized = authorized
 
-    async def command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
+    async def run_command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
         try:
             if command_id == 'conversation-tree':
                 tree_arguments = ConversationTreeArguments.model_validate(arguments)
-                result = await self.tree(tree_arguments.agent_id, tree_arguments.conversation_id, context)
+                result = await self.get_tree(tree_arguments.agent_id, tree_arguments.conversation_id, context)
                 return result.model_dump(mode='json')
             entry_arguments = ConversationEntryArguments.model_validate(arguments)
         except ValidationError as error:
@@ -78,10 +78,10 @@ class _ConversationTrees:
 
         return response.model_dump(mode='json')
 
-    async def tree(
+    async def get_tree(
         self, agent_id: str, conversation_id: ConversationId, context: RequestContext
     ) -> ConversationTreeResponse:
-        store = self._tree_store()
+        store = self._get_tree_store()
         await self._authorized(agent_id, context)
 
         tree = await store.load_tree(conversation_id)
@@ -90,30 +90,34 @@ class _ConversationTrees:
             if isinstance(store, ConversationJournalStore)
             else None
         )
-        on_path = {entry.id for entry in tree.path(tree.leaf_id)}
+        on_path = {entry.id for entry in tree.get_path(tree.leaf_id)}
 
         return ConversationTreeResponse(
             conversation_id=conversation_id,
             leaf_id=tree.leaf_id,
             origin=tree.origin,
-            entries=tuple(_item(entry, on_path=entry.id in on_path, tool_calls=tool_calls) for entry in tree.entries),
+            entries=tuple(
+                _build_item(entry, on_path=entry.id in on_path, tool_calls=tool_calls) for entry in tree.entries
+            ),
         )
 
     async def branch(
         self, agent_id: str, conversation_id: ConversationId, entry_id: EntryId, context: RequestContext
     ) -> ConversationBranchResponse:
-        store = self._tree_store()
+        store = self._get_tree_store()
         registration, _ = await self._authorized(agent_id, context)
 
         with self._runs.hold(conversation_id):
             tree, tool_calls = await _open_tree(store, conversation_id)
-            target = _target(tree, entry_id, 'branch')
-            abandoned = tree.abandoned(target.leaf_id)
+            target = _resolve_target(tree, entry_id, 'branch')
+            abandoned = tree.find_abandoned(target.leaf_id)
             response = ConversationBranchResponse(
                 leaf_id=target.leaf_id,
                 draft=target.draft,
                 moved=target.moved,
-                abandoned_workspace_tools=None if tool_calls is None else workspace_tool_names(abandoned, tool_calls),
+                abandoned_workspace_tools=None
+                if tool_calls is None
+                else get_workspace_tool_names(abandoned, tool_calls),
             )
             if not target.moved:
                 return response
@@ -124,18 +128,19 @@ class _ConversationTrees:
                 return response
 
             request = ForkRequest(entry_id=target.leaf_id, mode='branch')
-            history = tree.history(tree.leaf_id)
-            return _decided(await self._sessions.fork(registration, conversation_id, history, request, fork=move))
+            history = tree.get_history(tree.leaf_id)
+            result = await self._sessions.fork(registration, conversation_id, history, request, fork=move)
+            return _unwrap_decision(result)
 
     async def fork(
         self, agent_id: str, conversation_id: ConversationId, entry_id: EntryId, context: RequestContext
     ) -> ConversationForkResponse:
-        store = self._tree_store()
+        store = self._get_tree_store()
         registration, _ = await self._authorized(agent_id, context)
 
         with self._runs.hold(conversation_id):
             tree, _ = await _open_tree(store, conversation_id)
-            target = _target(tree, entry_id, 'fork')
+            target = _resolve_target(tree, entry_id, 'fork')
             response = ConversationForkResponse(
                 conversation_id=ConversationId.new(), leaf_id=target.leaf_id, pending_prompt=target.pending_prompt
             )
@@ -145,10 +150,11 @@ class _ConversationTrees:
                 return response
 
             request = ForkRequest(entry_id=target.leaf_id, mode='fork')
-            history = tree.history(tree.leaf_id)
-            return _decided(await self._sessions.fork(registration, conversation_id, history, request, fork=copy))
+            history = tree.get_history(tree.leaf_id)
+            result = await self._sessions.fork(registration, conversation_id, history, request, fork=copy)
+            return _unwrap_decision(result)
 
-    def _tree_store(self) -> ConversationTreeStore:
+    def _get_tree_store(self) -> ConversationTreeStore:
         if not isinstance(self._store, ConversationTreeStore):
             raise _ConversationTreeUnsupportedError
 
@@ -168,21 +174,21 @@ async def _open_tree(
     return await store.load_tree(conversation_id), loaded.tool_calls
 
 
-def _target(tree: ConversationTree, entry_id: EntryId, mode: Literal['branch', 'fork']) -> BranchTarget:
+def _resolve_target(tree: ConversationTree, entry_id: EntryId, mode: Literal['branch', 'fork']) -> BranchTarget:
     try:
         return resolve_branch_target(tree, entry_id, mode)
     except PersistenceError as error:
         raise _EntryNotFoundError from error
 
 
-def _decided[Response](result: Response | ForkDecision) -> Response:
+def _unwrap_decision[Response](result: Response | ForkDecision) -> Response:
     if isinstance(result, ForkDecision):
         raise _ForkCancelledError(result.reason)
 
     return result
 
 
-def _item(
+def _build_item(
     entry: ConversationEntry, *, on_path: bool, tool_calls: Sequence[JournalToolCall] | None
 ) -> ConversationTreeItem:
     message = None if isinstance(entry, ContextEntry) else entry.message
@@ -201,5 +207,5 @@ def _item(
         preview=preview[:200],
         created_at=entry.created_at,
         on_path=on_path,
-        workspace_change=None if tool_calls is None else bool(workspace_tool_names((entry,), tool_calls)),
+        workspace_change=None if tool_calls is None else bool(get_workspace_tool_names((entry,), tool_calls)),
     )

@@ -64,12 +64,12 @@ async def test_in_memory_store_allows_only_one_competing_save() -> None:
     assert sum(isinstance(result, TodoConflictError) for result in results) == 1
 
 
-def store_double(mocker: MockerFixture) -> TodoStore:
+def create_store_double(mocker: MockerFixture) -> TodoStore:
     return cast(TodoStore, mocker.Mock(spec=TodoStore))
 
 
 async def test_service_view_returns_empty_without_save_and_validates_loaded_limits(mocker: MockerFixture) -> None:
-    store = store_double(mocker)
+    store = create_store_double(mocker)
     store.load.return_value = None
     service = TodoService(store=store, limits=TodoLimits(max_tasks=1))
     conversation_id = ConversationId.new()
@@ -90,7 +90,7 @@ async def test_service_view_returns_empty_without_save_and_validates_loaded_limi
 
 
 async def test_service_applies_with_loaded_revision_and_returns_committed_state(mocker: MockerFixture) -> None:
-    store = store_double(mocker)
+    store = create_store_double(mocker)
     conversation_id = ConversationId.new()
     committed = TodoState(
         phases=(TodoPhase(name='Plan', tasks=(TodoItem(content='One', status=TodoStatus.IN_PROGRESS),)),),
@@ -114,7 +114,7 @@ async def test_service_applies_with_loaded_revision_and_returns_committed_state(
 
 
 async def test_service_checks_explicit_revision_and_never_retries_conflicts(mocker: MockerFixture) -> None:
-    store = store_double(mocker)
+    store = create_store_double(mocker)
     conversation_id = ConversationId.new()
     loaded = TodoState(phases=(TodoPhase(name='Plan'),), revision='current')
     store.load.return_value = loaded
@@ -132,7 +132,7 @@ async def test_service_checks_explicit_revision_and_never_retries_conflicts(mock
 
 
 async def test_service_view_operation_never_saves_and_store_errors_propagate(mocker: MockerFixture) -> None:
-    store = store_double(mocker)
+    store = create_store_double(mocker)
     conversation_id = ConversationId.new()
     state = TodoState(revision='current')
     store.load.return_value = state

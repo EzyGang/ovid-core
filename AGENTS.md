@@ -120,6 +120,9 @@ Then the `rc/<version>` branch merges into `main`.
 ### Naming and imports
 
 - Use `snake_case` for modules, functions, and variables. Use `PascalCase` for types.
+- Start each function and method name with a verb that says what it does, such as `get_`, `build_` or `parse_`. Use `is_`, `has_`, `can_` or `should_` for boolean queries.
+- Name a hook method `handle_<event>`, for example `handle_before_tool` or `handle_session_start`. Do not use `before_*`, `after_*` or `on_*` names.
+- Keep these names: dunder methods, properties, pytest fixtures, test functions, `new`, `from_*` and `with_*` constructors, and methods whose name a third-party base class or protocol sets.
 - Ruff controls formatting: 120-column lines, four spaces, single quotes, and sorted imports.
 - Use keyword arguments when a call passes several values.
 - Use f-strings for interpolation. Do not use `.format()`, `%` formatting, or string concatenation for templates.
@@ -159,7 +162,7 @@ Then the `rc/<version>` branch merges into `main`.
 ### Models and routing
 
 - Store `provider` and `model` separately. Join them only in the Pydantic AI model adapter.
-- `known_models()` may expose the upstream catalog, but unknown future provider/model pairs remain valid until construction.
+- `get_known_models()` may expose the upstream catalog, but unknown future provider/model pairs remain valid until construction.
 - Provider retries finish inside one route candidate. Ovid fallback moves to the next candidate only after an eligible final failure.
 - The compiler wraps each candidate with its concurrency limit before it compiles fallback.
 - Keep the undocumented ChatGPT subscription backend isolated from normal providers. Do not hard-code its prompts, claim another client identity, or fall back to API-key billing.

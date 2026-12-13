@@ -23,7 +23,7 @@ from ovid_core.agents import AgentDefinition
 from ovid_core.routing.models import ModelRef
 from ovid_core.services import AgentServices
 from ovid_native.search import SearchCapability
-from ovid_native.workspace.service import NativeWorkspaceSession, workspace_binding
+from ovid_native.workspace.service import NativeWorkspaceSession, create_workspace_binding
 
 
 workspace = NativeWorkspaceSession(root=Path('/workspace/project'))
@@ -32,7 +32,7 @@ definition = AgentDefinition[AppDependencies, str](
     model=ModelRef(name='primary'),
     deps_type=AppDependencies,
     output_type=str,
-    services=AgentServices((workspace_binding(workspace),)),
+    services=AgentServices((create_workspace_binding(workspace),)),
     capabilities=(SearchCapability(),),
 )
 ```

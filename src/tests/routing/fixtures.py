@@ -4,7 +4,7 @@ from typing import Any
 import httpx2
 
 
-def model_reply(content: str = 'done', *, tool_value: int | None = None) -> httpx2.Response:
+def build_model_reply(content: str = 'done', *, tool_value: int | None = None) -> httpx2.Response:
     message: dict[str, Any] = {'role': 'assistant', 'content': content}
     if tool_value is not None:
         message = {

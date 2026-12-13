@@ -8,7 +8,7 @@ from ovid_core.persistence import ConversationStore, ConversationTreeStore
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, LifecycleCallback
 from ovid_core.server.conversation_tree import _TREE_COMMANDS
-from ovid_core.server.lifespan import _server_lifespan
+from ovid_core.server.lifespan import _run_server_lifespan
 from ovid_core.server.models import ServerConfig
 from ovid_core.server.registry import AgentRegistry
 from ovid_core.server.runtime import _AgentServerRuntime
@@ -34,7 +34,7 @@ class StdioAgentServer:
         """The server delivers the reports of `background`, and writes its events with no request ID."""
         self._agents = agents if isinstance(agents, AgentRegistry) else tuple(agents)
         self._builtins = _TREE_COMMANDS if isinstance(store, ConversationTreeStore) else {}
-        self._commands = _command_map(commands, self._builtins)
+        self._commands = _build_command_map(commands, self._builtins)
         self._authorize = authorize
         self._config = config
         self._runtime = _AgentServerRuntime(agents=agents, authorize=authorize, config=config, store=store)
@@ -49,7 +49,7 @@ class StdioAgentServer:
 
     async def _serve(self, *, reader: _StdioRead, writer: _StdioWrite) -> None:
         async with (
-            _server_lifespan(
+            _run_server_lifespan(
                 startup=self._startup,
                 shutdown=self._shutdown,
                 shutdown_grace_seconds=self._config.shutdown_grace_seconds,
@@ -104,7 +104,7 @@ def create_stdio_server(
     )
 
 
-def _command_map(
+def _build_command_map(
     commands: Sequence[CommandRegistration], builtins: Mapping[str, str]
 ) -> dict[str, CommandRegistration]:
     mapped = {command.id: command for command in commands}

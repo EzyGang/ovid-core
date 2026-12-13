@@ -9,7 +9,7 @@ from ovid_core import AgentDefinition, AgentRunPolicy, AgentUsageLimits
 from ovid_core.capabilities import REQUEST_BUDGET_WRAP_UP_PROMPT, RequestBudgetCapability
 from ovid_core.routing import ModelRef
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 WARNING = 'Configured run limits are approaching.'
@@ -37,7 +37,7 @@ async def test_request_budget_warns_near_limit_and_wraps_up_last_request() -> No
         capabilities=(RequestBudgetCapability[AgentDependencies](requests=3, warning_threshold=0.3),),
         policy=AgentRunPolicy(limits=AgentUsageLimits(requests=3)),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     result = await agent.run('Add numbers.', deps=AgentDependencies(prefix='budget'))
 

@@ -13,10 +13,17 @@ from pydantic_ai.messages import (
 from pydantic_ai.run import AgentRunResult, AgentRunResultEvent
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
-from ovid_core.adapters.pydantic_ai._request_parts import tool_content_from_pydantic, tool_metadata_from_pydantic
+from ovid_core.adapters.pydantic_ai._request_parts import (
+    get_tool_content_from_pydantic,
+    get_tool_metadata_from_pydantic,
+)
 from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
 from ovid_core.adapters.pydantic_ai._stream_events import StreamEventTranslator
-from ovid_core.adapters.pydantic_ai.results import RunTranscript, partial_from_pydantic, result_from_pydantic
+from ovid_core.adapters.pydantic_ai.results import (
+    RunTranscript,
+    convert_partial_from_pydantic,
+    convert_result_from_pydantic,
+)
 from ovid_core.agent_runtime import AgentStream
 from ovid_core.errors import AgentRunError, OvidCoreError
 from ovid_core.messages.content import UserContent
@@ -79,7 +86,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
     def complete(self) -> bool:
         return self._result is not None
 
-    def partial(self) -> PartialRunResult | None:
+    def get_partial(self) -> PartialRunResult | None:
         return self._partial
 
     def steer(self, content: str | Sequence[UserContent]) -> str:
@@ -89,7 +96,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
         return self._steering.enqueue(content, 'when_idle')
 
     def record_failure(self, captured: Sequence[ModelMessage], error: BaseException, usage: Usage) -> None:
-        self._partial = partial_from_pydantic(
+        self._partial = convert_partial_from_pydantic(
             captured,
             error=error,
             run_id=self._run_id,
@@ -119,7 +126,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
                 return RunFailedEvent(
                     run_id=self._run_id,
                     conversation_id=self._conversation_id,
-                    sequence=self._translator.next_sequence(),
+                    sequence=self._translator.allocate_sequence(),
                     error_type=type(self._error).__name__,
                     message=str(self._error),
                     code=self._error.code,
@@ -133,43 +140,43 @@ class PydanticAIStream[Output](AgentStream[Output]):
 
     def _translate(self, event: AgentStreamEvent | AgentRunResultEvent[Any]) -> tuple[AgentEvent, ...]:
         if isinstance(event, PartStartEvent):
-            return self._part_start_events(event)
+            return self._build_part_start_events(event)
         if isinstance(event, FunctionToolCallEvent) and event.part.tool_name and event.part.tool_call_id:
             return (
                 ToolCallEvent(
                     run_id=self._run_id,
                     conversation_id=self._conversation_id,
-                    sequence=self._translator.next_sequence(),
+                    sequence=self._translator.allocate_sequence(),
                     tool_name=event.part.tool_name,
                     arguments=event.part.args,
                     tool_call_id=event.part.tool_call_id,
                 ),
             )
         if isinstance(event, FunctionToolResultEvent):
-            return self._tool_result_events(event)
+            return self._build_tool_result_events(event)
         if isinstance(event, AgentRunResultEvent):
-            return self._result_events(cast(AgentRunResult[Output], event.result))
+            return self._build_result_events(cast(AgentRunResult[Output], event.result))
 
         return self._translator.translate(event)
 
-    def _part_start_events(self, event: PartStartEvent) -> tuple[AgentEvent, ...]:
+    def _build_part_start_events(self, event: PartStartEvent) -> tuple[AgentEvent, ...]:
         events: list[AgentEvent] = []
         if self._expect_request:
             events.append(
                 ModelRequestStartedEvent(
                     run_id=self._run_id,
                     conversation_id=self._conversation_id,
-                    sequence=self._translator.next_sequence(),
+                    sequence=self._translator.allocate_sequence(),
                     request_index=self._request_index,
                 )
             )
             self._request_index += 1
             self._expect_request = False
-        events.extend(self._translator.part_start(event.part))
+        events.extend(self._translator.translate_part_start(event.part))
 
         return tuple(events)
 
-    def _tool_result_events(self, event: FunctionToolResultEvent) -> tuple[AgentEvent, ...]:
+    def _build_tool_result_events(self, event: FunctionToolResultEvent) -> tuple[AgentEvent, ...]:
         self._expect_request = True
         if not (event.part.tool_name and event.part.tool_call_id):
             return ()
@@ -178,17 +185,17 @@ class PydanticAIStream[Output](AgentStream[Output]):
             ToolResultEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self._translator.next_sequence(),
+                sequence=self._translator.allocate_sequence(),
                 tool_name=event.part.tool_name,
-                content=tool_content_from_pydantic(event.part)[0],
+                content=get_tool_content_from_pydantic(event.part)[0],
                 tool_call_id=event.part.tool_call_id,
                 outcome=event.part.outcome,
-                metadata=tool_metadata_from_pydantic(event.part),
+                metadata=get_tool_metadata_from_pydantic(event.part),
             ),
         )
 
-    def _result_events(self, value: AgentRunResult[Output]) -> tuple[AgentEvent, ...]:
-        result = result_from_pydantic(value, approvals=self._approvals, transcript=self._transcript)
+    def _build_result_events(self, value: AgentRunResult[Output]) -> tuple[AgentEvent, ...]:
+        result = convert_result_from_pydantic(value, approvals=self._approvals, transcript=self._transcript)
         self._result = result
         request_usage = next(
             (
@@ -198,11 +205,11 @@ class PydanticAIStream[Output](AgentStream[Output]):
             ),
             None,
         )
-        deferred = self._deferred_events(result) if isinstance(result, DeferredRunResult) else ()
+        deferred = self._build_deferred_events(result) if isinstance(result, DeferredRunResult) else ()
         usage_update = UsageUpdateEvent(
             run_id=self._run_id,
             conversation_id=self._conversation_id,
-            sequence=self._translator.next_sequence(),
+            sequence=self._translator.allocate_sequence(),
             usage=result.usage,
             request_usage=request_usage,
             is_final=True,
@@ -211,18 +218,18 @@ class PydanticAIStream[Output](AgentStream[Output]):
         terminal = terminal_type(
             run_id=self._run_id,
             conversation_id=self._conversation_id,
-            sequence=self._translator.next_sequence(),
+            sequence=self._translator.allocate_sequence(),
             usage=result.usage,
         )
 
         return (*deferred, usage_update, terminal)
 
-    def _deferred_events(self, result: DeferredRunResult) -> tuple[ToolDeferredEvent, ...]:
+    def _build_deferred_events(self, result: DeferredRunResult) -> tuple[ToolDeferredEvent, ...]:
         return tuple(
             ToolDeferredEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self._translator.next_sequence(),
+                sequence=self._translator.allocate_sequence(),
                 tool_call_id=request.tool_call_id,
                 tool_name=request.tool_name,
                 arguments=request.arguments,

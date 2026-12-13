@@ -15,7 +15,7 @@ from ovid_core.capabilities import OpenAICompactionCapabilityConfig, ProviderCap
 
 
 def test_provider_capabilities_adapt_explicitly_to_upstream_native_behavior() -> None:
-    sources = consumer.provider_capabilities()
+    sources = consumer.build_provider_capabilities()
     adapted = tuple(adapt_integration_capability(source) for source in sources)
 
     assert tuple(type(capability) for capability in adapted) == (
@@ -48,7 +48,7 @@ def test_provider_capability_identity_and_configuration_validation_are_stable() 
         id='reasoning',
         description='Load reasoning only when needed.',
         defer_loading=True,
-        config=consumer.provider_capabilities()[0].config,
+        config=consumer.build_provider_capabilities()[0].config,
     )
     adapted = adapt_integration_capability(source)
 
@@ -93,7 +93,7 @@ def test_provider_compaction_reports_missing_provider_extra(
     mocker.patch.dict(sys.modules, {module_name: None})
 
     with pytest.raises(AgentConstructionError, match=message):
-        adapt_integration_capability(consumer.provider_capabilities()[source_index])
+        adapt_integration_capability(consumer.build_provider_capabilities()[source_index])
 
 
 def test_integration_consumer_imports_no_pydantic_ai_runtime() -> None:

@@ -17,14 +17,14 @@ from ovid_core.routing import ModelRef
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.sessions import CompactionDecision, CompactionRequest, SessionHookRunner
 from ovid_core.usage import RequestUsage
-from tests.support.agent_helpers import RuntimeFactory, agent_factory, failing_request
-from tests.support.session_consumer import RecordingSessionHook, session_context
+from tests.support.agent_helpers import RuntimeFactory, create_agent_factory, fail_request
+from tests.support.session_consumer import RecordingSessionHook, build_session_context
 
 
 ENTRY = AppEntryPart(entry_type='bookmark', data={'line': 3})
 
 
-def _turns(*indexes: int) -> tuple[AgentMessage, ...]:
+def _build_turns(*indexes: int) -> tuple[AgentMessage, ...]:
     return tuple(
         message
         for index in indexes
@@ -40,15 +40,15 @@ def _turns(*indexes: int) -> tuple[AgentMessage, ...]:
     )
 
 
-HISTORY = (*_turns(1), AgentMessage(role='request', parts=(ENTRY,)), *_turns(2, 3))
+HISTORY = (*_build_turns(1), AgentMessage(role='request', parts=(ENTRY,)), *_build_turns(2, 3))
 
 
-def _summary(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+def _respond_with_summary(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     del messages, info
     return ModelResponse(parts=[TextPart('Summary of the questions.')])
 
 
-def _definition(capability: CompactionCapability[None] | None) -> AgentDefinition[None, str]:
+def _build_definition(capability: CompactionCapability[None] | None) -> AgentDefinition[None, str]:
     return AgentDefinition[None, str](
         model=ModelRef(name='primary'),
         deps_type=type(None),
@@ -57,7 +57,7 @@ def _definition(capability: CompactionCapability[None] | None) -> AgentDefinitio
     )
 
 
-def _summary_index(history: tuple[AgentMessage, ...]) -> int:
+def _find_summary_index(history: tuple[AgentMessage, ...]) -> int:
     return next(
         index
         for index, message in enumerate(history)
@@ -75,7 +75,9 @@ async def test_history_above_the_trigger_is_summarized_by_the_factory_model_befo
         received.append(messages)
         yield 'Done.'
 
-    runtimes = RuntimeFactory({'primary': FunctionModel(stream_function=answer), 'summary': FunctionModel(_summary)})
+    runtimes = RuntimeFactory(
+        {'primary': FunctionModel(stream_function=answer), 'summary': FunctionModel(_respond_with_summary)}
+    )
     build = mocker.spy(runtimes, 'build')
     config = OvidConfig.model_validate(
         {'models': {name: {'provider': 'test', 'model': name} for name in runtimes.runtimes}}
@@ -88,7 +90,7 @@ async def test_history_above_the_trigger_is_summarized_by_the_factory_model_befo
         keep_messages=1,
         summary_prompt='Summarize briefly.\n\n{messages}',
     )
-    agent = await AgentFactory(config=config, model_factory=runtimes).build(_definition(capability))
+    agent = await AgentFactory(config=config, model_factory=runtimes).build(_build_definition(capability))
 
     async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
         events = [event async for event in stream]
@@ -96,7 +98,7 @@ async def test_history_above_the_trigger_is_summarized_by_the_factory_model_befo
     compaction = [
         event for event in events if isinstance(event, CapabilityEvent) and event.capability_id == 'compaction'
     ]
-    summary = _summary_index(result.history)
+    summary = _find_summary_index(result.history)
 
     assert sorted(call.kwargs['model_id'] for call in build.call_args_list) == ['primary', 'summary']
     assert [part.content for message in received[0] for part in message.parts if isinstance(part, CompactionPart)] == [
@@ -132,10 +134,10 @@ async def test_manual_compaction_returns_a_shorter_history_with_the_augmented_su
         keep_tokens=1,
         summary_augmenters=(lambda messages: f'<summarized>{len(messages)}</summarized>', lambda messages: ''),
     )
-    agent = await agent_factory({'primary': FunctionModel(summarize)}).build(_definition(capability))
+    agent = await create_agent_factory({'primary': FunctionModel(summarize)}).build(_build_definition(capability))
 
     result = await agent.compact(HISTORY, instructions='Keep the failing command.')
-    summary = _summary_index(result.history)
+    summary = _find_summary_index(result.history)
     part = result.history[summary].parts[0]
 
     assert isinstance(part, OpaqueRequestPart)
@@ -153,15 +155,15 @@ async def test_before_compact_cancel_keeps_the_history_without_a_summary() -> No
 
     def summarize(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         calls.append('summary')
-        return _summary(messages, info)
+        return _respond_with_summary(messages, info)
 
     capability = CompactionCapability[None](id='compaction', trigger_tokens=10_000)
-    agent = await agent_factory({'primary': FunctionModel(summarize)}).build(_definition(capability))
+    agent = await create_agent_factory({'primary': FunctionModel(summarize)}).build(_build_definition(capability))
     cancel = CompactionDecision(cancel=True)
     runner = SessionHookRunner((RecordingSessionHook('guard', [], compaction=cancel),), timeout_seconds=1)
 
     result = await runner.compact(
-        session_context(*HISTORY),
+        build_session_context(*HISTORY),
         CompactionRequest(history=HISTORY),
         compact=lambda request: agent.compact(request.history, instructions=request.instructions),
     )
@@ -171,9 +173,9 @@ async def test_before_compact_cancel_keeps_the_history_without_a_summary() -> No
 
 
 async def test_manual_compaction_needs_a_capability_and_reports_provider_failures() -> None:
-    plain = await agent_factory({'primary': FunctionModel(_summary)}).build(_definition(None))
+    plain = await create_agent_factory({'primary': FunctionModel(_respond_with_summary)}).build(_build_definition(None))
     capability = CompactionCapability[None](id='compaction', trigger_tokens=10_000, keep_messages=1)
-    failing = await agent_factory({'primary': FunctionModel(failing_request)}).build(_definition(capability))
+    failing = await create_agent_factory({'primary': FunctionModel(fail_request)}).build(_build_definition(capability))
 
     with pytest.raises(CompactionUnavailableError):
         await plain.compact(HISTORY)

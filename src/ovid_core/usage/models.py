@@ -63,7 +63,7 @@ class Usage(BaseModel):
             **{field: getattr(self, field) + getattr(other, field) for field in _TOKEN_FIELDS},
         )
 
-    def delta_since(self, previous: Usage) -> Self:
+    def compute_delta_since(self, previous: Usage) -> Self:
         values = {
             field: getattr(self, field) - getattr(previous, field)
             for field in ('request_count', 'tool_calls', *_TOKEN_FIELDS)

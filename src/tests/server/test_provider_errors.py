@@ -1,7 +1,7 @@
 from http import HTTPStatus
 
 from ovid_core import ProviderError, ProviderFailureKind
-from ovid_core.adapters.starlette.http import _error_payload
+from ovid_core.adapters.starlette.http import _build_error_payload
 from ovid_core.server import ServerErrorResponse
 
 
@@ -14,7 +14,7 @@ def test_provider_errors_map_to_a_stable_code_with_metadata() -> None:
         retry_after_seconds=2.0,
     )
 
-    payload, status = _error_payload(error)
+    payload, status = _build_error_payload(error)
 
     assert status is HTTPStatus.BAD_GATEWAY
     assert payload.model_dump(mode='json') == {

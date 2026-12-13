@@ -14,12 +14,19 @@ from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunContext
 from ovid_core.server import AgentRegistration, AgentRunRequest
 from ovid_core.tools import BaseTool
-from tests.server.server_helpers import dependencies
+from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import DangerTool, SafeTool
-from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, run_request
-from tests.support.partial_consumer import AppendOnlyStore, StreamFunction, boundary, registration, shape, stdio_session
+from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, build_run_request
+from tests.support.partial_consumer import (
+    AppendOnlyStore,
+    StreamFunction,
+    build_boundary,
+    build_registration,
+    get_shape,
+    open_stdio_session,
+)
 
 
 _CONVERSATION_ID = ConversationId.new()
@@ -43,7 +50,7 @@ class BrokenToolset(ConsumerToolset):
         raise RuntimeError('listing failed')
 
 
-def _script(case: str) -> StreamFunction:
+def _build_script(case: str) -> StreamFunction:
     calls = {'deferred': (('safe', 'c1'), ('danger', 'c2'))}.get(case, (('safe', 'c1'),))
 
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
@@ -62,10 +69,10 @@ def _script(case: str) -> StreamFunction:
 
 
 async def _run(case: str, store: ConversationStore) -> None:
-    agent = await registration(_script(case), (SafeTool(), DangerTool()))
+    agent = await build_registration(_build_script(case), (SafeTool(), DangerTool()))
     request = AgentRunRequest(prompt='Go.', conversation_id=_CONVERSATION_ID)
 
-    await stdio_session(agent, store, run_request('r1', request), 'r1')
+    await open_stdio_session(agent, store, build_run_request('r1', request), 'r1')
 
 
 @pytest.mark.parametrize(
@@ -80,7 +87,7 @@ async def test_step_commits_store_each_run_message_once(case: str, outcome: str)
 
     stored = await store.load(_CONVERSATION_ID)
     assert store.transcript == stored
-    assert shape(stored) == shape(plain.messages)
+    assert get_shape(stored) == get_shape(plain.messages)
     assert store.events[-1] == 'run_ended'
     assert [run.outcome for run in (await store.load_journal(_CONVERSATION_ID)).runs] == [outcome]
     assert (await store.load_deferred_requests(_CONVERSATION_ID) is not None) == (case == 'deferred')
@@ -96,22 +103,22 @@ async def test_store_without_journal_gets_one_write_per_run(case: str) -> None:
 
     assert plain.writes == ['commit']
     assert append_only.writes == 1
-    assert shape(append_only.messages) == shape(plain.messages)
-    assert shape(plain.messages)[-1] == (
-        boundary('failed: Provider request failed (unavailable)')
+    assert get_shape(append_only.messages) == get_shape(plain.messages)
+    assert get_shape(plain.messages)[-1] == (
+        build_boundary('failed: Provider request failed (unavailable)')
         if case == 'partial'
         else ('response', 'complete', ('text:done',))
     )
 
 
-async def _journal_run(definition: AgentDefinition[AgentDependencies, str], stream: StreamFunction) -> TranscriptStore:
+async def _run_journal(definition: AgentDefinition[AgentDependencies, str], stream: StreamFunction) -> TranscriptStore:
     model = FunctionModel(stream_function=stream, model_name='journal')
-    agent = await agent_factory({'primary': model}).build(definition)
+    agent = await create_agent_factory({'primary': model}).build(definition)
     store = TranscriptStore()
-    registered = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=dependencies)
+    registered = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=build_dependencies)
     request = AgentRunRequest(prompt='Go.', conversation_id=_CONVERSATION_ID)
 
-    await stdio_session(registered, store, run_request('r1', request), 'r1')
+    await open_stdio_session(registered, store, build_run_request('r1', request), 'r1')
 
     return store
 
@@ -124,11 +131,11 @@ async def test_run_that_writes_no_journal_entry_leaves_no_run_in_the_journal() -
         toolsets=(BrokenToolset(()),),
     )
 
-    store = await _journal_run(definition, _script('completed'))
+    store = await _run_journal(definition, _build_script('completed'))
 
-    assert shape(await store.load(_CONVERSATION_ID)) == [
+    assert get_shape(await store.load(_CONVERSATION_ID)) == [
         ('request', 'complete', ('user_prompt:Go.',)),
-        boundary('failed: Agent run failed'),
+        build_boundary('failed: Agent run failed'),
     ]
     assert (await store.load_journal(_CONVERSATION_ID)).runs == ()
     assert store.events == ['commit']
@@ -162,9 +169,9 @@ async def test_step_commits_hold_each_message_once_when_a_history_processor_drop
         capabilities=(HistoryProcessorCapability[AgentDependencies](id='recent', processor=drop_prompts),),
     )
 
-    store = await _journal_run(definition, stream)
+    store = await _run_journal(definition, stream)
 
-    assert shape(store.transcript) == [
+    assert get_shape(store.transcript) == [
         ('request', 'complete', ('user_prompt:Go.',)),
         *(
             item

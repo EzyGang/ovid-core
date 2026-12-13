@@ -23,7 +23,7 @@ async def ignore(messages: list[ModelMessage]) -> None:
     del messages
 
 
-def definition(*capabilities: BaseCapability[None], text: str = TEXT) -> AgentDefinition[None, str]:
+def build_definition(*capabilities: BaseCapability[None], text: str = TEXT) -> AgentDefinition[None, str]:
     """Mount the capabilities with the `read` tool and a `mem://` scheme that returns `text` for every URL."""
     return AgentDefinition[None, str](
         model=ModelRef(name='primary'),
@@ -37,7 +37,9 @@ def definition(*capabilities: BaseCapability[None], text: str = TEXT) -> AgentDe
     )
 
 
-def reader(paths: list[str], observe: Observer = ignore, *, context_window: int | None = 1_000_000) -> FunctionModel:
+def build_reader_model(
+    paths: list[str], observe: Observer = ignore, *, context_window: int | None = 1_000_000
+) -> FunctionModel:
     """Read the paths one per request, then answer `done`. `None` gives a model without a known context window."""
 
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
@@ -54,7 +56,7 @@ def reader(paths: list[str], observe: Observer = ignore, *, context_window: int 
     return FunctionModel(stream_function=stream, model_name='reader', profile=profile)
 
 
-def returns(messages: list[ModelMessage]) -> dict[str, str]:
+def get_returns(messages: list[ModelMessage]) -> dict[str, str]:
     return {
         part.tool_call_id: str(part.content)
         for message in messages
@@ -63,7 +65,7 @@ def returns(messages: list[ModelMessage]) -> dict[str, str]:
     }
 
 
-def payloads(events: list[object]) -> list[dict[str, JsonValue]]:
+def get_payloads(events: list[object]) -> list[dict[str, JsonValue]]:
     return [
         event.payload
         for event in events

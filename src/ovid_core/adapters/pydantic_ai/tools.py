@@ -15,9 +15,9 @@ from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
 from ovid_core.adapters.pydantic_ai._events import PydanticAIToolEvents
-from ovid_core.adapters.pydantic_ai._instruction_sources import PydanticInstruction, pydantic_instructions
-from ovid_core.adapters.pydantic_ai._tool_context import run_context_from_pydantic
-from ovid_core.adapters.pydantic_ai._tool_execution import execute_tool, tool_result_to_pydantic
+from ovid_core.adapters.pydantic_ai._instruction_sources import PydanticInstruction, convert_instructions_to_pydantic
+from ovid_core.adapters.pydantic_ai._tool_context import build_run_context_from_pydantic
+from ovid_core.adapters.pydantic_ai._tool_execution import convert_tool_result_to_pydantic, execute_tool
 from ovid_core.capabilities.base import BaseCapability, CapabilityModelSettings
 from ovid_core.errors import ExtensionCollisionError, ToolExecutionError
 from ovid_core.policy import AgentRetryPolicy
@@ -48,10 +48,10 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
         return self.source.id
 
     async def for_run(self, ctx: PydanticRunContext[Deps]) -> AbstractToolset[Deps]:
-        return replace(self, source=await self.source.for_run(run_context_from_pydantic(ctx)))
+        return replace(self, source=await self.source.prepare_for_run(build_run_context_from_pydantic(ctx)))
 
     async def for_run_step(self, ctx: PydanticRunContext[Deps]) -> AbstractToolset[Deps]:
-        source = await self.source.for_step(run_context_from_pydantic(ctx))
+        source = await self.source.prepare_for_step(build_run_context_from_pydantic(ctx))
         if source is self.source:
             return self
 
@@ -70,12 +70,12 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
         )
 
     async def get_tools(self, ctx: PydanticRunContext[Deps]) -> dict[str, ToolsetTool[Deps]]:
-        self._listed = _unique_tools(await self.source.get_tools(run_context_from_pydantic(ctx)))
+        self._listed = _index_unique_tools(await self.source.get_tools(build_run_context_from_pydantic(ctx)))
 
         return {
             name: _BoundToolsetTool[Deps](
                 toolset=self,
-                tool_def=_tool_definition(
+                tool_def=_build_tool_definition(
                     source_tool,
                     tool_approval=self.tool_approval,
                     capability_id=self.capability_id,
@@ -101,13 +101,15 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
         events = PydanticAIToolEvents(
             ctx=ctx, capability_id=self.capability_id, deferred_capability_id=self.deferred_capability_id
         )
-        return tool_result_to_pydantic(await execute_tool(name, tool.source_tool, tool_args, ctx, self.retries, events))
+        return convert_tool_result_to_pydantic(
+            await execute_tool(name, tool.source_tool, tool_args, ctx, self.retries, events)
+        )
 
-    def listed_tool(self, name: str) -> BaseTool[Deps, Any, Any] | None:
+    def get_listed_tool(self, name: str) -> BaseTool[Deps, Any, Any] | None:
         """Return the tool of the latest listing with the given wire name."""
         return self._listed.get(name)
 
-    def idempotency_key(self, name: str, arguments: dict[str, Any]) -> str | None:
+    def get_idempotency_key(self, name: str, arguments: dict[str, Any]) -> str | None:
         """Return the idempotency key of a call to a tool of the latest listing.
 
         Returns `None` for a tool that the listing does not contain and for arguments that are not valid.
@@ -116,7 +118,7 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
         if tool is None:
             return None
         try:
-            return tool.idempotency_key(tool.args_type.model_validate(arguments))
+            return tool.get_idempotency_key(tool.args_type.model_validate(arguments))
         except ValidationError:
             return None
 
@@ -136,7 +138,7 @@ class PydanticAICapabilityAdapter[Deps](AbstractCapability[Deps]):
         self.id = source.id
         self.description = source.description
         self.defer_loading = source.defer_loading
-        self._instructions = pydantic_instructions(source.contributions.instructions)
+        self._instructions = convert_instructions_to_pydantic(source.contributions.instructions)
         self._model_settings = source.contributions.model_settings
 
     def get_instructions(self) -> list[PydanticInstruction[Deps]] | None:
@@ -147,17 +149,17 @@ class PydanticAICapabilityAdapter[Deps](AbstractCapability[Deps]):
         if isinstance(source, CapabilityModelSettings):
             return cast(ModelSettings, dict(source.values)) if source.values else None
 
-        def model_settings(ctx: PydanticRunContext[Deps]) -> ModelSettings:
-            settings = source(run_context_from_pydantic(ctx))
+        def build_model_settings(ctx: PydanticRunContext[Deps]) -> ModelSettings:
+            settings = source(build_run_context_from_pydantic(ctx))
             return cast(ModelSettings, dict(settings.values) if settings is not None else {})
 
-        return model_settings
+        return build_model_settings
 
 
-def _unique_tools[Deps](tools: Sequence[BaseTool[Deps, Any, Any]]) -> dict[str, BaseTool[Deps, Any, Any]]:
+def _index_unique_tools[Deps](tools: Sequence[BaseTool[Deps, Any, Any]]) -> dict[str, BaseTool[Deps, Any, Any]]:
     result: dict[str, BaseTool[Deps, Any, Any]] = {}
     for tool in tools:
-        name = _wire_name(tool)
+        name = _get_wire_name(tool)
         if not name or name in result:
             raise ExtensionCollisionError(f'Duplicate or empty effective tool name: {name!r}')
         result[name] = tool
@@ -165,7 +167,7 @@ def _unique_tools[Deps](tools: Sequence[BaseTool[Deps, Any, Any]]) -> dict[str, 
     return result
 
 
-def _tool_definition(
+def _build_tool_definition(
     tool: BaseTool[Any, Any, Any],
     *,
     tool_approval: ToolApproval | None,
@@ -189,7 +191,7 @@ def _tool_definition(
         }
 
     return ToolDefinition(
-        name=_wire_name(tool),
+        name=_get_wire_name(tool),
         description=tool.description,
         parameters_json_schema=tool.args_type.model_json_schema(),
         kind='unapproved' if approval.required else 'function',
@@ -200,5 +202,5 @@ def _tool_definition(
     )
 
 
-def _wire_name(tool: BaseTool[Any, Any, Any]) -> str:
+def _get_wire_name(tool: BaseTool[Any, Any, Any]) -> str:
     return tool.presentation.wire_name or tool.id

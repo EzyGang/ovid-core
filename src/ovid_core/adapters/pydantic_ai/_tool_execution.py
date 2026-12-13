@@ -6,8 +6,8 @@ from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred, ModelRetry, ToolFailed
 from pydantic_ai.messages import ToolReturn
 
-from ovid_core.adapters.pydantic_ai._tool_context import tool_context_from_pydantic
-from ovid_core.adapters.pydantic_ai._user_content import user_content_to_pydantic
+from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_to_pydantic
 from ovid_core.errors import (
     ToolApprovalRequired,
     ToolDeferred,
@@ -30,8 +30,8 @@ async def execute_tool[Deps](
     retries: AgentRetryPolicy,
     events: ToolEventSink,
 ) -> ToolResult:
-    context = tool_context_from_pydantic(ctx, events=events)
-    arguments = _validated_arguments(name, tool, raw_arguments, retries)
+    context = build_tool_context_from_pydantic(ctx, events=events)
+    arguments = _validate_arguments(name, tool, raw_arguments, retries)
     returning = retries.tool_failures == 'return'
     deadline = asyncio.timeout(tool.timeout_seconds)
     validating_result = False
@@ -43,11 +43,11 @@ async def execute_tool[Deps](
     except ApprovalRequired, CallDeferred:
         raise
     except (ToolApprovalRequired, ToolDeferred) as error:
-        raise _upstream_deferral(error) from error
+        raise _convert_to_upstream_deferral(error) from error
     except Exception as error:
         if returning and isinstance(error, (ModelRetry, ToolFailed)):
             raise
-        failure, reply = _classified_failure(name, tool, error, deadline.expired(), validating_result, retries)
+        failure, reply = _classify_failure(name, tool, error, deadline.expired(), validating_result, retries)
 
     if not returning:
         raise failure
@@ -55,30 +55,30 @@ async def execute_tool[Deps](
     raise reply from failure
 
 
-def tool_result_to_pydantic(result: ToolResult) -> ToolReturn[Any]:
+def convert_tool_result_to_pydantic(result: ToolResult) -> ToolReturn[Any]:
     """Send `content` and `files` to the model, and keep `metadata` out of band."""
-    content = [result.content, *user_content_to_pydantic(result.files)] if result.files else result.content
+    content = [result.content, *convert_user_content_to_pydantic(result.files)] if result.files else result.content
 
     return ToolReturn(return_value=content, metadata=result.metadata or None)
 
 
-def invalid_arguments_message(name: str, error: ValidationError, limit: int) -> str:
+def format_invalid_arguments_message(name: str, error: ValidationError, limit: int) -> str:
     lines = '\n'.join(
         f'{".".join(str(item) for item in detail["loc"]) or "arguments"}: {detail["msg"]}'
         for detail in error.errors(include_url=False)
     )
 
-    return _truncated(f'Invalid arguments for tool {name!r}:\n{lines}', limit)
+    return _truncate_text(f'Invalid arguments for tool {name!r}:\n{lines}', limit)
 
 
-def _upstream_deferral(error: ToolApprovalRequired | ToolDeferred) -> ApprovalRequired | CallDeferred:
+def _convert_to_upstream_deferral(error: ToolApprovalRequired | ToolDeferred) -> ApprovalRequired | CallDeferred:
     if isinstance(error, ToolApprovalRequired):
         return ApprovalRequired(error.metadata)
 
     return CallDeferred(error.metadata, kind=error.kind)
 
 
-def _validated_arguments(
+def _validate_arguments(
     name: str,
     tool: BaseTool[Any, Any, Any],
     raw_arguments: dict[str, Any],
@@ -90,10 +90,10 @@ def _validated_arguments(
         if retries.tool_failures == 'raise':
             raise ToolValidationError(f'Invalid arguments for tool {tool.id!r}') from error
 
-        raise ModelRetry(invalid_arguments_message(name, error, retries.error_max_chars)) from error
+        raise ModelRetry(format_invalid_arguments_message(name, error, retries.error_max_chars)) from error
 
 
-def _classified_failure(
+def _classify_failure(
     name: str,
     tool: BaseTool[Any, Any, Any],
     error: Exception,
@@ -104,7 +104,7 @@ def _classified_failure(
     limit = retries.error_max_chars
     if isinstance(error, ToolExecutionError) and not isinstance(error, TimeoutError):
         reply_type = ModelRetry if isinstance(error, ToolRetryError) else ToolFailed
-        return error, reply_type(_truncated(str(error), limit))
+        return error, reply_type(_truncate_text(str(error), limit))
 
     failure = ToolExecutionError(f'Tool {tool.id!r} failed')
     detail = f'failed: {type(error).__name__}: {error}'
@@ -115,10 +115,10 @@ def _classified_failure(
         detail = f'timed out after {tool.timeout_seconds}s' if deadline_expired else detail
     failure.__cause__ = error
 
-    return failure, ToolFailed(_truncated(f'Tool {name!r} {detail}', limit))
+    return failure, ToolFailed(_truncate_text(f'Tool {name!r} {detail}', limit))
 
 
-def _truncated(text: str, limit: int) -> str:
+def _truncate_text(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
 

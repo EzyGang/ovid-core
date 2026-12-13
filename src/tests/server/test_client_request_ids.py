@@ -16,9 +16,9 @@ from ovid_core.messages import AgentMessage
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import AgentRunRequest, ServerConfig, StdioRunRequest, create_agent_app
-from tests.server.server_helpers import allow, server_client
+from tests.server.server_helpers import allow, open_server_client
 from tests.support.journal_consumer import PlainHistoryStore
-from tests.support.partial_consumer import StdioStep, registration, stdio_session
+from tests.support.partial_consumer import StdioStep, build_registration, open_stdio_session
 
 
 type Transport = Literal['stdio', 'http']
@@ -64,16 +64,16 @@ class BlockedCommitStore(InMemoryConversationStore):
         await super().commit(conversation_id, messages, history)
 
 
-def _request(conversation_id: ConversationId, key: str | None, *, resume: bool = False) -> AgentRunRequest:
+def _build_request(conversation_id: ConversationId, key: str | None, *, resume: bool = False) -> AgentRunRequest:
     prompt = None if resume else 'Go.'
     return AgentRunRequest(prompt=prompt, resume=resume, conversation_id=conversation_id, client_request_id=key)
 
 
-def _stdio(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
+def _build_stdio_request(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
     return StdioRunRequest(request_id=request_id, agent_id='writer', request=request)
 
 
-async def _http_terminal(client: httpx2.AsyncClient, request: AgentRunRequest) -> Payload:
+async def _read_http_terminal(client: httpx2.AsyncClient, request: AgentRunRequest) -> Payload:
     response = await client.post(
         '/agents/writer/events',
         headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},
@@ -86,22 +86,22 @@ async def _http_terminal(client: httpx2.AsyncClient, request: AgentRunRequest) -
     return terminal
 
 
-async def _terminals(
+async def _collect_terminals(
     transport: Transport,
     model: CountingModel,
     store: ConversationStore,
     *requests: AgentRunRequest,
 ) -> list[Payload]:
     """Send the requests one after another, and return the result or the error of each one."""
-    agent = await registration(model.stream)
+    agent = await build_registration(model.stream)
     if transport == 'http':
-        async with server_client(create_agent_app(agents=(agent,), authorize=allow, store=store)) as client:
-            return [await _http_terminal(client, request) for request in requests]
+        async with open_server_client(create_agent_app(agents=(agent,), authorize=allow, store=store)) as client:
+            return [await _read_http_terminal(client, request) for request in requests]
 
     steps: list[StdioStep] = []
     for index, request in enumerate(requests):
-        steps += [_stdio(f'r{index}', request), f'r{index}']
-    frames = await stdio_session(agent, store, *steps)
+        steps += [_build_stdio_request(f'r{index}', request), f'r{index}']
+    frames = await open_stdio_session(agent, store, *steps)
 
     return [payload for frame in frames if isinstance(payload := frame.get('result', frame.get('error')), dict)]
 
@@ -112,8 +112,8 @@ async def test_same_key_after_completion_is_refused_without_a_model_call_or_a_wr
     store = InMemoryConversationStore()
     model = CountingModel()
 
-    first, again = await _terminals(
-        transport, model, store, _request(conversation_id, 'k1'), _request(conversation_id, 'k1')
+    first, again = await _collect_terminals(
+        transport, model, store, _build_request(conversation_id, 'k1'), _build_request(conversation_id, 'k1')
     )
 
     journal = await store.load_journal(conversation_id)
@@ -140,8 +140,12 @@ async def test_same_key_after_a_lost_run_names_resume_before_the_resume_checks(t
     )
     model = CountingModel()
 
-    results = await _terminals(
-        transport, model, store, _request(conversation_id, 'k1'), _request(conversation_id, 'k1', resume=True)
+    results = await _collect_terminals(
+        transport,
+        model,
+        store,
+        _build_request(conversation_id, 'k1'),
+        _build_request(conversation_id, 'k1', resume=True),
     )
 
     message = 'Client request ID was already used by a run that did not finish. Send a resume request.'
@@ -156,8 +160,8 @@ async def test_same_key_after_a_stopped_run_with_a_partial_commit_names_resume(t
     store = InMemoryConversationStore()
     model = CountingModel(failures=1)
 
-    failed, again = await _terminals(
-        transport, model, store, _request(conversation_id, 'k1'), _request(conversation_id, 'k1')
+    failed, again = await _collect_terminals(
+        transport, model, store, _build_request(conversation_id, 'k1'), _build_request(conversation_id, 'k1')
     )
 
     runs = (await store.load_journal(conversation_id)).runs
@@ -175,14 +179,14 @@ async def test_requests_without_a_key_and_the_same_key_on_another_conversation_r
     store = InMemoryConversationStore()
     model = CountingModel()
 
-    results = await _terminals(
+    results = await _collect_terminals(
         transport,
         model,
         store,
-        _request(conversation_id, None),
-        _request(conversation_id, None),
-        _request(conversation_id, 'k1'),
-        _request(ConversationId.new(), 'k1'),
+        _build_request(conversation_id, None),
+        _build_request(conversation_id, None),
+        _build_request(conversation_id, 'k1'),
+        _build_request(ConversationId.new(), 'k1'),
     )
 
     assert [result['output'] for result in results] == ['done'] * 4
@@ -194,8 +198,12 @@ async def test_a_store_without_a_journal_ignores_the_key(transport: Transport) -
     conversation_id = ConversationId.new()
     model = CountingModel()
 
-    results = await _terminals(
-        transport, model, PlainHistoryStore(), _request(conversation_id, 'k1'), _request(conversation_id, 'k1')
+    results = await _collect_terminals(
+        transport,
+        model,
+        PlainHistoryStore(),
+        _build_request(conversation_id, 'k1'),
+        _build_request(conversation_id, 'k1'),
     )
 
     assert [result['output'] for result in results] == ['done'] * 2
@@ -208,12 +216,12 @@ async def test_same_key_while_a_stopped_stdio_run_still_commits_returns_busy_wit
     model = CountingModel(failures=1)
     store = BlockedCommitStore()
 
-    frames = await stdio_session(
-        await registration(model.stream),
+    frames = await open_stdio_session(
+        await build_registration(model.stream),
         store,
-        _stdio('r0', _request(conversation_id, 'k1')),
+        _build_stdio_request('r0', _build_request(conversation_id, 'k1')),
         'r0',
-        _stdio('r1', _request(conversation_id, 'k1')),
+        _build_stdio_request('r1', _build_request(conversation_id, 'k1')),
         'r1',
         store.release.set,
         config=ServerConfig(shutdown_grace_seconds=1),
@@ -234,13 +242,13 @@ async def test_same_key_during_an_active_http_run_returns_busy_with_the_active_r
     conversation_id = ConversationId.new()
     model = CountingModel()
     model.gate.clear()
-    agent = await registration(model.stream)
+    agent = await build_registration(model.stream)
     app = create_agent_app(agents=(agent,), authorize=allow, store=InMemoryConversationStore())
 
-    async with server_client(app) as client:
-        first = asyncio.create_task(_http_terminal(client, _request(conversation_id, 'k1')))
+    async with open_server_client(app) as client:
+        first = asyncio.create_task(_read_http_terminal(client, _build_request(conversation_id, 'k1')))
         await model.started.wait()
-        busy = await _http_terminal(client, _request(conversation_id, 'k1'))
+        busy = await _read_http_terminal(client, _build_request(conversation_id, 'k1'))
         model.gate.set()
         result = await first
 

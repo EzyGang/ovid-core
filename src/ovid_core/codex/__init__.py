@@ -9,4 +9,4 @@ from ovid_core.codex.models import CodexTokens as CodexTokens
 from ovid_core.codex.models import CodexTokenSnapshot as CodexTokenSnapshot
 from ovid_core.codex.tokens import CodexTokenStore as CodexTokenStore
 from ovid_core.codex.tokens import MemoryCodexTokenStore as MemoryCodexTokenStore
-from ovid_core.codex.tokens import codex_account_id as codex_account_id
+from ovid_core.codex.tokens import get_codex_account_id as get_codex_account_id

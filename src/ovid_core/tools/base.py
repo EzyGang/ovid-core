@@ -28,7 +28,7 @@ class ToolPresentation(BaseModel):
 
 class ToolEventSink(Protocol):
     @abstractmethod
-    async def progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None: ...
+    async def report_progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None: ...
 
     @abstractmethod
     async def emit(self, event: str, payload: JsonValue) -> None: ...
@@ -45,9 +45,9 @@ class ToolExecutionContext[Deps]:
     approval_metadata: JsonValue = None
     events: ToolEventSink | None = None
 
-    async def progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
+    async def report_progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
         if self.events is not None:
-            await self.events.progress(message, progress=progress, data=data)
+            await self.events.report_progress(message, progress=progress, data=data)
 
     async def emit(self, event: str, payload: JsonValue) -> None:
         if self.events is not None:
@@ -72,7 +72,7 @@ class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
     defer_loading: bool = False
     presentation: ToolPresentation = ToolPresentation()
 
-    def descriptor(
+    def build_descriptor(
         self,
         *,
         source: str,
@@ -93,7 +93,7 @@ class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
             source=source,
         )
 
-    def idempotency_key(self, arguments: Args) -> str | None:
+    def get_idempotency_key(self, arguments: Args) -> str | None:
         del arguments
         return None
 
@@ -106,7 +106,7 @@ class BaseToolset[Deps](ABC):
     description: str | None = None
     approval: ToolApproval | None = None
 
-    def descriptor(
+    def build_descriptor(
         self,
         *,
         source: str,
@@ -120,10 +120,10 @@ class BaseToolset[Deps](ABC):
             approval=approval if approval is not None else self.approval,
         )
 
-    async def for_run(self, context: RunContext[Deps]) -> Self:
+    async def prepare_for_run(self, context: RunContext[Deps]) -> Self:
         return self
 
-    async def for_step(self, context: RunContext[Deps]) -> Self:
+    async def prepare_for_step(self, context: RunContext[Deps]) -> Self:
         return self
 
     async def __aenter__(self) -> Self:

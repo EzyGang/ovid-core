@@ -14,7 +14,7 @@ from ovid_core import MessageCodec
 from ovid_core.agents import AgentDefinition
 from ovid_core.messages import ImageUrl, TextContent, ToolReturnPart, UserPromptPart
 from ovid_core.routing import ModelRef
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 
 
@@ -30,7 +30,7 @@ _USAGE: dict[str, JsonValue] = {
 }
 
 
-def _record(role: str, parts: list[JsonValue], **fields: JsonValue) -> bytes:
+def _encode_record(role: str, parts: list[JsonValue], **fields: JsonValue) -> bytes:
     """Encode a message in the record shape that Ovid Core wrote before it had typed multimodal content."""
     record: dict[str, JsonValue] = {
         'role': role,
@@ -52,12 +52,12 @@ def _record(role: str, parts: list[JsonValue], **fields: JsonValue) -> bytes:
 
 
 _STORED_RECORDS = (
-    _record(
+    _encode_record(
         'request',
         [{'kind': 'system_prompt', 'content': 'Be brief.'}, {'kind': 'user_prompt', 'content': 'Find it.'}],
         instructions='Use tools.',
     ),
-    _record(
+    _encode_record(
         'response',
         [
             {'tool_name': 'lookup', 'arguments': {'key': 1}, 'tool_call_id': 'call-1', 'kind': 'tool_call'},
@@ -65,7 +65,7 @@ _STORED_RECORDS = (
         ],
         finish_reason='tool_call',
     ),
-    _record(
+    _encode_record(
         'request',
         [
             {
@@ -84,8 +84,8 @@ _STORED_RECORDS = (
             },
         ],
     ),
-    _record('response', [{'kind': 'text', 'content': 'Found.'}]),
-    _record(
+    _encode_record('response', [{'kind': 'text', 'content': 'Found.'}]),
+    _encode_record(
         'request',
         [
             {
@@ -109,7 +109,7 @@ _STORED_RECORDS = (
             }
         ],
     ),
-    _record('response', [{'kind': 'text', 'content': 'A chart.'}]),
+    _encode_record('response', [{'kind': 'text', 'content': 'A chart.'}]),
 )
 
 
@@ -124,7 +124,7 @@ async def test_records_stored_before_typed_multimodal_content_decode_and_continu
 
     codec = MessageCodec()
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     history = tuple(codec.decode(record) for record in _STORED_RECORDS)
     result = await agent.run('Continue.', deps=None, messages=history)
@@ -169,16 +169,18 @@ async def test_tool_return_stored_with_the_old_content_and_metadata_envelope_dec
 
     envelope: dict[str, JsonValue] = {'content': 'a\nb', 'metadata': {'k': 1}}
     records = (
-        _record('response', [{'tool_name': 'report', 'arguments': {}, 'tool_call_id': 'call-1', 'kind': 'tool_call'}]),
-        _record(
+        _encode_record(
+            'response', [{'tool_name': 'report', 'arguments': {}, 'tool_call_id': 'call-1', 'kind': 'tool_call'}]
+        ),
+        _encode_record(
             'request',
             [{'tool_name': 'report', 'content': envelope, 'tool_call_id': 'call-1', 'kind': 'tool_return'}],
         ),
-        _record('response', [{'kind': 'text', 'content': 'Reported.'}]),
+        _encode_record('response', [{'kind': 'text', 'content': 'Reported.'}]),
     )
     codec = MessageCodec()
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     history = tuple(codec.decode(record) for record in records)
     result = await agent.run('Continue.', deps=None, messages=history)

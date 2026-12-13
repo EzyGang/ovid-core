@@ -34,24 +34,24 @@ _PYDANTIC_URL_TYPES = {
 }
 
 
-def user_content_from_pydantic(content: Sequence[PydanticUserContent]) -> tuple[UserContent, ...] | None:
+def convert_user_content_from_pydantic(content: Sequence[PydanticUserContent]) -> tuple[UserContent, ...] | None:
     """Return typed items only when they convert back to items equal to the source."""
-    items = tuple(item for item in map(user_content_item_from_pydantic, content) if item is not None)
-    if not items or user_content_to_pydantic(items) != list(content):
+    items = tuple(item for item in map(convert_user_content_item_from_pydantic, content) if item is not None)
+    if not items or convert_user_content_to_pydantic(items) != list(content):
         return None
 
     return items
 
 
-def user_content_to_pydantic(content: Sequence[UserContent]) -> list[PydanticUserContent]:
-    return [_item_to_pydantic(item) for item in content]
+def convert_user_content_to_pydantic(content: Sequence[UserContent]) -> list[PydanticUserContent]:
+    return [_convert_item_to_pydantic(item) for item in content]
 
 
-def enqueue_content_to_pydantic(content: str | Sequence[UserContent]) -> list[PydanticUserContent]:
-    return [content] if isinstance(content, str) else user_content_to_pydantic(content)
+def convert_enqueue_content_to_pydantic(content: str | Sequence[UserContent]) -> list[PydanticUserContent]:
+    return [content] if isinstance(content, str) else convert_user_content_to_pydantic(content)
 
 
-def binary_content_from_pydantic(value: PydanticBinaryContent) -> BinaryContent:
+def convert_binary_content_from_pydantic(value: PydanticBinaryContent) -> BinaryContent:
     return BinaryContent(
         data=base64.b64encode(value.data),
         media_type=value.media_type,
@@ -60,7 +60,7 @@ def binary_content_from_pydantic(value: PydanticBinaryContent) -> BinaryContent:
     )
 
 
-def binary_content_to_pydantic(value: BinaryContent) -> PydanticBinaryContent:
+def convert_binary_content_to_pydantic(value: BinaryContent) -> PydanticBinaryContent:
     """Build the class that Pydantic AI narrows to, without its computed identifier."""
     binary_type = PydanticBinaryImage if value.media_type.startswith('image/') else PydanticBinaryContent
 
@@ -72,11 +72,11 @@ def binary_content_to_pydantic(value: BinaryContent) -> PydanticBinaryContent:
     )
 
 
-def user_content_item_from_pydantic(value: PydanticUserContent) -> UserContent | None:
+def convert_user_content_item_from_pydantic(value: PydanticUserContent) -> UserContent | None:
     if isinstance(value, str):
         return TextContent(content=value)
     if isinstance(value, PydanticBinaryContent):
-        return binary_content_from_pydantic(value)
+        return convert_binary_content_from_pydantic(value)
     if not isinstance(value, PydanticImageUrl | PydanticAudioUrl | PydanticVideoUrl | PydanticDocumentUrl):
         return None
 
@@ -89,11 +89,11 @@ def user_content_item_from_pydantic(value: PydanticUserContent) -> UserContent |
     )
 
 
-def _item_to_pydantic(value: UserContent) -> PydanticUserContent:
+def _convert_item_to_pydantic(value: UserContent) -> PydanticUserContent:
     if isinstance(value, TextContent):
         return value.content
     if isinstance(value, BinaryContent):
-        return binary_content_to_pydantic(value)
+        return convert_binary_content_to_pydantic(value)
 
     return _PYDANTIC_URL_TYPES[value.kind](
         value.url,

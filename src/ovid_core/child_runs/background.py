@@ -15,7 +15,7 @@ from ovid_core.child_runs.models import (
     ChildRunStarted,
     ChildRunStore,
 )
-from ovid_core.child_runs.recovery import RecoveredChild, recovered_children
+from ovid_core.child_runs.recovery import RecoveredChild, load_recovered_children
 from ovid_core.child_runs.run import in_background_child
 from ovid_core.errors import OvidCoreError, ToolExecutionError, UsageLimitError
 from ovid_core.persistence import ConversationStore
@@ -66,9 +66,9 @@ class BackgroundChildRuns:
         queue: asyncio.Queue[CapabilityEvent | None] = asyncio.Queue()
         self._subscribers.add(queue)
 
-        return self._events(queue)
+        return self._stream_events(queue)
 
-    async def _events(self, queue: asyncio.Queue[CapabilityEvent | None]) -> AsyncIterator[CapabilityEvent]:
+    async def _stream_events(self, queue: asyncio.Queue[CapabilityEvent | None]) -> AsyncIterator[CapabilityEvent]:
         try:
             while (event := await queue.get()) is not None:
                 yield event
@@ -156,14 +156,14 @@ class BackgroundChildRuns:
                 'child_run.report_queued', ChildReportQueued(child_conversation_id=child.child_conversation_id)
             )
 
-    async def records(self, parent_conversation_id: ConversationId) -> tuple[BackgroundChildRecord, ...]:
+    async def list_records(self, parent_conversation_id: ConversationId) -> tuple[BackgroundChildRecord, ...]:
         """Return the children in start order. The first call for a conversation rebuilds the earlier children."""
         store = self._store_for(parent_conversation_id)
 
         return tuple(
             [
                 child.record() if isinstance(child, BackgroundChild) else await child.record(store)
-                for child in await self._known(parent_conversation_id)
+                for child in await self._list_known_children(parent_conversation_id)
             ]
         )
 
@@ -175,22 +175,22 @@ class BackgroundChildRuns:
         wait_seconds: float = 0,
     ) -> ChildRunResult | None:
         """Return the output of an ended child, or `None` when the child does not end within `wait_seconds`."""
-        known = await self._known(parent_conversation_id)
+        known = await self._list_known_children(parent_conversation_id)
         child = next((child for child in known if child.child_conversation_id == child_conversation_id), None)
         if child is None:
             raise BackgroundChildError(f'Unknown background task {child_conversation_id}')
         if isinstance(child, RecoveredChild):
-            return await child.result(self._store_for(parent_conversation_id))
+            return await child.get_result(self._store_for(parent_conversation_id))
 
         with suppress(TimeoutError):
             async with asyncio.timeout(wait_seconds):
                 await child.ended.wait()
 
-        return child.result()
+        return child.get_result()
 
-    async def _known(self, parent: ConversationId) -> list[BackgroundChild[Any] | RecoveredChild]:
+    async def _list_known_children(self, parent: ConversationId) -> list[BackgroundChild[Any] | RecoveredChild]:
         if parent not in self._recovered:
-            self._recovered[parent] = await recovered_children(self._history_store, parent)
+            self._recovered[parent] = await load_recovered_children(self._history_store, parent)
         recovered = self._recovered[parent]
         started = [key for key, child in self._children.items() if child.parent_conversation_id == parent]
 

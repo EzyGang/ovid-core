@@ -11,7 +11,7 @@ from ovid_core.usage.models import Usage
 _JSON_VALUE_ADAPTER = TypeAdapter(JsonValue)
 
 
-def tool_context_from_pydantic[Deps](
+def build_tool_context_from_pydantic[Deps](
     ctx: PydanticRunContext[Deps],
     *,
     events: ToolEventSink | None,
@@ -25,7 +25,7 @@ def tool_context_from_pydantic[Deps](
         raise ToolExecutionError('Pydantic AI supplied invalid approval metadata') from error
 
     return ToolExecutionContext(
-        run=run_context_from_pydantic(ctx),
+        run=build_run_context_from_pydantic(ctx),
         tool_call_id=ctx.tool_call_id,
         approved=ctx.tool_call_approved,
         approval_metadata=metadata,
@@ -33,7 +33,7 @@ def tool_context_from_pydantic[Deps](
     )
 
 
-def run_context_from_pydantic[Deps](ctx: PydanticRunContext[Deps]) -> RunContext[Deps]:
+def build_run_context_from_pydantic[Deps](ctx: PydanticRunContext[Deps]) -> RunContext[Deps]:
     if ctx.run_id is None or ctx.conversation_id is None:
         raise ToolExecutionError('Pydantic AI did not supply run identity')
 

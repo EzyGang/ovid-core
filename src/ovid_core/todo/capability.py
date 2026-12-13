@@ -54,7 +54,7 @@ class TodoTool[Deps](BaseTool[Deps, TodoArgs, TodoToolResult]):
         else:
             state = await self._service.apply(context.run.conversation_id, arguments)
 
-        content = _tool_content(arguments.op, state).model_dump(mode='json')
+        content = _build_tool_content(arguments.op, state).model_dump(mode='json')
         if arguments.op != TodoOperation.VIEW:
             await context.emit('todo.state', content)
 
@@ -82,7 +82,7 @@ class TodoCapability[Deps](BaseCapability[Deps]):
         object.__setattr__(self, 'contributions', contributions)
 
     async def _plan_reminder(self, ctx: RunContext[Deps]) -> str | None:
-        content = _tool_content(TodoOperation.VIEW, await self.service.view(ctx.conversation_id))
+        content = _build_tool_content(TodoOperation.VIEW, await self.service.view(ctx.conversation_id))
         if content.counts.total == 0:
             return None
 
@@ -90,7 +90,7 @@ class TodoCapability[Deps](BaseCapability[Deps]):
         return f'Plan: {active} ({content.counts.actionable} actionable, {content.counts.blocked} blocked)'
 
 
-def _tool_content(operation: TodoOperation, state: TodoState) -> TodoToolContent:
+def _build_tool_content(operation: TodoOperation, state: TodoState) -> TodoToolContent:
     tasks = tuple(task for phase in state.phases for task in phase.tasks)
     active = next(
         (

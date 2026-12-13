@@ -69,17 +69,17 @@ def build_agent_context[Deps](
     tool_approval: ToolApproval | None,
     services: AgentServices,
 ) -> AgentBuildContext:
-    capability_descriptors = tuple(capability.descriptor(source=source) for capability, source in capabilities)
+    capability_descriptors = tuple(capability.build_descriptor(source=source) for capability, source in capabilities)
     tools = tuple(
-        tool.descriptor(source=capability.id, approval=tool_approval)
+        tool.build_descriptor(source=capability.id, approval=tool_approval)
         for capability, _ in capabilities
         for tool in capability.contributions.tools
     )
     toolsets = tuple(
-        toolset.descriptor(source=capability.id, approval=tool_approval)
+        toolset.build_descriptor(source=capability.id, approval=tool_approval)
         for capability, _ in capabilities
         for toolset in capability.contributions.toolsets
-    ) + tuple(toolset.descriptor(source='caller', approval=tool_approval) for toolset in direct_toolsets)
+    ) + tuple(toolset.build_descriptor(source='caller', approval=tool_approval) for toolset in direct_toolsets)
 
     return AgentBuildContext(
         provider=resolved.provider,
@@ -93,18 +93,18 @@ def build_agent_context[Deps](
         capabilities=capability_descriptors,
         tools=tools,
         toolsets=toolsets,
-        services=_service_diagnostics(capabilities, services),
+        services=_collect_service_diagnostics(capabilities, services),
     )
 
 
-def _service_diagnostics[Deps](
+def _collect_service_diagnostics[Deps](
     capabilities: tuple[tuple[BaseCapability[Deps], AgentExtensionSource], ...],
     services: AgentServices,
 ) -> tuple[AgentServiceDiagnostic, ...]:
     consumers: dict[tuple[str, int, str], list[str]] = {}
     for capability, _ in capabilities:
         for requirement in capability.requirements:
-            ref = requirement.ref()
+            ref = requirement.build_ref()
             key = (ref.key.id, ref.key.api_version, ref.name)
             consumers.setdefault(key, []).append(capability.id)
 
@@ -126,7 +126,7 @@ def _service_diagnostics[Deps](
     return tuple(diagnostics)
 
 
-def diagnostics[Deps, Output](
+def build_diagnostics[Deps, Output](
     definition: AgentDefinition[Deps, Output],
     resolved: ResolvedModel,
     context: AgentBuildContext,

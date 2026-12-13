@@ -9,7 +9,7 @@ from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolReques
 from pydantic_ai.tools import DeferredToolResults, ToolApproved, ToolDenied
 
 from ovid_core.capabilities.deferred import DeferredToolAnswerCapability
-from ovid_core.messages.models import AgentMessage, ToolReturnPart, pending_tool_calls
+from ovid_core.messages.models import AgentMessage, ToolReturnPart, find_pending_tool_calls
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.deferred import (
     DeferredToolAnswer,
@@ -25,12 +25,14 @@ from ovid_core.tools.models import ToolApproval
 HOOK_APPROVAL_KEY = 'ovid_hook_approval'
 
 
-def interrupted_closing(messages: tuple[AgentMessage, ...], conversation_id: ConversationId) -> AgentMessage | None:
+def build_interrupted_closing(
+    messages: tuple[AgentMessage, ...], conversation_id: ConversationId
+) -> AgentMessage | None:
     """Return the request that closes the pending calls of the history as interrupted before a new prompt.
 
     The request has no run ID because Pydantic AI rejects a history that contains the ID of the current run.
     """
-    pending = pending_tool_calls(messages)
+    pending = find_pending_tool_calls(messages)
     if not pending:
         return None
 
@@ -63,12 +65,14 @@ class StaticApprovalRecorder[Deps](AbstractCapability[Deps]):
         *,
         requests: PydanticDeferredToolRequests,
     ) -> DeferredToolResults | None:
-        self.approvals.update(static_approvals(ctx, requests))
+        self.approvals.update(get_static_approvals(ctx, requests))
 
         return None
 
 
-def static_approvals[Deps](ctx: RunContext[Deps], requests: PydanticDeferredToolRequests) -> dict[str, ToolApproval]:
+def get_static_approvals[Deps](
+    ctx: RunContext[Deps], requests: PydanticDeferredToolRequests
+) -> dict[str, ToolApproval]:
     """Return the Ovid approval of each call that waits because its tool definition requires approval."""
     approvals: dict[str, ToolApproval] = {}
     for call in requests.approvals:
@@ -82,7 +86,7 @@ def static_approvals[Deps](ctx: RunContext[Deps], requests: PydanticDeferredTool
 
 def adapt_deferred_answer_capability[Deps](source: DeferredToolAnswerCapability[Deps]) -> HandleDeferredToolCalls[Deps]:
     async def answer(ctx: RunContext[Deps], requests: PydanticDeferredToolRequests) -> DeferredToolResults:
-        pending = deferred_requests_from_pydantic(requests, static_approvals(ctx, requests))
+        pending = convert_deferred_requests_from_pydantic(requests, get_static_approvals(ctx, requests))
         answers = await source.answerer(
             pending,
             conversation_id=ConversationId.model_validate(ctx.conversation_id),
@@ -90,7 +94,7 @@ def adapt_deferred_answer_capability[Deps](source: DeferredToolAnswerCapability[
         )
         pending.check_answers(answers)
 
-        return deferred_results_to_pydantic(answers)
+        return convert_deferred_results_to_pydantic(answers)
 
     return HandleDeferredToolCalls[Deps](
         handler=answer,
@@ -100,7 +104,7 @@ def adapt_deferred_answer_capability[Deps](source: DeferredToolAnswerCapability[
     )
 
 
-def deferred_requests_from_pydantic(
+def convert_deferred_requests_from_pydantic(
     requests: PydanticDeferredToolRequests,
     approvals: Mapping[str, ToolApproval],
 ) -> DeferredToolRequests:
@@ -125,7 +129,7 @@ def deferred_requests_from_pydantic(
     return DeferredToolRequests(calls=tuple(calls))
 
 
-def deferred_results_to_pydantic(answers: Mapping[str, DeferredToolAnswer]) -> DeferredToolResults:
+def convert_deferred_results_to_pydantic(answers: Mapping[str, DeferredToolAnswer]) -> DeferredToolResults:
     results = DeferredToolResults()
     for call_id, answer in answers.items():
         if isinstance(answer, ToolCallApproved):

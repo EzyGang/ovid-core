@@ -43,7 +43,9 @@ class FlakyLookTool(LookTool):
             raise RuntimeError('look failed')
 
 
-async def crashed_store(conversation_id: ConversationId, *calls: tuple[str, ToolEffect]) -> InMemoryConversationStore:
+async def create_crashed_store(
+    conversation_id: ConversationId, *calls: tuple[str, ToolEffect]
+) -> InMemoryConversationStore:
     """Store a run that stopped while each given call ran: the response and the intents exist, no settle record."""
     store = InMemoryConversationStore()
     run_id = RunId.new()
@@ -83,7 +85,7 @@ async def crashed_store(conversation_id: ConversationId, *calls: tuple[str, Tool
     return store
 
 
-def resume_request(request_id: str, conversation_id: ConversationId) -> StdioRunRequest:
+def build_resume_request(request_id: str, conversation_id: ConversationId) -> StdioRunRequest:
     return StdioRunRequest(
         request_id=request_id,
         agent_id='writer',
@@ -91,7 +93,7 @@ def resume_request(request_id: str, conversation_id: ConversationId) -> StdioRun
     )
 
 
-def prompt_request(request_id: str, conversation_id: ConversationId, prompt: str) -> StdioRunRequest:
+def build_prompt_request(request_id: str, conversation_id: ConversationId, prompt: str) -> StdioRunRequest:
     return StdioRunRequest(
         request_id=request_id,
         agent_id='writer',
@@ -99,7 +101,7 @@ def prompt_request(request_id: str, conversation_id: ConversationId, prompt: str
     )
 
 
-def outcomes(frames: list[dict[str, JsonValue]]) -> list[JsonValue]:
+def get_outcomes(frames: list[dict[str, JsonValue]]) -> list[JsonValue]:
     """Return the output of each run result and the code of each error, in order."""
     return [
         payload.get('output', payload.get('code'))
@@ -108,7 +110,7 @@ def outcomes(frames: list[dict[str, JsonValue]]) -> list[JsonValue]:
     ]
 
 
-def returns(messages: tuple[AgentMessage, ...]) -> list[tuple[str, JsonValue]]:
+def get_returns(messages: tuple[AgentMessage, ...]) -> list[tuple[str, JsonValue]]:
     return [
         (part.tool_call_id, part.content)
         for message in messages

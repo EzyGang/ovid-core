@@ -10,7 +10,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from ovid_core import ModelResolutionError
-from ovid_core.adapters.pydantic_ai import result_from_pydantic
+from ovid_core.adapters.pydantic_ai import convert_result_from_pydantic
 from ovid_core.adapters.pydantic_ai.routing import compile_fallback_model
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.routing import (
@@ -56,7 +56,7 @@ class RoutingFactory:
         )
 
 
-def _routing_config() -> OvidConfig:
+def _build_routing_config() -> OvidConfig:
     return OvidConfig.model_validate(
         {
             'models': {
@@ -68,15 +68,15 @@ def _routing_config() -> OvidConfig:
     )
 
 
-def _router() -> tuple[ModelRouter, RoutingFactory]:
+def _build_router() -> tuple[ModelRouter, RoutingFactory]:
     factory = RoutingFactory()
-    router = ModelRouter(config=_routing_config(), factory=factory)
+    router = ModelRouter(config=_build_routing_config(), factory=factory)
     return router, factory
 
 
 @pytest.mark.asyncio
 async def test_exact_alias_candidates_and_routes_resolve_deterministically() -> None:
-    router, factory = _router()
+    router, factory = _build_router()
 
     exact = await router.resolve(ModelRef(name='fast'))
     candidates = await router.resolve(CandidateModelSelector(models=(ModelRef(name='fast'), ModelRef(name='legacy'))))
@@ -98,11 +98,11 @@ async def test_exact_alias_candidates_and_routes_resolve_deterministically() -> 
 
 @pytest.mark.asyncio
 async def test_compiled_fallback_runs_and_normalizes_reported_usage() -> None:
-    router, _ = _router()
+    router, _ = _build_router()
     resolved = await router.resolve(ModelRouteRef(name='answer'))
 
     upstream = await Agent(cast(Model, resolved.handle._runtime)).run('hello')
-    result = result_from_pydantic(upstream)
+    result = convert_result_from_pydantic(upstream)
 
     assert result.output == 'success (no tool calls)'
     assert result.usage.request_count == 1
@@ -111,7 +111,7 @@ async def test_compiled_fallback_runs_and_normalizes_reported_usage() -> None:
 
 @pytest.mark.asyncio
 async def test_missing_selectors_and_alias_collisions_fail() -> None:
-    router, _ = _router()
+    router, _ = _build_router()
 
     with pytest.raises(ModelResolutionError, match='not configured'):
         await router.resolve(ModelRef(name='missing'))

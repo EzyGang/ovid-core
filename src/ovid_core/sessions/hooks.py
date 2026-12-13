@@ -44,20 +44,24 @@ class CompactionDecision(BaseModel):
 
 
 class BaseSessionHook:
-    async def on_session_start(self, context: SessionContext) -> None:
+    async def handle_session_start(self, context: SessionContext) -> None:
         return None
 
-    async def on_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
+    async def handle_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
         return None
 
-    async def before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
+    async def handle_before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
         return None
 
-    async def before_compact(self, context: SessionContext, request: CompactionRequest) -> CompactionDecision | None:
+    async def handle_before_compact(
+        self, context: SessionContext, request: CompactionRequest
+    ) -> CompactionDecision | None:
         return None
 
-    async def after_compact(self, context: SessionContext, request: CompactionRequest) -> None:
+    async def handle_after_compact(self, context: SessionContext, request: CompactionRequest) -> None:
         return None
 
-    async def on_compact_failed(self, context: SessionContext, request: CompactionRequest, error: Exception) -> None:
+    async def handle_compact_failed(
+        self, context: SessionContext, request: CompactionRequest, error: Exception
+    ) -> None:
         return None

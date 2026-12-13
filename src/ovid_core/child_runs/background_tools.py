@@ -33,11 +33,11 @@ class _BackgroundTool[Deps, Args: BaseModel](BaseTool[Deps, Args, ToolResult]):
     def __init__(self, background: BackgroundChildRuns) -> None:
         self.background = background
 
-    async def _records(
+    async def _load_records(
         self, context: ToolExecutionContext[Deps], ids: tuple[str, ...] | None
     ) -> tuple[BackgroundChildRecord, ...]:
         """Return the given background children of the parent conversation, or all of them."""
-        records = await self.background.records(context.run.conversation_id)
+        records = await self.background.list_records(context.run.conversation_id)
         if ids is None:
             return records
 
@@ -58,9 +58,9 @@ class TaskStatusTool[Deps](_BackgroundTool[Deps, TaskStatusArgs]):
     effect = ToolEffect(kind='read', replay='safe')
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: TaskStatusArgs) -> ToolResult:
-        records = await self._records(context, arguments.ids)
+        records = await self._load_records(context, arguments.ids)
 
-        return ToolResult(content='\n'.join(status_line(record) for record in records) or 'No background tasks.')
+        return ToolResult(content='\n'.join(format_status_line(record) for record in records) or 'No background tasks.')
 
 
 class TaskCollectTool[Deps](_BackgroundTool[Deps, TaskCollectArgs]):
@@ -72,15 +72,15 @@ class TaskCollectTool[Deps](_BackgroundTool[Deps, TaskCollectArgs]):
     timeout_seconds = _MAX_WAIT_SECONDS + 10
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: TaskCollectArgs) -> ToolResult:
-        [record] = await self._records(context, (arguments.id,))
+        [record] = await self._load_records(context, (arguments.id,))
         result = await self.background.collect(
             context.run.conversation_id, record.child_conversation_id, wait_seconds=arguments.wait_seconds
         )
         if result is not None:
             return result
 
-        [record] = await self._records(context, (arguments.id,))
-        return ToolResult(content=status_line(record))
+        [record] = await self._load_records(context, (arguments.id,))
+        return ToolResult(content=format_status_line(record))
 
 
 class TaskCancelTool[Deps](_BackgroundTool[Deps, TaskIdArgs]):
@@ -91,14 +91,14 @@ class TaskCancelTool[Deps](_BackgroundTool[Deps, TaskIdArgs]):
     effect = ToolEffect(kind='external', replay='safe')
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: TaskIdArgs) -> ToolResult:
-        [record] = await self._records(context, (arguments.id,))
+        [record] = await self._load_records(context, (arguments.id,))
         if await self.background.cancel(record.child_conversation_id):
             return ToolResult(content=f'Cancelled background task {record.child_conversation_id}.')
 
-        return ToolResult(content=status_line(record))
+        return ToolResult(content=format_status_line(record))
 
 
-def status_line(record: BackgroundChildRecord) -> str:
+def format_status_line(record: BackgroundChildRecord) -> str:
     """One line with the ID, the profile, the state, the elapsed time, the tokens, the tool calls and the last tool."""
     end = record.ended_at or datetime.now(UTC)
     elapsed = '-' if record.started_at is None else f'{(end - record.started_at).total_seconds():.0f} s'

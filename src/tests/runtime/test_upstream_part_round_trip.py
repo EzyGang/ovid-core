@@ -6,7 +6,7 @@ from pydantic_ai import messages as upstream
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
 from ovid_core import MessageCodec
-from ovid_core.adapters.pydantic_ai import message_from_pydantic, message_to_pydantic
+from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, convert_message_to_pydantic
 from ovid_core.messages import (
     FilePart,
     NativeToolCallPart,
@@ -142,29 +142,29 @@ _MESSAGES: tuple[tuple[upstream.ModelMessage, type | None], ...] = (
 )
 
 
-def _part_id(value: object) -> str | None:
+def _get_part_id(value: object) -> str | None:
     return type(value.parts[0]).__name__ if isinstance(value, upstream.ModelRequest | upstream.ModelResponse) else None
 
 
-def _union_members(union: object) -> set[type]:
+def _get_union_members(union: object) -> set[type]:
     return {get_args(member)[0] for member in get_args(get_args(union)[0])}
 
 
 def test_samples_cover_every_upstream_part() -> None:
-    assert set(_REQUEST_SAMPLES) == _union_members(upstream.ModelRequestPart)
-    assert set(_RESPONSE_SAMPLES) == _union_members(upstream.ModelResponsePart)
+    assert set(_REQUEST_SAMPLES) == _get_union_members(upstream.ModelRequestPart)
+    assert set(_RESPONSE_SAMPLES) == _get_union_members(upstream.ModelResponsePart)
 
 
 @pytest.mark.parametrize(
     'message',
     tuple(message for message, exact_type in _MESSAGES if exact_type is None),
-    ids=_part_id,
+    ids=_get_part_id,
 )
 def test_lossy_upstream_parts_convert_to_a_stored_record_and_back(message: upstream.ModelMessage) -> None:
     codec = MessageCodec()
 
-    normalized = message_from_pydantic(message)
-    restored = message_to_pydantic(codec.decode(codec.encode(normalized)))
+    normalized = convert_message_from_pydantic(message)
+    restored = convert_message_to_pydantic(codec.decode(codec.encode(normalized)))
 
     assert type(restored) is type(message)
     assert len(restored.parts) == 1
@@ -174,14 +174,14 @@ def test_lossy_upstream_parts_convert_to_a_stored_record_and_back(message: upstr
 @pytest.mark.parametrize(
     ('message', 'exact_type'),
     tuple(case for case in _MESSAGES if case[1] is not None),
-    ids=_part_id,
+    ids=_get_part_id,
 )
 def test_lossless_upstream_parts_restore_an_equal_part(message: upstream.ModelMessage, exact_type: type) -> None:
     codec = MessageCodec()
     (part,) = message.parts
 
-    normalized = message_from_pydantic(message)
-    (restored,) = message_to_pydantic(codec.decode(codec.encode(normalized))).parts
+    normalized = convert_message_from_pydantic(message)
+    (restored,) = convert_message_to_pydantic(codec.decode(codec.encode(normalized))).parts
 
     assert type(normalized.parts[0]) is exact_type
     assert type(restored) is type(part)
@@ -204,8 +204,8 @@ def test_part_values_that_no_typed_part_accepts_stay_opaque_and_restore_an_equal
 ) -> None:
     codec = MessageCodec()
 
-    normalized = message_from_pydantic(message)
-    restored = message_to_pydantic(codec.decode(codec.encode(normalized)))
+    normalized = convert_message_from_pydantic(message)
+    restored = convert_message_to_pydantic(codec.decode(codec.encode(normalized)))
 
     assert [type(part) for part in normalized.parts] in ([OpaqueRequestPart], [OpaqueResponsePart])
     assert list(restored.parts) == list(message.parts)

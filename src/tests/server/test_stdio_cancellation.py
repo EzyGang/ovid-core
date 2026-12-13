@@ -24,7 +24,7 @@ from ovid_core.server import (
 from ovid_core.server.active_runs import _ConnectionOwner
 from ovid_core.server.stdio_connection import _StdioConnection
 from tests.server.server_helpers import build_registration
-from tests.server.test_stdio_server import _frame
+from tests.server.test_stdio_server import _encode_frame
 
 
 @pytest.mark.parametrize('persistence,termination', [(False, b''), (False, b'x' * 501), (True, b'')])
@@ -60,7 +60,7 @@ async def test_stdio_input_termination_cancels_before_shutdown(
     async def shutdown() -> None:
         lifecycle.append('shutdown')
 
-    mocker.patch('tests.server.server_helpers.text_stream', new=stream)
+    mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
     store = mocker.Mock()
     store.load = mocker.AsyncMock(return_value=())
@@ -79,7 +79,7 @@ async def test_stdio_input_termination_cancels_before_shutdown(
         nonlocal first
         if first:
             first = False
-            return _frame(request)
+            return _encode_frame(request)
         await blocked.wait()
         return termination
 
@@ -111,7 +111,7 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
     async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
         return AuthorizationResult(allowed=True)
 
-    mocker.patch('tests.server.server_helpers.text_stream', new=stream)
+    mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
     server = create_stdio_server(agents=(registration,), authorize=authorize)
     cancel = server._runtime.cancel_owned
@@ -138,7 +138,7 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
     try:
         async with asyncio.timeout(3):
             incoming.put_nowait(
-                _frame(
+                _encode_frame(
                     StdioRunRequest(
                         request_id='run',
                         agent_id='writer',
@@ -147,8 +147,8 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
                 )
             )
             await blocked.wait()
-            incoming.put_nowait(_frame(StdioCancelRequest(request_id='failed-cancel', target_request_id='run')))
-            incoming.put_nowait(_frame(StdioInitializeRequest(request_id='probe')))
+            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='failed-cancel', target_request_id='run')))
+            incoming.put_nowait(_encode_frame(StdioInitializeRequest(request_id='probe')))
             while (frame := await outgoing.get())['type'] == 'event':
                 pass
             assert frame['request_id'] == 'failed-cancel'
@@ -157,7 +157,7 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
             frame = await outgoing.get()
             assert frame['request_id'] == 'probe'
             assert frame['type'] == 'initialized'
-            incoming.put_nowait(_frame(StdioCancelRequest(request_id='cancel', target_request_id='run')))
+            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='cancel', target_request_id='run')))
             while (frame := await outgoing.get())['type'] == 'event':
                 pass
             assert frame['request_id'] == 'run'
@@ -189,7 +189,7 @@ async def test_run_scheduling_failure_releases_queue_and_completed_request_id(mo
         writer=write,
         tasks=tasks,
     )
-    request = _frame(
+    request = _encode_frame(
         StdioRunRequest(
             request_id='run',
             agent_id='missing',

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 from ovid_core.read.errors import ResourceReadError
 from ovid_core.read.handlers import FileSchemeHandler, FormatHandler, SchemeHandler
 from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest, ResourceSource
-from ovid_core.read.registry import resource_formats, resource_schemes
-from ovid_core.read.window import bounded
+from ovid_core.read.registry import index_resource_formats, index_resource_schemes
+from ovid_core.read.window import bound_resource
 from ovid_core.runtime.context import RunContext
 from ovid_core.tools.base import ToolExecutionContext
 
@@ -54,10 +54,10 @@ class ResourceRouter:
         capabilities: Sequence[BaseCapability[Any]] = (),
         prefer: Mapping[str, str] = MappingProxyType({}),
     ) -> None:
-        self._schemes = resource_schemes(
+        self._schemes = index_resource_schemes(
             (*schemes, *(handler for item in capabilities for handler in item.contributions.resource_schemes)), prefer
         )
-        self._formats = resource_formats(
+        self._formats = index_resource_formats(
             (*formats, *(handler for item in capabilities for handler in item.contributions.content_formats)), prefer
         )
         self._owners = {
@@ -69,7 +69,7 @@ class ResourceRouter:
         self._sniffers = tuple(handler for _, handler in sorted(unique.items()))
         self._prefer = prefer
 
-    def target(self, path: str, request: ResourceRequest, run: RunContext[Any]) -> ResourceTarget:
+    def resolve_target(self, path: str, request: ResourceRequest, run: RunContext[Any]) -> ResourceTarget:
         match = _URL.fullmatch(path)
         scheme = 'file' if match is None else match.group(1).lower()
         handler = self._schemes.get(scheme)
@@ -79,12 +79,12 @@ class ResourceRouter:
             )
         if handler is None:
             raise ResourceReadError('unsupported', f'No handler reads the `{scheme}` scheme')
-        if not self._active(handler, run):
+        if not self._is_active(handler, run):
             message = f'The `{scheme}` scheme needs the capability `{self._owners[id(handler)]}`. Load it first.'
             raise ResourceReadError('unsupported', message)
 
         if handler.spec.selectors == 'lines':
-            path, request = _peeled(path, request)
+            path, request = _peel_window(path, request)
         url = path.split('://', 1)[1] if scheme == 'file' and match is not None else path
 
         return ResourceTarget(path=path, scheme=scheme, url=url, handler=handler, request=request)
@@ -94,19 +94,19 @@ class ResourceRouter:
     ) -> Resource:
         resource = None
         if target.handler.spec.backing == 'file':
-            resource = await self._local(cast(FileSchemeHandler, target.handler), target, limits, context)
+            resource = await self._read_local(cast(FileSchemeHandler, target.handler), target, limits, context)
         if resource is None:
-            resource = await self._resolved(target, limits, context)
+            resource = await self._resolve_resource(target, limits, context)
 
-        return bounded(resource, target.request, limits)
+        return bound_resource(resource, target.request, limits)
 
-    def instructions(self, run: RunContext[Any]) -> str | None:
+    def build_instructions(self, run: RunContext[Any]) -> str | None:
         schemes = [
             f'- `{handler.scheme}://`: {doc}'
             for handler in self._schemes.values()
-            if self._active(handler, run) and (doc := handler.prompt_doc()) is not None
+            if self._is_active(handler, run) and (doc := handler.get_prompt_doc()) is not None
         ]
-        formats = {handler.id: handler for handler in self._formats.values() if self._active(handler, run)}
+        formats = {handler.id: handler for handler in self._formats.values() if self._is_active(handler, run)}
         lines: list[str] = []
         if schemes:
             lines.extend(('The `read` tool reads local paths and these resource URLs:', *schemes))
@@ -118,7 +118,7 @@ class ResourceRouter:
 
         return '\n'.join(lines) if lines else None
 
-    async def _local(
+    async def _read_local(
         self,
         handler: FileSchemeHandler,
         target: ResourceTarget,
@@ -127,18 +127,18 @@ class ResourceRouter:
     ) -> Resource | None:
         run = context.run
         format = self._format(PurePosixPath(target.url).suffix.lower(), run)
-        sniffers = self._active_sniffers(run) if format is None else ()
+        sniffers = self._get_active_sniffers(run) if format is None else ()
         if format is None and not sniffers:
             return None
 
         source = await handler.open_source(target.url, limits, context)
-        format = format or await self._matched(sniffers, source, target.url)
+        format = format or await self._match_format(sniffers, source, target.url)
         if format is None:
             return None
 
-        return await _rendered(format, source, target.request, limits, context)
+        return await _render_resource(format, source, target.request, limits, context)
 
-    async def _resolved(
+    async def _resolve_resource(
         self,
         target: ResourceTarget,
         limits: ResourceLimits,
@@ -155,24 +155,24 @@ class ResourceRouter:
         format = (
             self._format(media_type, run)
             or self._format(PurePosixPath(target.url).suffix.lower(), run)
-            or await self._matched(self._active_sniffers(run), source, target.url)
+            or await self._match_format(self._get_active_sniffers(run), source, target.url)
         )
         if format is None:
             raise ResourceReadError('unsupported', f'No format handler reads `{media_type}`')
 
-        return await _rendered(format, source, target.request, limits, context)
+        return await _render_resource(format, source, target.request, limits, context)
 
-    def _active_sniffers(self, run: RunContext[Any]) -> tuple[FormatHandler, ...]:
-        return tuple(handler for handler in self._sniffers if self._active(handler, run))
+    def _get_active_sniffers(self, run: RunContext[Any]) -> tuple[FormatHandler, ...]:
+        return tuple(handler for handler in self._sniffers if self._is_active(handler, run))
 
-    async def _matched(
+    async def _match_format(
         self, sniffers: tuple[FormatHandler, ...], source: ResourceSource, url: str
     ) -> FormatHandler | None:
         """Return the one sniffing format handler that matches the head of the source, in handler ID order."""
         if not sniffers:
             return None
 
-        head = await source.head(min(max(handler.sniff_bytes for handler in sniffers), _SNIFF_LIMIT))
+        head = await source.read_head(min(max(handler.sniff_bytes for handler in sniffers), _SNIFF_LIMIT))
         matched = [handler for handler in sniffers if handler.matches(head)]
         if len(matched) < 2:
             return next(iter(matched), None)
@@ -188,17 +188,17 @@ class ResourceRouter:
 
     def _format(self, key: str, run: RunContext[Any]) -> FormatHandler | None:
         handler = self._formats.get(key)
-        if handler is None or not self._active(handler, run):
+        if handler is None or not self._is_active(handler, run):
             return None
 
         return handler
 
-    def _active(self, handler: SchemeHandler | FormatHandler, run: RunContext[Any]) -> bool:
+    def _is_active(self, handler: SchemeHandler | FormatHandler, run: RunContext[Any]) -> bool:
         owner = self._owners.get(id(handler))
         return owner is None or owner not in run.inactive_capabilities
 
 
-async def _rendered(
+async def _render_resource(
     format: FormatHandler,
     source: ResourceSource,
     request: ResourceRequest,
@@ -215,7 +215,7 @@ async def _rendered(
     return resource.model_copy(update={'immutable': True})
 
 
-def _peeled(path: str, request: ResourceRequest) -> tuple[str, ResourceRequest]:
+def _peel_window(path: str, request: ResourceRequest) -> tuple[str, ResourceRequest]:
     match = _LINES.fullmatch(path)
     if match is None:
         return path, request

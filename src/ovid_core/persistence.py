@@ -11,9 +11,9 @@ from ovid_core.conversation_tree import ConversationEntry as ConversationEntry
 from ovid_core.conversation_tree import ConversationTree as ConversationTree
 from ovid_core.conversation_tree import ForkOrigin as ForkOrigin
 from ovid_core.conversation_tree import MessageEntry as MessageEntry
-from ovid_core.conversation_tree import linear_tree as linear_tree
+from ovid_core.conversation_tree import build_linear_tree as build_linear_tree
+from ovid_core.conversation_tree import get_workspace_tool_names as get_workspace_tool_names
 from ovid_core.conversation_tree import resolve_branch_target as resolve_branch_target
-from ovid_core.conversation_tree import workspace_tool_names as workspace_tool_names
 from ovid_core.errors import PersistenceError
 from ovid_core.journal import (
     ConversationJournal,
@@ -148,7 +148,7 @@ class InMemoryConversationStore:
 
     async def load(self, conversation_id: ConversationId) -> tuple[AgentMessage, ...]:
         tree = await self.load_tree(conversation_id)
-        return tree.history(tree.leaf_id)
+        return tree.get_history(tree.leaf_id)
 
     async def load_tree(self, conversation_id: ConversationId) -> ConversationTree:
         return self._trees.get(conversation_id) or ConversationTree(
@@ -173,7 +173,7 @@ class InMemoryConversationStore:
     ) -> None:
         await self.append(conversation_id, messages)
         tree = await self.load_tree(conversation_id)
-        if tree.history(tree.leaf_id) == history:
+        if tree.get_history(tree.leaf_id) == history:
             return
 
         self._grow(
@@ -195,7 +195,7 @@ class InMemoryConversationStore:
 
     async def move_leaf(self, conversation_id: ConversationId, leaf_id: EntryId | None) -> None:
         tree = await self.load_tree(conversation_id)
-        if leaf_id is not None and not tree.path(leaf_id):
+        if leaf_id is not None and not tree.get_path(leaf_id):
             raise PersistenceError(f'Conversation entry {leaf_id} does not exist')
 
         self._trees[conversation_id] = tree.model_copy(update={'leaf_id': leaf_id})
@@ -208,7 +208,7 @@ class InMemoryConversationStore:
         new_conversation_id: ConversationId,
     ) -> None:
         tree = await self.load_tree(conversation_id)
-        path = tree.path(entry_id)
+        path = tree.get_path(entry_id)
         if entry_id is not None and not path:
             raise PersistenceError(f'Conversation entry {entry_id} does not exist')
 
@@ -232,7 +232,7 @@ class InMemoryConversationStore:
         self._entries[conversation_id] = (*self._entries.get(conversation_id, ()), *entries)
         for entry in entries:
             if isinstance(entry, RunStartedEntry):
-                self._run_anchors[entry.run_id] = await self._leaf(conversation_id)
+                self._run_anchors[entry.run_id] = await self._get_leaf(conversation_id)
                 self._uncommitted_runs.add(entry.run_id)
             elif isinstance(entry, StepCommittedEntry):
                 await self.append(conversation_id, entry.messages)
@@ -242,8 +242,10 @@ class InMemoryConversationStore:
 
     async def load_journal(self, conversation_id: ConversationId) -> ConversationJournal:
         tree = await self.load_tree(conversation_id)
-        path = {entry.id for entry in tree.path(tree.leaf_id)}
-        journal = ConversationJournal.from_entries(tree.history(tree.leaf_id), self._entries.get(conversation_id, ()))
+        path = {entry.id for entry in tree.get_path(tree.leaf_id)}
+        journal = ConversationJournal.from_entries(
+            tree.get_history(tree.leaf_id), self._entries.get(conversation_id, ())
+        )
         runs = tuple(
             run.model_copy(update={'on_path': self._run_anchors.get(run.run_id) in {None, *path}})
             for run in journal.runs
@@ -251,13 +253,13 @@ class InMemoryConversationStore:
         return journal.model_copy(update={'runs': runs})
 
     async def load_deferred_requests(self, conversation_id: ConversationId) -> DeferredToolRequests | None:
-        return self._deferred_requests.get((conversation_id, await self._leaf(conversation_id)))
+        return self._deferred_requests.get((conversation_id, await self._get_leaf(conversation_id)))
 
     async def save_deferred_requests(self, conversation_id: ConversationId, requests: DeferredToolRequests) -> None:
-        self._deferred_requests[conversation_id, await self._leaf(conversation_id)] = requests
+        self._deferred_requests[conversation_id, await self._get_leaf(conversation_id)] = requests
 
     async def clear_deferred_requests(self, conversation_id: ConversationId) -> None:
-        self._deferred_requests.pop((conversation_id, await self._leaf(conversation_id)), None)
+        self._deferred_requests.pop((conversation_id, await self._get_leaf(conversation_id)), None)
 
-    async def _leaf(self, conversation_id: ConversationId) -> EntryId | None:
+    async def _get_leaf(self, conversation_id: ConversationId) -> EntryId | None:
         return (await self.load_tree(conversation_id)).leaf_id

@@ -10,15 +10,15 @@ from pydantic_ai.tools import DeferredToolResults
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import (
     StaticApprovalRecorder,
-    deferred_results_to_pydantic,
-    interrupted_closing,
+    build_interrupted_closing,
+    convert_deferred_results_to_pydantic,
 )
 from ovid_core.adapters.pydantic_ai._interrupted_replay import InterruptedRunReplay
 from ovid_core.adapters.pydantic_ai._journal import TranscriptJournalCapability
 from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
 from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability
-from ovid_core.adapters.pydantic_ai._user_content import user_content_to_pydantic
-from ovid_core.adapters.pydantic_ai.messages import messages_to_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_to_pydantic
+from ovid_core.adapters.pydantic_ai.messages import convert_messages_to_pydantic
 from ovid_core.adapters.pydantic_ai.results import RunTranscript
 from ovid_core.agent_runtime import PendingContent
 from ovid_core.errors import AgentRunInputError
@@ -61,9 +61,9 @@ class RunInput[Deps]:
         if resume is None if prompt is None else isinstance(resume, InterruptedRunResume):
             raise AgentRunInputError('Agent run requires a prompt or resume input, not both for an interrupted run')
 
-        run_id, conversation_id = _identities(request.messages, request.run_id, request.conversation_id)
+        run_id, conversation_id = _resolve_identities(request.messages, request.run_id, request.conversation_id)
         replay = InterruptedRunReplay[Deps](request.messages) if isinstance(resume, InterruptedRunResume) else None
-        history, transcript = _transcript(request, replay, run_id, conversation_id)
+        history, transcript = _build_transcript(request, replay, run_id, conversation_id)
         recorder = RunUsageRecorder(tracker=request.usage_tracker)
         approvals = StaticApprovalRecorder[Deps]()
         steering = SteeringCapability[Deps](request.pending)
@@ -75,9 +75,11 @@ class RunInput[Deps]:
         usage = UsageTrackingCapability[Deps](tracker=request.usage_tracker, recorder=recorder)
 
         return cls(
-            prompt=prompt if prompt is None or isinstance(prompt, str) else user_content_to_pydantic(prompt),
+            prompt=prompt if prompt is None or isinstance(prompt, str) else convert_user_content_to_pydantic(prompt),
             history=history,
-            results=deferred_results_to_pydantic(resume.answers) if isinstance(resume, DeferredToolResume) else None,
+            results=convert_deferred_results_to_pydantic(resume.answers)
+            if isinstance(resume, DeferredToolResume)
+            else None,
             run_id=run_id,
             conversation_id=conversation_id,
             recorder=recorder,
@@ -88,7 +90,7 @@ class RunInput[Deps]:
         )
 
 
-def _transcript[Deps](
+def _build_transcript[Deps](
     request: RunRequest,
     replay: InterruptedRunReplay[Deps] | None,
     run_id: RunId,
@@ -98,9 +100,9 @@ def _transcript[Deps](
 
     The closing request of interrupted calls and then the app entries start the run delta.
     """
-    closing = interrupted_closing(request.messages, conversation_id) if request.resume is None else None
+    closing = build_interrupted_closing(request.messages, conversation_id) if request.resume is None else None
     base = request.messages if replay is None else replay.history
-    history = messages_to_pydantic(base if closing is None else (*base, closing))
+    history = convert_messages_to_pydantic(base if closing is None else (*base, closing))
     entries = (
         AgentMessage(
             role='request',
@@ -117,7 +119,7 @@ def _transcript[Deps](
     return history, RunTranscript(history=base, upstream=history if closing is None else None, leading=leading)
 
 
-def _identities(
+def _resolve_identities(
     messages: tuple[AgentMessage, ...],
     run_id: RunId | None,
     conversation_id: ConversationId | None,

@@ -36,7 +36,7 @@ _REASONING_EFFORTS = (
 )
 
 
-def model_selection_options(*, models: Iterable[KnownModel]) -> ModelSelectionOptions:
+def build_model_selection_options(*, models: Iterable[KnownModel]) -> ModelSelectionOptions:
     grouped: dict[str, set[str]] = {}
     for model in models:
         if model.provider == 'test':
@@ -59,7 +59,7 @@ def model_selection_options(*, models: Iterable[KnownModel]) -> ModelSelectionOp
     return ModelSelectionOptions(providers=providers, reasoning_efforts=_REASONING_EFFORTS)
 
 
-def model_selection_options_from_providers(
+def build_model_selection_options_from_providers(
     providers: Iterable[ModelProviderOption],
 ) -> ModelSelectionOptions:
     return ModelSelectionOptions(

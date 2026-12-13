@@ -37,7 +37,7 @@ class _RouteFallback[Deps](ModelFallback[Deps]):
         return await super().prepare_model_request(ctx, request_context)
 
 
-def _route_primary(model: Model) -> Model:
+def _get_route_primary(model: Model) -> Model:
     return model.models[0] if isinstance(model, _Route) else model
 
 
@@ -64,14 +64,14 @@ def compile_fallback_model(*, model_id: str, handles: Sequence[ModelHandle]) -> 
     return ModelHandle(
         model_id=model_id,
         model_name=runtime.model_name,
-        capabilities=_shared_capabilities(handles),
+        capabilities=_get_shared_capabilities(handles),
         runtime=runtime,
         context_window=context_window,
         resolve=resolve if any(handle.resolve is not None for handle in handles) else None,
     )
 
 
-def _shared_capabilities(handles: Sequence[ModelHandle]) -> ModelCapabilities:
+def _get_shared_capabilities(handles: Sequence[ModelHandle]) -> ModelCapabilities:
     return ModelCapabilities(
         tools=all(handle.capabilities.tools for handle in handles),
         json_schema_output=all(handle.capabilities.json_schema_output for handle in handles),

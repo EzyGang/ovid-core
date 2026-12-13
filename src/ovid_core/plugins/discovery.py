@@ -27,7 +27,7 @@ def discover_plugins() -> PluginCatalog:
             )
             raise PluginError(message, plugin_id=plugin_id, phase='discover')
 
-        requires_ovid_core, reason = _ovid_core_compatibility(distribution, core_version=core_version)
+        requires_ovid_core, reason = _check_ovid_core_compatibility(distribution, core_version=core_version)
         entries[plugin_id] = PluginCatalogEntry(
             id=plugin_id,
             distribution=distribution.name,
@@ -41,7 +41,7 @@ def discover_plugins() -> PluginCatalog:
     return PluginCatalog(entries=tuple(entries.values()))
 
 
-def _ovid_core_compatibility(distribution: Distribution, *, core_version: str) -> tuple[str | None, str | None]:
+def _check_ovid_core_compatibility(distribution: Distribution, *, core_version: str) -> tuple[str | None, str | None]:
     requirements: list[Requirement] = []
     for requirement in distribution.requires or ():
         try:

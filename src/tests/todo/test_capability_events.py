@@ -7,11 +7,11 @@ from ovid_core.routing.models import ModelRef
 from ovid_core.runtime.events import CapabilityEvent, ToolResultEvent
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.todo import InMemoryTodoStore, TodoArgs, TodoCapability, TodoService
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import ScriptedModel
 
 
-def _model(operations: tuple[dict[str, JsonValue], ...], instructions: list[str | None]) -> FunctionModel:
+def _build_model(operations: tuple[dict[str, JsonValue], ...], instructions: list[str | None]) -> FunctionModel:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del info
         request = messages[-1]
@@ -26,7 +26,7 @@ def _model(operations: tuple[dict[str, JsonValue], ...], instructions: list[str 
     return FunctionModel(respond, model_name='todo')
 
 
-def _definition(capability: TodoCapability[None]) -> AgentDefinition[None, str]:
+def _build_definition(capability: TodoCapability[None]) -> AgentDefinition[None, str]:
     return AgentDefinition[None, str](
         model=ModelRef(name='primary'),
         deps_type=type(None),
@@ -35,13 +35,15 @@ def _definition(capability: TodoCapability[None]) -> AgentDefinition[None, str]:
     )
 
 
-async def _instructions(
+async def _collect_instructions(
     capability: TodoCapability[None],
     operations: tuple[dict[str, JsonValue], ...],
     conversation_id: ConversationId,
 ) -> list[str | None]:
     instructions: list[str | None] = []
-    agent = await agent_factory({'primary': _model(operations, instructions)}).build(_definition(capability))
+    agent = await create_agent_factory({'primary': _build_model(operations, instructions)}).build(
+        _build_definition(capability)
+    )
 
     await agent.run('Track this work.', deps=None, conversation_id=conversation_id)
 
@@ -55,7 +57,7 @@ async def test_stream_emits_one_state_event_per_successful_mutation() -> None:
         ('todo', {'op': 'view'}, 'todo-view'),
         ('todo', {'op': 'start', 'task': 'Absent task'}, 'todo-failed'),
     )
-    agent = await agent_factory({'primary': model.model()}).build(_definition(capability))
+    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition(capability))
 
     async with agent.stream('Track this work.', deps=None) as stream:
         events = [event async for event in stream]
@@ -80,7 +82,7 @@ async def test_reminder_renders_active_task_on_later_requests() -> None:
         {'op': 'block', 'task': 'Second', 'reason': 'waiting'},
     )
 
-    instructions = await _instructions(
+    instructions = await _collect_instructions(
         TodoCapability[None](service=service, reminder=True), operations, conversation_id
     )
 
@@ -98,7 +100,9 @@ async def test_reminder_reports_missing_active_task() -> None:
     await service.apply(conversation_id, TodoArgs(op='init', phase='Build', items=('Only',)))
     await service.apply(conversation_id, TodoArgs(op='block', task='Only'))
 
-    instructions = await _instructions(TodoCapability[None](service=service, reminder=True), (), conversation_id)
+    instructions = await _collect_instructions(
+        TodoCapability[None](service=service, reminder=True), (), conversation_id
+    )
 
     assert instructions[0] is not None
     assert instructions[0].endswith('Plan: no active task (0 actionable, 1 blocked)')
@@ -110,8 +114,10 @@ async def test_default_capability_keeps_instructions_unchanged() -> None:
     operations: tuple[dict[str, JsonValue], ...] = ({'op': 'init', 'phase': 'Build', 'items': ['First']},)
     capability = TodoCapability[None](service=service)
 
-    instructions = await _instructions(capability, operations, conversation_id)
+    instructions = await _collect_instructions(capability, operations, conversation_id)
 
     assert len(set(instructions)) == 1
-    assert capability.descriptor(source='caller').dynamic_instructions == 0
-    assert TodoCapability[None](service=service, reminder=True).descriptor(source='caller').dynamic_instructions == 1
+    assert capability.build_descriptor(source='caller').dynamic_instructions == 0
+    assert (
+        TodoCapability[None](service=service, reminder=True).build_descriptor(source='caller').dynamic_instructions == 1
+    )

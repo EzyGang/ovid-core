@@ -17,18 +17,18 @@ SHOWN = '`https://docs.example.test:8443/guide`'
 REQUEST = httpx2.Request('GET', URL)
 
 
-def _web(read_tier: ResourceReadTier = 'automatic') -> ProviderCapability[None]:
+def _build_web_capability(read_tier: ResourceReadTier = 'automatic') -> ProviderCapability[None]:
     return ProviderCapability[None](
         id='web_fetch', config=WebFetchCapabilityConfig(strategy='local', read_tier=read_tier)
     )
 
 
-def _status(code: int) -> httpx2.HTTPStatusError:
+def _build_status_error(code: int) -> httpx2.HTTPStatusError:
     response = httpx2.Response(code, request=REQUEST, headers={'set-cookie': 'session=hidden'})
     return httpx2.HTTPStatusError(f'Client error {code}', request=REQUEST, response=response)
 
 
-def _timeout() -> httpx2.RequestError:
+def _build_timeout_error() -> httpx2.RequestError:
     error = httpx2.RequestError('read failed')
     error.__cause__ = httpx2.ReadTimeout('timed out')
     return error
@@ -40,7 +40,7 @@ async def test_web_text_is_paged_markdown_and_a_port_stays_in_the_fetched_url(mo
         WebFetchResult(url='https://host.test/data', title='', content='```json\n{"a": 1}\n```'),
     )
     fetch = mocker.patch.object(WebFetchLocalTool, '__call__', autospec=True, side_effect=pages)
-    tool = await read_tool(_web())
+    tool = await read_tool(_build_web_capability())
 
     page = await tool.execute(read_context(), ReadArguments(path='https://host.test:8080/x', limit=3))
     data = await tool.execute(read_context(), ReadArguments(path='https://host.test/data'))
@@ -60,8 +60,8 @@ async def test_binary_responses_go_to_the_format_handler_of_their_media_type(moc
     pdf = BinaryContent(data=b'%PDF-one\ftwo', media_type='application/pdf')
     mocker.patch.object(WebFetchLocalTool, '__call__', autospec=True, return_value=pdf)
     pages = FakePages()
-    with_format = await read_tool(_web(), HandlerCapability(formats=(pages,)))
-    without_format = await read_tool(_web())
+    with_format = await read_tool(_build_web_capability(), HandlerCapability(formats=(pages,)))
+    without_format = await read_tool(_build_web_capability())
 
     rendered = await with_format.execute(read_context(), ReadArguments(path='https://host.test/report'))
     unsupported = await without_format.execute(read_context(), ReadArguments(path='https://host.test/report'))
@@ -78,10 +78,10 @@ async def test_binary_responses_go_to_the_format_handler_of_their_media_type(moc
 @pytest.mark.parametrize(
     ('cause', 'kind', 'message'),
     [
-        (_status(404), 'not_found', f'The server answered {SHOWN} with the HTTP status 404'),
-        (_status(410), 'not_found', f'The server answered {SHOWN} with the HTTP status 410'),
-        (_status(500), 'unsupported', f'The server answered {SHOWN} with the HTTP status 500'),
-        (_timeout(), 'unsupported', f'The request for {SHOWN} did not complete in time'),
+        (_build_status_error(404), 'not_found', f'The server answered {SHOWN} with the HTTP status 404'),
+        (_build_status_error(410), 'not_found', f'The server answered {SHOWN} with the HTTP status 410'),
+        (_build_status_error(500), 'unsupported', f'The server answered {SHOWN} with the HTTP status 500'),
+        (_build_timeout_error(), 'unsupported', f'The request for {SHOWN} did not complete in time'),
         (httpx2.ConnectError('refused'), 'unsupported', f'The request for {SHOWN} failed'),
         (
             DownloadTooLargeError('over 52428800 bytes'),
@@ -112,7 +112,7 @@ async def test_fetch_failures_are_diagnostic_text_without_url_secrets_or_headers
         raise ModelRetry(f'Failed to fetch {url}: {cause}') from cause
 
     mocker.patch.object(WebFetchLocalTool, '__call__', autospec=True, side_effect=fail)
-    tool = await read_tool(_web())
+    tool = await read_tool(_build_web_capability())
 
     result = await tool.execute(read_context(), ReadArguments(path=URL))
 
@@ -122,7 +122,7 @@ async def test_fetch_failures_are_diagnostic_text_without_url_secrets_or_headers
 
 async def test_web_reads_ask_for_approval_by_default(mocker: MockerFixture) -> None:
     fetch = mocker.patch.object(WebFetchLocalTool, '__call__', autospec=True)
-    tool = await read_tool(_web('ask'))
+    tool = await read_tool(_build_web_capability('ask'))
 
     with pytest.raises(ToolApprovalRequired) as raised:
         await tool.execute(read_context(), ReadArguments(path='http://host.test/'))

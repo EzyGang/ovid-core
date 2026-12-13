@@ -206,7 +206,7 @@ The server refuses the resume before recovery changes the conversation in these 
 | The store holds pending deferred calls that have no result in the stored messages. These calls need answers. | `nothing_to_resume` |
 | The journal shows `resume_restart_limit` or more stopped runs in a row. | `resume_limit_exceeded` |
 
-[`restart_count`](persistence.md#restart-count) gives the number of stopped runs in a row.
+[`count_restarts`](persistence.md#restart-count) gives the number of stopped runs in a row.
 The `resume_limit_exceeded` message is `Run was interrupted <count> times. Send a new prompt.`
 A new prompt does not have this limit, and a completed run starts a new count.
 A store without `ConversationJournalStore` has no run outcomes, so the server does not apply the limit.
@@ -292,7 +292,7 @@ A branch or a fork holds the conversation until it ends:
 - During a hold, a run or another branch or fork of the conversation gets `conversation_busy` with no `run_id`.
 - During an active run, a branch or a fork gets `conversation_busy` with the `run_id` of that run.
 - The operation first closes the runs that a stopped process left open, as an admitted run does.
-- The operation selects the leaf with `resolve_branch_target`, then calls the `before_fork` hooks of the registration with a `ForkRequest`.
+- The operation selects the leaf with `resolve_branch_target`, then calls the `handle_before_fork` hooks of the registration with a `ForkRequest`.
 - A hook that cancels gives `fork_cancelled` with the hook reason, and the store does not change.
 
 A branch moves the active leaf with `move_leaf`.
@@ -331,7 +331,7 @@ RequestContext(
 )
 ```
 
-Read-only properties: `method`, `path`, `client_host`, and `request_id`. `header(name)` performs a case-insensitive lookup. `repr` excludes headers so authorization material is not exposed.
+Read-only properties: `method`, `path`, `client_host`, and `request_id`. `get_header(name)` performs a case-insensitive lookup. `repr` excludes headers so authorization material is not exposed.
 
 ### Authorization and dependencies
 

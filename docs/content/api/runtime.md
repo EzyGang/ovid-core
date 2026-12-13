@@ -326,7 +326,7 @@ An event from an earlier release has no `native` key and decodes with `native=Fa
 
 ### Tool progress and capability events
 
-An Ovid tool sends progress with `await context.progress(message, progress=None, data=None)`.
+An Ovid tool sends progress with `await context.report_progress(message, progress=None, data=None)`.
 The stream emits a `ToolProgressEvent` between the `ToolCallEvent` and the `ToolResultEvent` of the same call.
 A stream emits no `ToolProgressEvent` without a tool call ID and a tool name.
 
@@ -419,7 +419,7 @@ Pass `history` to the next run together with the resume input.
 ### `PartialRunResult`
 
 A run that fails, is cancelled, reaches a usage limit, fills the context window, or times out has no result.
-`AgentStream.partial()` then returns a `PartialRunResult` with the messages that the run made.
+`AgentStream.get_partial()` then returns a `PartialRunResult` with the messages that the run made.
 
 | Field | Type | Default |
 | --- | --- | --- |

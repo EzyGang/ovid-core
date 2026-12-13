@@ -14,15 +14,15 @@ from ovid_core import InMemoryConversationStore
 from ovid_core.messages import AgentMessage
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, ServerConfig, StdioCancelRequest, StdioRunRequest, create_agent_app
-from tests.server.server_helpers import allow, server_client
+from tests.server.server_helpers import allow, open_server_client
 from tests.support.partial_consumer import (
     StdioStep,
     WaitingTool,
-    boundary,
-    registration,
-    shape,
-    stdio_session,
-    tool_call,
+    build_boundary,
+    build_registration,
+    build_tool_call,
+    get_shape,
+    open_stdio_session,
 )
 
 
@@ -52,7 +52,7 @@ class ThreadStore(InMemoryConversationStore):
 async def test_stdio_stored_outcome_matches_sent_error(stop: str) -> None:
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[DeltaToolCalls]:
         del messages, info
-        yield tool_call('wait', 'c1')
+        yield build_tool_call('wait', 'c1')
 
     conversation_id = ConversationId.new()
     store = InMemoryConversationStore()
@@ -69,14 +69,14 @@ async def test_stdio_stored_outcome_matches_sent_error(stop: str) -> None:
     }
     config = ServerConfig(request_timeout_seconds=0.3 if stop == 'request-timeout' else 60)
 
-    frames = await stdio_session(await registration(stream, (tool,)), store, *steps[stop], config=config)
+    frames = await open_stdio_session(await build_registration(stream, (tool,)), store, *steps[stop], config=config)
 
     error = frames[-1]['error']
     assert isinstance(error, dict)
     failed = frames[-2]['event']
     assert isinstance(failed, dict)
-    stored = shape(await store.load(conversation_id))
-    assert stored[-1] == boundary(f'{_OUTCOMES[str(error["code"])]}: {error["message"]}')
+    stored = get_shape(await store.load(conversation_id))
+    assert stored[-1] == build_boundary(f'{_OUTCOMES[str(error["code"])]}: {error["message"]}')
     assert failed['message'] == error['message']
     assert (error['code'], failed['persisted']) == ('timeout' if stop == 'request-timeout' else 'run_cancelled', True)
 
@@ -93,10 +93,10 @@ async def test_commit_past_grace_keeps_conversation_busy_until_thread_write_ends
 
     store = ThreadStore()
     config = ServerConfig(shutdown_grace_seconds=1)
-    app = create_agent_app(agents=(await registration(stream),), authorize=allow, config=config, store=store)
+    app = create_agent_app(agents=(await build_registration(stream),), authorize=allow, config=config, store=store)
     conversation_id = ConversationId.new()
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         failed = await _post(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id))
         busy = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
         store.release.set()

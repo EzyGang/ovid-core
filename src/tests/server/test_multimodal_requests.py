@@ -21,8 +21,8 @@ from ovid_core.server import (
     create_agent_app,
     create_stdio_server,
 )
-from tests.server.server_helpers import allow, build_registration, server_client
-from tests.server.test_stdio_server import _frame, _payloads, _serve_frames
+from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.server.test_stdio_server import _encode_frame, _get_payloads, _serve_frames
 
 
 _PNG = b'\x89PNG\xfb\xff'
@@ -40,7 +40,7 @@ _UNSUPPORTED_PROMPT: list[JsonValue] = [{'kind': 'text', 'content': 'Describe.'}
 _OVERSIZED_PROMPT = (BinaryContent(data=base64.b64encode(b'x' * 4_000), media_type='image/png'),)
 
 
-def _recording_model(prompts: list[object]) -> FunctionModel:
+def _build_recording_model(prompts: list[object]) -> FunctionModel:
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
         del info
         prompts.append(messages[0].parts[-1].content)
@@ -67,7 +67,7 @@ def test_run_request_rejects_prompts_outside_the_typed_content_model(prompt: Jso
 
 async def test_native_http_server_runs_a_multimodal_prompt_and_keeps_its_request_guards() -> None:
     prompts: list[object] = []
-    registration = await build_registration(model=_recording_model(prompts))
+    registration = await build_registration(model=_build_recording_model(prompts))
     store = InMemoryConversationStore()
     app = create_agent_app(
         agents=(registration,),
@@ -78,7 +78,7 @@ async def test_native_http_server_runs_a_multimodal_prompt_and_keeps_its_request
     conversation_id = ConversationId.new()
     headers = {'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'}
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         accepted = await client.post(
             '/agents/writer/events',
             headers=headers,
@@ -107,7 +107,7 @@ async def test_native_http_server_runs_a_multimodal_prompt_and_keeps_its_request
 
 async def test_stdio_server_runs_a_multimodal_prompt_and_keeps_its_request_guards(mocker: MockerFixture) -> None:
     prompts: list[object] = []
-    registration = await build_registration(model=_recording_model(prompts))
+    registration = await build_registration(model=_build_recording_model(prompts))
 
     async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
         return AuthorizationResult(allowed=True)
@@ -136,12 +136,14 @@ async def test_stdio_server_runs_a_multimodal_prompt_and_keeps_its_request_guard
         'run',
         (
             f'{json.dumps(unsupported)}\n'.encode(),
-            _frame(StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt=_PROMPT))),
+            _encode_frame(
+                StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt=_PROMPT))
+            ),
         ),
-        ending=_frame(oversized),
+        ending=_encode_frame(oversized),
     )
 
-    payloads = _payloads(writer)
+    payloads = _get_payloads(writer)
     errors = [payload['error']['code'] for payload in payloads if payload['type'] == 'error']
     (result,) = (payload for payload in payloads if payload['type'] == 'run_result')
 

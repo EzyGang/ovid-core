@@ -11,9 +11,9 @@ from starlette.applications import Starlette
 
 from ovid_core import ContextWindowError, PersistenceError, ServerConstructionError
 from ovid_core.server import AuthorizationResult, RequestContext, ServerConfig, create_agent_app, serve
-from ovid_core.server.errors import _server_error_from_exception
+from ovid_core.server.errors import _build_server_error
 from ovid_core.server.runtime import _AgentServerRuntime
-from tests.server.server_helpers import allow, build_registration, server_client
+from tests.server.server_helpers import allow, build_registration, open_server_client
 
 
 async def test_server_contract_validation_and_optional_dependency_failures(mocker: MockerFixture) -> None:
@@ -45,7 +45,7 @@ async def test_server_contract_validation_and_optional_dependency_failures(mocke
         client_host='127.0.0.1',
         request_id='request',
     )
-    assert context.header('traceparent') == 'trace'
+    assert context.get_header('traceparent') == 'trace'
     assert 'secret' not in repr(context)
 
     fake_uvicorn = mocker.Mock()
@@ -67,7 +67,7 @@ async def test_server_contract_validation_and_optional_dependency_failures(mocke
 
 
 def test_server_reports_context_limit_as_recoverable_code() -> None:
-    error = _server_error_from_exception(ContextWindowError('Context is full'))
+    error = _build_server_error(ContextWindowError('Context is full'))
 
     assert error.code == 'context_window_exceeded'
     assert error.message == 'Context is full'
@@ -84,7 +84,7 @@ async def test_server_masks_persistence_failures(mocker: MockerFixture, error: E
     store.append = mocker.AsyncMock(side_effect=error)
     app = cast(Starlette, create_agent_app(agents=(registration,), authorize=allow, store=store))
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         persistence = await client.post(
             '/agents/writer/events',
             headers={'Authorization': 'Bearer allowed'},
@@ -110,16 +110,16 @@ async def test_server_bounds_streamed_bodies_and_normalizes_stream_timeout_and_i
         ),
     )
 
-    async def oversized_body() -> AsyncIterator[bytes]:
+    async def stream_oversized_body() -> AsyncIterator[bytes]:
         yield b'{' + (b'x' * 20)
         yield b'x' * 20
 
     async with app.router.lifespan_context(app):
-        async with server_client(app) as client:
+        async with open_server_client(app) as client:
             streamed = await client.post(
                 '/agents/writer/events',
                 headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},
-                content=oversized_body(),
+                content=stream_oversized_body(),
             )
             invalid_length = await client.post(
                 '/agents/writer/events',
@@ -146,7 +146,7 @@ async def test_server_bounds_streamed_bodies_and_normalizes_stream_timeout_and_i
     assert invalid_stream.status_code == 422
     assert 'event: server_error' in missing_stream.text
 
-    async def slow_body() -> AsyncIterator[bytes]:
+    async def stream_slow_body() -> AsyncIterator[bytes]:
         await asyncio.sleep(1)
         yield b'{"prompt":"Write."}'
 
@@ -158,16 +158,16 @@ async def test_server_bounds_streamed_bodies_and_normalizes_stream_timeout_and_i
             config=ServerConfig(request_timeout_seconds=0.001),
         ),
     )
-    async with server_client(body_timeout_app) as client:
+    async with open_server_client(body_timeout_app) as client:
         body_timeout = await client.post(
             '/agents/writer/events',
             headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},
-            content=slow_body(),
+            content=stream_slow_body(),
         )
 
     assert body_timeout.status_code == 504
 
-    async def slow_authorize(context: RequestContext, agent_id: str) -> AuthorizationResult:
+    async def authorize_slowly(context: RequestContext, agent_id: str) -> AuthorizationResult:
         del context, agent_id
         await asyncio.sleep(1)
 
@@ -177,20 +177,20 @@ async def test_server_bounds_streamed_bodies_and_normalizes_stream_timeout_and_i
         Starlette,
         create_agent_app(
             agents=(registration,),
-            authorize=slow_authorize,
+            authorize=authorize_slowly,
             config=ServerConfig(request_timeout_seconds=0.001),
         ),
     )
-    async with server_client(timeout_app) as client:
+    async with open_server_client(timeout_app) as client:
         timeout = await client.post('/agents/writer/events', json={'prompt': 'Write.'})
 
-    async def broken_dependencies(context: RequestContext, authorization: AuthorizationResult) -> None:
+    async def raise_broken_dependencies(context: RequestContext, authorization: AuthorizationResult) -> None:
         del context, authorization
         raise ValueError('private dependency failure')
 
-    broken = replace(registration, dependencies=broken_dependencies)
+    broken = replace(registration, dependencies=raise_broken_dependencies)
     broken_app = cast(Starlette, create_agent_app(agents=(broken,), authorize=allow))
-    async with server_client(broken_app) as client:
+    async with open_server_client(broken_app) as client:
         internal = await client.post(
             '/agents/writer/events',
             headers={'Authorization': 'Bearer allowed'},

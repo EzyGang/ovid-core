@@ -36,7 +36,7 @@ class MemoryTokenStore:
         self.value = None
         self._revision += 1
 
-    async def snapshot(self) -> CodexTokenSnapshot:
+    async def load_snapshot(self) -> CodexTokenSnapshot:
         return CodexTokenSnapshot(revision=self._revision, tokens=self.value)
 
     async def compare_and_swap(self, expected_revision: int, tokens: CodexTokens) -> bool:
@@ -62,7 +62,7 @@ def make_codex_tokens(*, expired: bool = False, suffix: str = 'old') -> CodexTok
     )
 
 
-def codex_token_response() -> httpx2.Response:
+def build_codex_token_response() -> httpx2.Response:
     tokens = make_codex_tokens()
 
     return httpx2.Response(
@@ -90,11 +90,11 @@ def make_claude_tokens(
     )
 
 
-def json_body(request: httpx2.Request) -> dict[str, JsonValue]:
+def parse_json_body(request: httpx2.Request) -> dict[str, JsonValue]:
     return _JSON_OBJECT_ADAPTER.validate_json(request.content)
 
 
-def oauth_client(handler: Callable[[httpx2.Request], httpx2.Response]) -> httpx2.AsyncClient:
+def create_oauth_client(handler: Callable[[httpx2.Request], httpx2.Response]) -> httpx2.AsyncClient:
     return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
 
 

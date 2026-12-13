@@ -5,10 +5,10 @@ from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.usage import RunUsage as PydanticRunUsage
 
 from ovid_core import AgentUsageLimits, ProviderError, ProviderFailureKind, UsageLimitError
-from ovid_core.adapters.pydantic_ai import aggregate_usage_from_pydantic
+from ovid_core.adapters.pydantic_ai import convert_aggregate_usage_from_pydantic
 from ovid_core.adapters.pydantic_ai._provider_errors import (
+    classify_provider_failure,
     is_context_window_error,
-    provider_failure_kind,
     should_fallback,
 )
 from ovid_core.usage import Usage, UsageTracker
@@ -31,7 +31,7 @@ def test_provider_http_failures_have_stable_fallback_classification(
 ) -> None:
     error = ModelHTTPError(status, 'model', 'provider-secret')
 
-    assert provider_failure_kind(error) is kind
+    assert classify_provider_failure(error) is kind
     assert should_fallback(error) is fallback
 
 
@@ -58,9 +58,9 @@ def test_context_window_failures_use_bounded_structured_detection(error: Excepti
 
 
 def test_non_http_provider_failure_classification_is_stable() -> None:
-    assert provider_failure_kind(TimeoutError()) is ProviderFailureKind.TIMEOUT
-    assert provider_failure_kind(ModelAPIError('model', 'secret')) is ProviderFailureKind.UNAVAILABLE
-    assert provider_failure_kind(RuntimeError('secret')) is ProviderFailureKind.UNKNOWN
+    assert classify_provider_failure(TimeoutError()) is ProviderFailureKind.TIMEOUT
+    assert classify_provider_failure(ModelAPIError('model', 'secret')) is ProviderFailureKind.UNAVAILABLE
+    assert classify_provider_failure(RuntimeError('secret')) is ProviderFailureKind.UNKNOWN
 
 
 @pytest.mark.asyncio
@@ -140,4 +140,4 @@ async def test_tracker_allows_work_below_optional_limits() -> None:
 
 def test_live_usage_adapter_rejects_negative_aggregates() -> None:
     with pytest.raises(ProviderError, match='invalid aggregate usage'):
-        aggregate_usage_from_pydantic(PydanticRunUsage(input_tokens=-1))
+        convert_aggregate_usage_from_pydantic(PydanticRunUsage(input_tokens=-1))

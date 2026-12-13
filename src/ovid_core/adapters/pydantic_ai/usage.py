@@ -17,7 +17,7 @@ _TOKEN_FIELDS = (
 )
 
 
-def request_usage_from_pydantic(value: PydanticRequestUsage, *, provider_namespace: str) -> RequestUsage:
+def convert_request_usage_from_pydantic(value: PydanticRequestUsage, *, provider_namespace: str) -> RequestUsage:
     details = {key: item for key, item in value.details.items() if item is not None}
     payload = {field: getattr(value, field) for field in _TOKEN_FIELDS}
     payload['provider_details'] = {provider_namespace: details} if details else {}
@@ -28,7 +28,7 @@ def request_usage_from_pydantic(value: PydanticRequestUsage, *, provider_namespa
         raise ProviderError('Provider returned invalid usage data') from error
 
 
-def usage_from_pydantic(value: PydanticRunUsage, requests: tuple[RequestUsage, ...]) -> Usage:
+def convert_usage_from_pydantic(value: PydanticRunUsage, requests: tuple[RequestUsage, ...]) -> Usage:
     try:
         usage = Usage.from_requests(requests, tool_calls=value.tool_calls)
     except ValidationError as error:
@@ -43,7 +43,7 @@ def usage_from_pydantic(value: PydanticRunUsage, requests: tuple[RequestUsage, .
     return usage
 
 
-def aggregate_usage_from_pydantic(value: PydanticRunUsage) -> Usage:
+def convert_aggregate_usage_from_pydantic(value: PydanticRunUsage) -> Usage:
     try:
         return Usage.model_validate(
             {

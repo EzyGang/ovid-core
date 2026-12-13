@@ -21,7 +21,7 @@ from ovid_core.server import (
     create_agent_app,
     create_stdio_server,
 )
-from tests.server.server_helpers import allow, build_registration, server_client
+from tests.server.server_helpers import allow, build_registration, open_server_client
 
 
 async def test_registry_rejects_duplicate_batches_without_partial_registration() -> None:
@@ -47,7 +47,7 @@ async def test_registry_rejects_duplicate_batches_without_partial_registration()
 async def test_http_resolves_agents_registered_after_server_creation() -> None:
     registry = AgentRegistry()
     app = create_agent_app(agents=registry, authorize=allow)
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         before = await client.post('/agents/writer/events', json={'prompt': 'Write.'})
         assert 'agent_not_found' in before.text
         registry.register((await build_registration(),))

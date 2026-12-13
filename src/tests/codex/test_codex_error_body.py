@@ -5,7 +5,7 @@ from pydantic import JsonValue
 from ovid_core.adapters.pydantic_ai._codex_http import _RedactingTransport
 
 
-async def _sanitized(response: httpx2.Response) -> httpx2.Response:
+async def _sanitize_response(response: httpx2.Response) -> httpx2.Response:
     transport = _RedactingTransport(httpx2.MockTransport(lambda _request: response))
     sanitized = await transport.handle_async_request(httpx2.Request('POST', 'https://chatgpt.example/responses'))
     await sanitized.aread()
@@ -31,7 +31,7 @@ async def _sanitized(response: httpx2.Response) -> httpx2.Response:
     ],
 )
 async def test_error_bodies_keep_only_sanitized_error_fields(content: bytes, expected: dict[str, JsonValue]) -> None:
-    sanitized = await _sanitized(httpx2.Response(502, content=content))
+    sanitized = await _sanitize_response(httpx2.Response(502, content=content))
 
     assert sanitized.status_code == 502
     assert sanitized.json() == {'error': expected}
@@ -41,7 +41,7 @@ async def test_error_bodies_keep_only_sanitized_error_fields(content: bytes, exp
 async def test_error_messages_are_truncated_after_scrubbing() -> None:
     message = f'Bearer secret-token {"x" * 600}'
 
-    sanitized = await _sanitized(httpx2.Response(400, json={'error': {'message': message}}))
+    sanitized = await _sanitize_response(httpx2.Response(400, json={'error': {'message': message}}))
 
     assert sanitized.json()['error']['message'] == f'[redacted] {"x" * 600}'[:500]
 
@@ -56,7 +56,7 @@ async def test_error_responses_keep_only_allowlisted_headers() -> None:
         'set-cookie': 'session=secret',
     }
 
-    sanitized = await _sanitized(httpx2.Response(429, content=b'busy', headers=headers))
+    sanitized = await _sanitize_response(httpx2.Response(429, content=b'busy', headers=headers))
 
     assert dict(sanitized.headers) == {
         'retry-after': '2',

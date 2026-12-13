@@ -3,7 +3,7 @@ from collections.abc import Callable
 from pydantic_ai.capabilities import Capability
 from pydantic_ai.toolsets import FunctionToolset
 
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability
 from ovid_core.errors import ToolExecutionError
 from ovid_core.hooks import BaseToolHook, ToolCall, ToolDecision
@@ -19,7 +19,7 @@ class DecisionHook[Deps](BaseToolHook[Deps]):
         self.calls: list[ToolCall] = []
         self.log = log
 
-    async def before_tool(self, context: ToolExecutionContext[Deps], call: ToolCall) -> ToolDecision | None:
+    async def handle_before_tool(self, context: ToolExecutionContext[Deps], call: ToolCall) -> ToolDecision | None:
         del context
         self.calls.append(call)
         if self.log is not None:
@@ -38,7 +38,7 @@ class ResultHook(BaseToolHook[AgentDependencies]):
         self.rewrite = rewrite
         self.results: list[ToolResult] = []
 
-    async def after_tool(
+    async def handle_after_tool(
         self,
         context: ToolExecutionContext[AgentDependencies],
         call: ToolCall,
@@ -57,7 +57,7 @@ class RecoveryHook(BaseToolHook[AgentDependencies]):
         self.recover = recover
         self.errors: list[ToolExecutionError] = []
 
-    async def on_tool_error(
+    async def handle_tool_error(
         self,
         context: ToolExecutionContext[AgentDependencies],
         call: ToolCall,
@@ -78,4 +78,4 @@ def lookup_capability(calls: list[int], *, text: str = 'found') -> BaseCapabilit
         calls.append(value)
         return f'{text} {value}'
 
-    return pydantic_ai_capability(Capability[AgentDependencies](id='lookup', toolsets=[toolset]))
+    return wrap_pydantic_ai_capability(Capability[AgentDependencies](id='lookup', toolsets=[toolset]))

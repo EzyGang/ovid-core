@@ -138,7 +138,7 @@ A durable store can keep `entry.model_dump_json()` and read it with `TypeAdapter
 
 - `arguments` holds the arguments that the model sent, as a JSON object.
 - `effect` is the [`ToolEffect`](extensions.md) that `resolve_effect` gives for the tool definition. This includes passthrough Pydantic AI tools and MCP tools.
-- `idempotency_key` comes from `BaseTool.idempotency_key` for an Ovid tool. It is `None` for other tools and for arguments that are not valid.
+- `idempotency_key` comes from `BaseTool.get_idempotency_key` for an Ovid tool. It is `None` for other tools and for arguments that are not valid.
 
 **Warning:** The journal stores tool arguments without redaction, the same as transcripts. Arguments can contain secrets.
 
@@ -249,16 +249,16 @@ With `replay_safe=True`, recovery keeps a call open when all these conditions ar
 The run still gets `RunEndedEntry(outcome='lost')`.
 A server passes `replay_safe=True` only for a [resume](server.md#resume), which then runs the open call again.
 
-`unknown_effect_text(tool_name)` returns the UNKNOWN recovery text for a tool.
+`format_unknown_effect_text(tool_name)` returns the UNKNOWN recovery text for a tool.
 
 [Recovery on load](server.md#recovery-on-load) describes when a server applies these entries.
 
 ### Restart count
 
-Import `restart_count` from `ovid_core.recovery`:
+Import `count_restarts` from `ovid_core.recovery`:
 
 ```python
-def restart_count(journal: ConversationJournal) -> int
+def count_restarts(journal: ConversationJournal) -> int
 ```
 
 The function counts the runs that stopped in a row after the last run that ended normally.
@@ -296,22 +296,22 @@ There are two entry kinds:
 - `MessageEntry` holds one `message`.
 - `ContextEntry` holds the effective `history` after a compaction or a history change.
 
-`tree.path(entry_id)` returns the entries from the root to `entry_id`.
+`tree.get_path(entry_id)` returns the entries from the root to `entry_id`.
 An entry with a missing parent is a root, and the walk stops at a repeated ID.
 A leaf of `None` gives an empty path.
-`tree.history(entry_id)` returns the `history` of the last `ContextEntry` on the path, then the messages of the later message entries.
-`tree.abandoned(leaf_id)` returns the entries of the active path after its common ancestor with the path to `leaf_id`.
+`tree.get_history(entry_id)` returns the `history` of the last `ContextEntry` on the path, then the messages of the later message entries.
+`tree.find_abandoned(leaf_id)` returns the entries of the active path after its common ancestor with the path to `leaf_id`.
 
 ### Store rules
 
-- `load` returns `tree.history(tree.leaf_id)`.
+- `load` returns `tree.get_history(tree.leaf_id)`.
 - `append` stores each message as a `MessageEntry` child of the leaf and moves the leaf to that entry.
 - `commit(messages, history)` appends `messages` in the same way. When `history` differs from the new path history, it then appends a `ContextEntry` as the new leaf.
 - `move_leaf` returns only when the new leaf is durable. An unknown entry raises `PersistenceError`.
 - `fork` copies the path to `entry_id` into a new conversation with the same entry IDs. The new leaf is `entry_id`, and `origin` is a `ForkOrigin` with the source.
 - `fork` sets the `conversation_id` of each copied message to the new conversation. It copies the deferred record of `entry_id` and no journal run. The source does not change.
 
-A store with a stored linear history builds its tree with `linear_tree(conversation_id, messages, history=None)`.
+A store with a stored linear history builds its tree with `build_linear_tree(conversation_id, messages, history=None)`.
 Message `n` gets the ID `uuid5(conversation_id.root, f'entry-{n}')`, so the IDs stay the same at each load.
 When `history` differs from `messages`, the tree ends with a `ContextEntry` leaf.
 
@@ -340,7 +340,7 @@ Pending calls stay answerable after a branch away from them and back.
 
 ### Workspace changes
 
-`workspace_tool_names(entries, tool_calls)` returns the names of the tool calls in `entries` that changed the workspace.
+`get_workspace_tool_names(entries, tool_calls)` returns the names of the tool calls in `entries` that changed the workspace.
 A call changes the workspace when its journal intent has an effect `kind` other than `read` and a `replay` of `unsafe`.
 A call that settled as `deferred` never ran, so it does not count.
 A branch does not restore workspace files or conversation state.

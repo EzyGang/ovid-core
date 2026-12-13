@@ -19,5 +19,5 @@ class PkceSecrets:
         digest = hashlib.sha256(self.code_verifier.encode()).digest()
         return base64.urlsafe_b64encode(digest).decode().rstrip('=')
 
-    def state_matches(self, state: str | None) -> bool:
+    def matches_state(self, state: str | None) -> bool:
         return state is not None and secrets.compare_digest(state, self.state)

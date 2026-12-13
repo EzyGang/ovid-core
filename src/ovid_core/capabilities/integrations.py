@@ -147,11 +147,11 @@ class ProviderCapability[Deps](BaseCapability[Deps]):
     contributions: CapabilityContributions[Deps] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        from ovid_core.adapters.pydantic_ai.web_read import web_scheme_handlers
+        from ovid_core.adapters.pydantic_ai.web_read import build_web_scheme_handlers
 
         config = self.config
         schemes = (
-            web_scheme_handlers(config)
+            build_web_scheme_handlers(config)
             if isinstance(config, WebFetchCapabilityConfig) and config.strategy != 'native'
             else ()
         )

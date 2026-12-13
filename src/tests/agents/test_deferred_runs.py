@@ -23,22 +23,22 @@ from tests.support.deferred_consumer import (
     RecordingTool,
     SafeTool,
     ScriptedModel,
-    deferred_agent,
-    tool_returns,
+    build_deferred_agent,
+    get_tool_returns,
 )
 
 
-def _deps() -> AgentDependencies:
+def _build_deps() -> AgentDependencies:
     return AgentDependencies(prefix='deferred')
 
 
 async def test_static_approval_defers_with_request_and_stream_events() -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
-    agent = await deferred_agent(model, (danger,))
+    agent = await build_deferred_agent(model, (danger,))
 
-    result = await agent.run('Delete.', deps=_deps())
-    async with agent.stream('Delete.', deps=_deps()) as stream:
+    result = await agent.run('Delete.', deps=_build_deps())
+    async with agent.stream('Delete.', deps=_build_deps()) as stream:
         events: list[AgentEvent] = [event async for event in stream]
 
     assert isinstance(result, DeferredRunResult)
@@ -63,40 +63,40 @@ async def test_static_approval_defers_with_request_and_stream_events() -> None:
 async def test_approve_runs_tool_once_and_deny_returns_message() -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
-    agent = await deferred_agent(model, (danger,))
-    paused = await agent.run('Delete.', deps=_deps())
+    agent = await build_deferred_agent(model, (danger,))
+    paused = await agent.run('Delete.', deps=_build_deps())
     assert isinstance(paused, DeferredRunResult)
 
     approved = await agent.run(
         resume=paused.requests.resume({'c1': ToolCallApproved()}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     )
     denied = await agent.run(
         resume=paused.requests.resume({'c1': ToolCallDenied(message='no')}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     )
 
     assert isinstance(approved, RunResult)
     assert approved.output == 'done'
-    assert tool_returns(approved.messages) == [('c1', 'success', 'danger 1')]
+    assert get_tool_returns(approved.messages) == [('c1', 'success', 'danger 1')]
     assert approved.usage.tool_calls == 1
     assert isinstance(denied, RunResult)
     assert denied.output == 'done'
-    assert tool_returns(denied.messages) == [('c1', 'denied', 'no')]
+    assert get_tool_returns(denied.messages) == [('c1', 'denied', 'no')]
     assert danger.calls == [(1, True)]
 
 
 async def test_resumed_stream_repeats_tool_call_before_answered_result() -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
-    agent = await deferred_agent(model, (DangerTool(),))
-    paused = await agent.run('Delete.', deps=_deps())
+    agent = await build_deferred_agent(model, (DangerTool(),))
+    paused = await agent.run('Delete.', deps=_build_deps())
     assert isinstance(paused, DeferredRunResult)
 
     async with agent.stream(
         resume=paused.requests.resume({'c1': ToolCallApproved()}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     ) as stream:
         kinds = [event.kind async for event in stream]
@@ -109,18 +109,18 @@ async def test_resumed_stream_repeats_tool_call_before_answered_result() -> None
 async def test_tool_deferred_creates_external_and_question_requests() -> None:
     model = ScriptedModel(('external', {'value': 2}, 'e1'), ('ask', {'value': 3}, 'q1'))
     external = ExternalTool()
-    agent = await deferred_agent(model, (external, QuestionTool()))
-    paused = await agent.run('Fetch.', deps=_deps())
+    agent = await build_deferred_agent(model, (external, QuestionTool()))
+    paused = await agent.run('Fetch.', deps=_build_deps())
     assert isinstance(paused, DeferredRunResult)
 
     returned = await agent.run(
         resume=paused.requests.resume({'e1': ToolCallReturned(value={'rows': 4}), 'q1': ToolCallReturned(value='Bob')}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     )
     failed = await agent.run(
         resume=paused.requests.resume({'e1': ToolCallFailed(message='offline'), 'q1': ToolCallReturned(value=None)}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     )
 
@@ -129,9 +129,9 @@ async def test_tool_deferred_creates_external_and_question_requests() -> None:
         ('q1', 'question', None, None),
     ]
     assert isinstance(returned, RunResult)
-    assert tool_returns(returned.messages) == [('e1', 'success', {'rows': 4}), ('q1', 'success', 'Bob')]
+    assert get_tool_returns(returned.messages) == [('e1', 'success', {'rows': 4}), ('q1', 'success', 'Bob')]
     assert isinstance(failed, RunResult)
-    assert tool_returns(failed.messages)[0] == ('e1', 'failed', 'offline')
+    assert get_tool_returns(failed.messages)[0] == ('e1', 'failed', 'offline')
     assert external.calls == [(2, False)]
 
 
@@ -139,13 +139,13 @@ async def test_tool_approval_required_reruns_tool_as_approved_with_coherent_hook
     model = ScriptedModel(('check', {'value': 5}, 'k1'))
     check = CheckTool()
     hook = EventHook()
-    agent = await deferred_agent(model, (check,), hooks=(hook,))
-    paused = await agent.run('Check.', deps=_deps())
+    agent = await build_deferred_agent(model, (check,), hooks=(hook,))
+    paused = await agent.run('Check.', deps=_build_deps())
     assert isinstance(paused, DeferredRunResult)
 
     result = await agent.run(
         resume=paused.requests.resume({'k1': ToolCallApproved()}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     )
 
@@ -153,7 +153,7 @@ async def test_tool_approval_required_reruns_tool_as_approved_with_coherent_hook
     assert paused.requests.calls[0].approval is None
     assert paused.requests.calls[0].metadata == {'limit': 10}
     assert isinstance(result, RunResult)
-    assert tool_returns(result.messages) == [('k1', 'success', 'check 5')]
+    assert get_tool_returns(result.messages) == [('k1', 'success', 'check 5')]
     assert check.calls == [(5, False), (5, True)]
     assert hook.events == ['before:check:False', 'before:check:True', 'after:check:True']
 
@@ -163,9 +163,9 @@ async def test_raise_failure_mode_passes_deferrals_through(tool: RecordingTool) 
     model = ScriptedModel((tool.id, {'value': 1}, 'call-1'))
     hook = EventHook()
     policy = AgentRunPolicy(retries=AgentRetryPolicy(tool_failures='raise'))
-    agent = await deferred_agent(model, (tool,), hooks=(hook,), policy=policy)
+    agent = await build_deferred_agent(model, (tool,), hooks=(hook,), policy=policy)
 
-    result = await agent.run('Defer.', deps=_deps())
+    result = await agent.run('Defer.', deps=_build_deps())
 
     assert isinstance(result, DeferredRunResult)
     assert [call.tool_call_id for call in result.requests.calls] == ['call-1']
@@ -182,9 +182,9 @@ async def test_raise_failure_mode_passes_upstream_deferral_through() -> None:
 
     model = ScriptedModel(('upstream', {'value': 1}, 'u1'))
     policy = AgentRunPolicy(retries=AgentRetryPolicy(tool_failures='raise'))
-    agent = await deferred_agent(model, (UpstreamTool(),), policy=policy)
+    agent = await build_deferred_agent(model, (UpstreamTool(),), policy=policy)
 
-    result = await agent.run('Defer.', deps=_deps())
+    result = await agent.run('Defer.', deps=_build_deps())
 
     assert isinstance(result, DeferredRunResult)
     assert result.requests.calls[0].metadata == {'source': 'upstream'}
@@ -194,13 +194,13 @@ async def test_mixed_turn_runs_normal_tool_once() -> None:
     model = ScriptedModel(('safe', {'value': 1}, 's1'), ('danger', {'value': 2}, 'c1'))
     safe = SafeTool()
     danger = DangerTool()
-    agent = await deferred_agent(model, (safe, danger))
-    paused = await agent.run('Mix.', deps=_deps())
+    agent = await build_deferred_agent(model, (safe, danger))
+    paused = await agent.run('Mix.', deps=_build_deps())
     assert isinstance(paused, DeferredRunResult)
 
     result = await agent.run(
         resume=paused.requests.resume({'c1': ToolCallApproved()}),
-        deps=_deps(),
+        deps=_build_deps(),
         messages=paused.history,
     )
 
@@ -214,9 +214,9 @@ async def test_mixed_turn_runs_normal_tool_once() -> None:
 async def test_agent_override_still_disables_approval() -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
-    agent = await deferred_agent(model, (danger,), tool_approval=ToolApproval(required=False))
+    agent = await build_deferred_agent(model, (danger,), tool_approval=ToolApproval(required=False))
 
-    result = await agent.run('Delete.', deps=_deps())
+    result = await agent.run('Delete.', deps=_build_deps())
 
     assert isinstance(result, RunResult)
     assert result.output == 'done'
@@ -225,12 +225,12 @@ async def test_agent_override_still_disables_approval() -> None:
 
 async def test_run_without_prompt_or_resume_fails_before_model_call() -> None:
     model = ScriptedModel()
-    agent = await deferred_agent(model, ())
+    agent = await build_deferred_agent(model, ())
 
     with pytest.raises(AgentRunInputError, match='prompt or resume'):
-        await agent.run(deps=_deps())
+        await agent.run(deps=_build_deps())
     with pytest.raises(AgentRunInputError, match='prompt or resume'):
-        async with agent.stream(deps=_deps()):
+        async with agent.stream(deps=_build_deps()):
             pass
 
     assert model.requests == []

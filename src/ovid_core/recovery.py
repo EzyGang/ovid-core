@@ -2,7 +2,13 @@ from datetime import UTC, datetime
 from itertools import takewhile
 
 from ovid_core.journal import ConversationJournal, JournalEntry, JournalToolCall, RunEndedEntry, StepCommittedEntry
-from ovid_core.messages.models import AgentMessage, RetryPromptPart, ToolCallPart, ToolReturnPart, pending_tool_calls
+from ovid_core.messages.models import (
+    AgentMessage,
+    RetryPromptPart,
+    ToolCallPart,
+    ToolReturnPart,
+    find_pending_tool_calls,
+)
 from ovid_core.runtime.identifiers import RunId
 from ovid_core.tools.deferred import DeferredToolRequests
 
@@ -22,7 +28,7 @@ def close_orphaned_tool_calls(
     open_runs = tuple(run.run_id for run in journal.runs if run.outcome is None)
     intents = {call.tool_call_id: call for call in journal.tool_calls}
     waiting = {call.tool_call_id for call in pending.calls} if pending is not None else set()
-    replayable = _replayable_calls(journal) if replay_safe else set()
+    replayable = _find_replayable_calls(journal) if replay_safe else set()
     answered = {
         part.tool_call_id
         for message in journal.messages
@@ -30,11 +36,11 @@ def close_orphaned_tool_calls(
         if isinstance(part, ToolReturnPart | RetryPromptPart)
     }
     orphans = tuple(
-        (owner, _recovery_return(part, intents.get(part.tool_call_id)))
+        (owner, _build_recovery_return(part, intents.get(part.tool_call_id)))
         for message in journal.messages
         for part in message.parts
         if isinstance(part, ToolCallPart) and part.tool_call_id not in answered and part.tool_call_id not in replayable
-        if (owner := _owner(part, message.run_id, intents.get(part.tool_call_id), open_runs, waiting)) is not None
+        if (owner := _find_owner(part, message.run_id, intents.get(part.tool_call_id), open_runs, waiting)) is not None
     )
 
     entries: list[JournalEntry] = []
@@ -48,7 +54,7 @@ def close_orphaned_tool_calls(
     return tuple(entries)
 
 
-def restart_count(journal: ConversationJournal) -> int:
+def count_restarts(journal: ConversationJournal) -> int:
     """Count the runs on the active path that stopped in a row after the last run that ended normally.
 
     An open run counts, because the next admitted load closes it as `lost`.
@@ -59,7 +65,7 @@ def restart_count(journal: ConversationJournal) -> int:
     return sum(1 for _ in takewhile(lambda run: run.outcome not in ('completed', 'deferred'), runs))
 
 
-def unknown_effect_text(tool_name: str) -> str:
+def format_unknown_effect_text(tool_name: str) -> str:
     """Return the result of a call that may have executed before the process stopped."""
     return (
         f'[Recovery: {tool_name} may have executed before the process stopped; its effect is UNKNOWN. '
@@ -67,9 +73,9 @@ def unknown_effect_text(tool_name: str) -> str:
     )
 
 
-def _replayable_calls(journal: ConversationJournal) -> set[str]:
+def _find_replayable_calls(journal: ConversationJournal) -> set[str]:
     """Return the started calls of the last response whose intent is safe to replay."""
-    tail = {call.tool_call_id for call in pending_tool_calls(journal.messages)}
+    tail = {call.tool_call_id for call in find_pending_tool_calls(journal.messages)}
 
     return {
         call.tool_call_id
@@ -78,7 +84,7 @@ def _replayable_calls(journal: ConversationJournal) -> set[str]:
     }
 
 
-def _owner(
+def _find_owner(
     call: ToolCallPart,
     message_run: RunId | None,
     intent: JournalToolCall | None,
@@ -94,10 +100,10 @@ def _owner(
     return None
 
 
-def _recovery_return(call: ToolCallPart, intent: JournalToolCall | None) -> ToolReturnPart:
+def _build_recovery_return(call: ToolCallPart, intent: JournalToolCall | None) -> ToolReturnPart:
     content = f'[Recovery: {call.tool_name} did not run.]'
     if intent is not None and intent.effect.kind != 'read':
-        content = unknown_effect_text(call.tool_name)
+        content = format_unknown_effect_text(call.tool_name)
 
     return ToolReturnPart(
         tool_name=call.tool_name,

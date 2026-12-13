@@ -60,7 +60,7 @@ class PrunedResultSchemeHandler:
     scheme: str = 'pruned'
     spec: ResourceSpec = ResourceSpec(backing='virtual', selectors='lines', immutable=True)
 
-    def prompt_doc(self) -> str:
+    def get_prompt_doc(self) -> str:
         return 'reads the original output of a tool result that Ovid pruned from the context.'
 
     async def resolve(
