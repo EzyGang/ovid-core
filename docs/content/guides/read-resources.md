@@ -228,6 +228,20 @@ Without a matching entry, the read gives `unsupported` diagnostic text that name
 A scheme resource with `data` and no matching format handler gives `unsupported` diagnostic text.
 A format result is always immutable.
 
+### Images
+
+`ovid_core.read.images.ImageFormatHandler` renders PNG, JPEG, GIF, and WebP images.
+Its ID is `ovid_core.image`.
+A read returns the text `<url> (<width>x<height>)`, one `BinaryContent` file with the image bytes, and `width` and `height` in the resource metadata.
+The handler uses Pillow to read the type and size from the image header. It does not decode the pixels.
+Install the `images` extra to use it, for example `ovid-core[images]`.
+`matches` needs the first 16 bytes of the content, so `sniff_bytes` is 16.
+An image whose header it cannot read gives `damaged` diagnostic text.
+The router drops a file over `ResourceLimits.file_bytes`, so the model receives only the text for a large image.
+Mount the handler only when the model accepts images, for example when `AgentBuildContext.image_input` is `True`.
+
+`inspect_image(data)` returns an `ImageInfo` with the `media_type`, `width`, and `height` of the image bytes, or `None` when the header is not a readable PNG, JPEG, GIF, or WebP header.
+
 ## Register handlers
 
 Register handlers in one of these places:
@@ -239,6 +253,8 @@ Register handlers in one of these places:
 
 `AgentCapabilityDescriptor.resource_schemes` contains the scheme names of a capability.
 `AgentCapabilityDescriptor.content_formats` contains its format handler IDs.
+
+`AgentFactory.extend_prepared` builds the router again, so the handlers of the added capabilities also serve reads.
 
 A handler that a capability contributes follows the state of that capability.
 When the capability is not active, for example a deferred capability that the model has not loaded, the scheme gives `unsupported` diagnostic text.

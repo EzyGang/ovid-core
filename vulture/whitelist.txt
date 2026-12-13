@@ -218,3 +218,4 @@ _.abandoned_workspace_tools
 child_conversation_id
 child_run_id
 _.cancel_all
+ImageFormatHandler

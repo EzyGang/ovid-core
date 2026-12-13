@@ -16,6 +16,7 @@ class ModelConfig(BaseModel):
     aliases: tuple[str, ...] = ()
     concurrency_limit: int | None = Field(default=None, ge=1)
     settings: dict[str, JsonValue] = Field(default_factory=dict)
+    image_input: bool | None = None
 
 
 class RouteConfig(BaseModel):

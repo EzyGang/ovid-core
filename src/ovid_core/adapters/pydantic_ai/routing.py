@@ -79,4 +79,7 @@ def _shared_capabilities(handles: Sequence[ModelHandle]) -> ModelCapabilities:
         image_output=all(handle.capabilities.image_output for handle in handles),
         thinking=all(handle.capabilities.thinking for handle in handles),
         input_token_counting=all(handle.capabilities.input_token_counting for handle in handles),
+        native_web_search=all(handle.capabilities.native_web_search for handle in handles),
+        native_web_fetch=all(handle.capabilities.native_web_fetch for handle in handles),
+        image_input=all(handle.capabilities.image_input for handle in handles),
     )

@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from pydantic_ai import ConcurrencyLimiter, UserError
 from pydantic_ai.models import Model, infer_model, known_model_names
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
+from pydantic_ai.native_tools import WebFetchTool, WebSearchTool
 from pydantic_ai.providers import Provider, infer_provider, infer_provider_class
 from pydantic_ai.providers.gateway import gateway_provider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
@@ -41,7 +42,7 @@ class DefaultModelFactory:
             handle = ModelHandle(
                 model_id=model_id,
                 model_name=runtime.model_name,
-                capabilities=_capabilities(runtime),
+                capabilities=_get_capabilities(runtime, image_input=config.image_input),
                 runtime=runtime,
                 context_window=context_window,
             )
@@ -170,8 +171,9 @@ def _context_window(runtime: Model) -> int | None:
         return None
 
 
-def _capabilities(runtime: Model) -> ModelCapabilities:
+def _get_capabilities(runtime: Model, *, image_input: bool | None) -> ModelCapabilities:
     profile = runtime.profile
+    native_tools = profile.get('supported_native_tools', frozenset())
 
     return ModelCapabilities(
         tools=bool(profile.get('supports_tools', True)),
@@ -180,4 +182,7 @@ def _capabilities(runtime: Model) -> ModelCapabilities:
         image_output=bool(profile.get('supports_image_output', False)),
         thinking=bool(profile.get('supports_thinking', False)),
         input_token_counting=type(runtime).count_tokens is not Model.count_tokens,
+        native_web_search=WebSearchTool in native_tools,
+        native_web_fetch=WebFetchTool in native_tools,
+        image_input=bool(profile.get('supports_image_input', True)) if image_input is None else image_input,
     )

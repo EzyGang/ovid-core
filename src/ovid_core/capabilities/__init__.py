@@ -23,4 +23,6 @@ from ovid_core.capabilities.integrations import ToolSearchCapabilityConfig as To
 from ovid_core.capabilities.integrations import WebFetchCapabilityConfig as WebFetchCapabilityConfig
 from ovid_core.capabilities.integrations import WebSearchCapabilityConfig as WebSearchCapabilityConfig
 from ovid_core.capabilities.integrations import XSearchCapabilityConfig as XSearchCapabilityConfig
+from ovid_core.capabilities.output_limits import OutputLimitBand as OutputLimitBand
+from ovid_core.capabilities.output_limits import ToolOutputLimitsCapability as ToolOutputLimitsCapability
 from ovid_core.capabilities.prompt_cache import AnthropicPromptCacheCapability as AnthropicPromptCacheCapability

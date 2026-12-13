@@ -1068,6 +1068,61 @@ definition = AgentDefinition[None, str](
 )
 ```
 
+## Tool output limits
+
+`ToolOutputLimitsCapability[Deps]` reduces an oversized tool result when the tool returns it.
+History keeps only the reduced result, so later model requests do not send the full text again.
+Import the capability and `OutputLimitBand` from `ovid_core.capabilities`.
+The capability has the fixed ID `tool_output_limits`.
+It has these fields:
+
+- `bands: tuple[OutputLimitBand, ...]` are the size bands for all tools.
+- `per_tool: Mapping[str, tuple[OutputLimitBand, ...]] = {}` replaces `bands` for the named tools.
+- `spill_dir: Path` is the directory for spilled results.
+- `cleanup_after: timedelta | None = None` is the age after which Ovid deletes a spilled file. With `None`, the files stay.
+
+An `OutputLimitBand` has two fields:
+
+- `over: PositiveInt` is the size, in characters, at which the band starts.
+- `action: Literal['truncate', 'spill']` is the reduction.
+
+The size is the length of the model-visible content of the result.
+The band with the largest `over` that the size reaches applies.
+A result below all bands does not change.
+Tool metadata and files are not counted, and the reduction does not change them.
+
+The `truncate` action keeps the start and the end of the text, at most 4,000 characters in total, with a marker between them.
+The removed text is lost.
+
+The `spill` action writes the full text to a file under `spill_dir`.
+The model gets a preview of 1,000 characters and a handle.
+The tool metadata gets two more keys: `overflow_handle` and `overflow_bytes`.
+The capability adds two tools that read a spilled result with its handle:
+
+- `read_tool_result` reads lines or bytes of the result, from the start or from the end.
+- `grep_tool_result` finds the lines that contain a literal text, with their line numbers.
+
+These tools are always on the agent.
+When Ovid cannot write the file, the `spill` action truncates the text.
+
+The capability has no serialization name, so configuration cannot add it.
+
+The Pydantic AI adapter maps the capability to `pydantic-ai-harness` `ToolOutputLimits` with a `LocalFileOverflowStore` at `spill_dir`.
+
+```python
+from datetime import timedelta
+from pathlib import Path
+
+from ovid_core.capabilities import OutputLimitBand, ToolOutputLimitsCapability
+
+capability = ToolOutputLimitsCapability[None](
+    bands=(OutputLimitBand(over=60_000, action='spill'),),
+    per_tool={'bash': (OutputLimitBand(over=32_000, action='spill'),)},
+    spill_dir=Path.home() / '.cache' / 'my-app' / 'spill',
+    cleanup_after=timedelta(days=7),
+)
+```
+
 ## Prompt cache for Claude
 
 `AnthropicPromptCacheCapability[Deps]` puts Claude cache marks on the tool definitions, the system prompt and the latest turn.
