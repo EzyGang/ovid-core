@@ -9,7 +9,7 @@ Declare the FFF profile in application metadata:
 ```toml
 [project]
 dependencies = [
-  "ovid-native[fff]>=0.1.0,<0.2.0",
+  "ovid-native[fff]>=0.2.0,<0.3.0",
 ]
 ```
 
