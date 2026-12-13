@@ -36,7 +36,7 @@ class AgentStream[Output](AsyncIterator[AgentEvent], Protocol):
     def result(self) -> RunResult[Output] | DeferredRunResult: ...
 
     @abstractmethod
-    def partial(self) -> PartialRunResult | None: ...
+    def get_partial(self) -> PartialRunResult | None: ...
 
     @abstractmethod
     def steer(self, content: str | Sequence[UserContent]) -> str:
@@ -211,5 +211,5 @@ class OvidAgent[Deps, Output]:
 
         return await self._runtime_resolver(model)
 
-    def _runtime_for_adapter(self) -> AgentRuntime[Deps, Output]:
+    def _get_runtime_for_adapter(self) -> AgentRuntime[Deps, Output]:
         return self._runtime

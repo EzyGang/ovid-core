@@ -19,8 +19,8 @@ from ovid_core.server import (
 from ovid_core.server.active_runs import _PrincipalOwner
 from ovid_core.server.errors import _ConversationBusyError, _ForkCancelledError
 from ovid_core.sessions import BaseSessionHook, ForkDecision, ForkRequest, SessionContext
-from tests.server.server_helpers import allow, build_registration, server_client
-from tests.server.tree_helpers import CONTEXT, allow_all, entry_ids, prompt, run, tree_runtime
+from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.server.tree_helpers import CONTEXT, allow_all, build_prompt_request, build_tree_runtime, load_entry_ids, run
 from tests.support.journal_consumer import PlainHistoryStore
 
 
@@ -32,27 +32,27 @@ class _CancelHook(BaseSessionHook):
     def __init__(self) -> None:
         self.requests: list[tuple[int, ForkRequest]] = []
 
-    async def before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
+    async def handle_before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
         self.requests.append((len(context.messages), request))
         return ForkDecision(cancel=True, reason='Branches are locked')
 
 
-async def _two_runs(store: InMemoryConversationStore) -> ConversationId:
-    runtime = tree_runtime(await build_registration(), store)
+async def _run_two_runs(store: InMemoryConversationStore) -> ConversationId:
+    runtime = build_tree_runtime(await build_registration(), store)
     conversation_id = ConversationId.new()
-    await run(runtime, prompt('First.', conversation_id))
-    await run(runtime, prompt('Second.', conversation_id))
+    await run(runtime, build_prompt_request('First.', conversation_id))
+    await run(runtime, build_prompt_request('Second.', conversation_id))
     return conversation_id
 
 
 async def test_http_routes_list_branch_and_fork() -> None:
     store = InMemoryConversationStore()
-    conversation_id = await _two_runs(store)
-    _, first_response, second_prompt, _ = await entry_ids(store, conversation_id)
+    conversation_id = await _run_two_runs(store)
+    _, first_response, second_prompt, _ = await load_entry_ids(store, conversation_id)
     app = create_agent_app(agents=(await build_registration(),), authorize=allow, store=store)
     path = f'/agents/writer/conversations/{conversation_id}'
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         listed = await client.get(f'{path}/tree', headers=_HEADERS)
         branched = await client.post(f'{path}/branch', headers=_HEADERS, json={'entry_id': str(second_prompt)})
         forked = await client.post(f'{path}/fork', headers=_HEADERS, json={'entry_id': str(first_response)})
@@ -80,8 +80,8 @@ async def test_http_routes_list_branch_and_fork() -> None:
 
 async def test_http_reports_busy_cancelled_and_unsupported() -> None:
     store = InMemoryConversationStore()
-    conversation_id = await _two_runs(store)
-    first_response = (await entry_ids(store, conversation_id))[1]
+    conversation_id = await _run_two_runs(store)
+    first_response = (await load_entry_ids(store, conversation_id))[1]
     hook = _CancelHook()
     registration = replace(await build_registration(), session_hooks=(hook,))
     app = create_agent_app(agents=(registration,), authorize=allow, store=store)
@@ -89,9 +89,9 @@ async def test_http_reports_busy_cancelled_and_unsupported() -> None:
     path = f'/agents/writer/conversations/{conversation_id}'
     body = {'entry_id': str(first_response)}
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         cancelled = await client.post(f'{path}/branch', headers=_HEADERS, json=body)
-    async with server_client(plain) as client:
+    async with open_server_client(plain) as client:
         unsupported = await client.get(f'{path}/tree', headers=_HEADERS)
 
     assert (cancelled.status_code, cancelled.json()) == (
@@ -105,10 +105,10 @@ async def test_http_reports_busy_cancelled_and_unsupported() -> None:
 
 async def test_a_hook_cancel_on_a_fork_creates_no_conversation() -> None:
     store = InMemoryConversationStore()
-    conversation_id = await _two_runs(store)
-    first_response = (await entry_ids(store, conversation_id))[1]
+    conversation_id = await _run_two_runs(store)
+    first_response = (await load_entry_ids(store, conversation_id))[1]
     registration = replace(await build_registration(), session_hooks=(_CancelHook(),))
-    runtime = tree_runtime(registration, store)
+    runtime = build_tree_runtime(registration, store)
 
     with pytest.raises(_ForkCancelledError, match='Branches are locked'):
         await runtime.trees.fork('writer', conversation_id, first_response, CONTEXT)
@@ -116,9 +116,9 @@ async def test_a_hook_cancel_on_a_fork_creates_no_conversation() -> None:
 
 async def test_an_active_run_or_a_hold_makes_the_conversation_busy() -> None:
     store = InMemoryConversationStore()
-    conversation_id = await _two_runs(store)
-    first_response = (await entry_ids(store, conversation_id))[1]
-    runtime = tree_runtime(await build_registration(), store)
+    conversation_id = await _run_two_runs(store)
+    first_response = (await load_entry_ids(store, conversation_id))[1]
+    runtime = build_tree_runtime(await build_registration(), store)
 
     async with runtime.runs.run('writer') as active:
         runtime.runs.admit(active, conversation_id)
@@ -128,7 +128,7 @@ async def test_an_active_run_or_a_hold_makes_the_conversation_busy() -> None:
         with pytest.raises(_ConversationBusyError) as during_hold:
             await runtime.trees.fork('writer', conversation_id, first_response, CONTEXT)
         with pytest.raises(_ConversationBusyError):
-            await run(runtime, prompt('Third.', conversation_id))
+            await run(runtime, build_prompt_request('Third.', conversation_id))
 
     assert during_run.value.run_id == active.run_id
     assert during_hold.value.run_id is None
@@ -137,9 +137,9 @@ async def test_an_active_run_or_a_hold_makes_the_conversation_busy() -> None:
 
 async def test_a_branch_drops_the_queued_steering_content_of_the_conversation() -> None:
     store = InMemoryConversationStore()
-    conversation_id = await _two_runs(store)
-    first_response = (await entry_ids(store, conversation_id))[1]
-    runtime = tree_runtime(await build_registration(), store)
+    conversation_id = await _run_two_runs(store)
+    first_response = (await load_entry_ids(store, conversation_id))[1]
+    runtime = build_tree_runtime(await build_registration(), store)
     async with runtime.runs.run('writer') as ended:
         ended.authorization = AuthorizationResult(allowed=True, principal='tree-user')
         runtime.runs.admit(ended, conversation_id)
@@ -149,13 +149,13 @@ async def test_a_branch_drops_the_queued_steering_content_of_the_conversation() 
     await runtime.trees.branch('writer', conversation_id, first_response, CONTEXT)
 
     async with runtime.runs.run('writer') as active:
-        assert runtime.runs.pending(active, conversation_id).items == ()
+        assert runtime.runs.get_pending_content(active, conversation_id).items == ()
 
 
 async def test_stdio_built_in_commands_list_branch_fork_and_report_typed_errors(mocker: MockerFixture) -> None:
     store = InMemoryConversationStore()
-    conversation_id = await _two_runs(store)
-    _, first_response, second_prompt, _ = await entry_ids(store, conversation_id)
+    conversation_id = await _run_two_runs(store)
+    _, first_response, second_prompt, _ = await load_entry_ids(store, conversation_id)
     target = {'agent_id': 'writer', 'conversation_id': str(conversation_id)}
     requests = (
         StdioCommandRequest(request_id='tree', command_id='conversation-tree', arguments=target),
@@ -195,10 +195,10 @@ async def test_stdio_built_in_commands_list_branch_fork_and_report_typed_errors(
 
 
 async def test_stdio_refuses_an_application_command_with_a_built_in_id() -> None:
-    async def handler(_: RequestContext, __: AuthorizationResult, arguments: JsonValue) -> JsonValue:
+    async def handle_command(_: RequestContext, __: AuthorizationResult, arguments: JsonValue) -> JsonValue:
         return arguments
 
-    command = CommandRegistration(id='conversation-tree', description='Shadow the built-in.', handler=handler)
+    command = CommandRegistration(id='conversation-tree', description='Shadow the built-in.', handler=handle_command)
 
     with pytest.raises(ValueError, match='built-in command id'):
         create_stdio_server(

@@ -9,10 +9,10 @@ from pydantic_ai.models.openai import OpenAIResponsesModelSettings
 
 from ovid_core import ModelResolutionError
 from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory
-from ovid_core.authentication import codex_subscription_provider_definition
+from ovid_core.authentication import create_codex_subscription_provider_definition
 from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
-from tests.support.helpers import MemoryTokenStore, json_body, make_codex_tokens, oauth_client
+from tests.support.helpers import MemoryTokenStore, create_oauth_client, make_codex_tokens, parse_json_body
 
 
 @pytest.mark.asyncio
@@ -21,7 +21,7 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
     response_requests: list[httpx2.Request] = []
     refreshed = make_codex_tokens(suffix='new')
 
-    def oauth_handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_oauth_request(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(
             200,
             json={
@@ -31,7 +31,7 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
             },
         )
 
-    def backend_handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         backend_requests.append(request)
         if request.url.path.endswith('/models'):
             return httpx2.Response(
@@ -78,19 +78,19 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
         return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
 
     store = MemoryTokenStore(make_codex_tokens())
-    async with oauth_client(oauth_handler) as oauth_http_client:
+    async with create_oauth_client(handle_oauth_request) as oauth_http_client:
         async with CodexAuth(store=store, http_client=oauth_http_client) as auth:
             factory = CodexSubscriptionModelFactory(
                 auth=auth,
-                backend_transport=httpx2.MockTransport(backend_handler),
+                backend_transport=httpx2.MockTransport(handle_backend_request),
             )
-            definition = codex_subscription_provider_definition(
+            definition = create_codex_subscription_provider_definition(
                 auth=auth,
                 store=store,
                 http_client=oauth_http_client,
                 model_factory=factory,
             )
-            options = await definition.models()
+            options = await definition.fetch_models()
             model_config = ModelConfig(provider='codex-subscription', model='gpt-5-codex')
             handle = await factory.build(model_id='codex', config=model_config)
             cached_handle = await factory.build(model_id='codex-cached', config=model_config)
@@ -118,15 +118,15 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
     assert len(backend_requests) == 6
     assert backend_requests[0].url.path.endswith('/models')
     assert len(response_requests) == 5
-    first_body = json_body(response_requests[0])
+    first_body = parse_json_body(response_requests[0])
     assert first_body['instructions'] == 'approved-codex-instructions'
     assert first_body['store'] is False
     assert first_body['include'] == ['reasoning.encrypted_content']
     assert 'custom-agent-guidance' in repr(first_body['input'])
     assert 'developer' in repr(first_body['input'])
-    assert json_body(response_requests[2])['input'] != json_body(response_requests[1])['input']
-    assert json_body(response_requests[3])['instructions'] == 'approved-codex-instructions'
-    assert json_body(response_requests[4])['store'] is False
+    assert parse_json_body(response_requests[2])['input'] != parse_json_body(response_requests[1])['input']
+    assert parse_json_body(response_requests[3])['instructions'] == 'approved-codex-instructions'
+    assert parse_json_body(response_requests[4])['store'] is False
     assert backend_requests[0].url.params['client_version'] == '0.0.0'
     assert response_requests[0].headers['chatgpt-account-id'] == 'account-1'
     assert response_requests[1].headers['authorization'].endswith(refreshed.access_token.get_secret_value())
@@ -135,7 +135,7 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
 @pytest.mark.asyncio
 async def test_factory_delegates_non_subscription_models_and_rejects_stateful_settings() -> None:
     store = MemoryTokenStore(make_codex_tokens())
-    async with oauth_client(lambda request: httpx2.Response(500)) as client:
+    async with create_oauth_client(lambda request: httpx2.Response(500)) as client:
         async with CodexAuth(store=store, http_client=client) as auth:
             factory = CodexSubscriptionModelFactory(auth=auth)
             delegated = await factory.build(model_id='test', config=ModelConfig(provider='test', model='test'))
@@ -156,7 +156,7 @@ async def test_factory_delegates_non_subscription_models_and_rejects_stateful_se
 @pytest.mark.asyncio
 async def test_subscription_provider_options_reject_empty_catalog() -> None:
     store = MemoryTokenStore(make_codex_tokens())
-    async with oauth_client(lambda _request: httpx2.Response(500)) as client:
+    async with create_oauth_client(lambda _request: httpx2.Response(500)) as client:
         async with CodexAuth(store=store, http_client=client) as auth:
             factory = CodexSubscriptionModelFactory(
                 auth=auth,
@@ -164,4 +164,4 @@ async def test_subscription_provider_options_reject_empty_catalog() -> None:
             )
 
             with pytest.raises(ModelResolutionError):
-                await factory.provider_options()
+                await factory.load_provider_options()

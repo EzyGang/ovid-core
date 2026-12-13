@@ -194,13 +194,13 @@ A normal Ovid agent can also use a Pydantic AI or Pydantic AI Harness capability
 ```python
 from pydantic_ai_harness.planning import Planning
 
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_native.search import SearchCapability
 
 
 capabilities = (
     SearchCapability[AppDependencies](),
-    pydantic_ai_capability(Planning()),
+    wrap_pydantic_ai_capability(Planning()),
 )
 ```
 

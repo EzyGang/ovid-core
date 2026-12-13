@@ -11,7 +11,7 @@ from pydantic_ai_harness.compaction import estimate_token_count, resolve_context
 
 from ovid_core.adapters.pydantic_ai.compaction import OvidSummarizingCompaction
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
-from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic, messages_to_pydantic
+from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic, convert_messages_to_pydantic
 from ovid_core.compaction.planning import PrunePlan, apply_prune, plan_prune
 from ovid_core.compaction.pruning import ContextPruningCapability, PrunedResult, PruneGate, PruneOutcome
 from ovid_core.messages.models import AgentMessage, ToolReturnPart
@@ -53,7 +53,7 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
             return request_context
 
         upstream = request_context.messages
-        history = [message_from_pydantic(message) for message in upstream]
+        history = [convert_message_from_pydantic(message) for message in upstream]
         last = next((message for message in reversed(upstream) if isinstance(message, ModelResponse)), None)
         route_changed = last is not None and (
             (last.provider_name is not None and last.provider_name != model.system)
@@ -80,7 +80,7 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
             parts[edit.part_index] = replace(parts[edit.part_index], content=edit.placeholder, metadata=edit.metadata)
             messages[edit.message_index] = replace(message, parts=parts)
         ctx.messages[:] = messages
-        await ctx.emit(ContextPrunedEvent(**_outcome(plan, ()).model_dump(exclude={'messages'})))
+        await ctx.emit(ContextPrunedEvent(**_build_outcome(plan, ()).model_dump(exclude={'messages'})))
 
         return replace(request_context, messages=messages)
 
@@ -109,11 +109,11 @@ async def prune_now(
     )
     await _store_originals(capability, conversation_id, messages, plan)
 
-    return _outcome(plan, apply_prune(messages, plan))
+    return _build_outcome(plan, apply_prune(messages, plan))
 
 
 def _estimate(message: AgentMessage) -> int:
-    return estimate_token_count(messages_to_pydantic((message,)))
+    return estimate_token_count(convert_messages_to_pydantic((message,)))
 
 
 async def _store_originals(
@@ -131,7 +131,7 @@ async def _store_originals(
         await settings.originals.put(conversation_id, original)
 
 
-def _outcome(plan: PrunePlan, messages: tuple[AgentMessage, ...]) -> PruneOutcome:
+def _build_outcome(plan: PrunePlan, messages: tuple[AgentMessage, ...]) -> PruneOutcome:
     superseded = sum(edit.reason == 'superseded' for edit in plan.edits)
 
     return PruneOutcome(

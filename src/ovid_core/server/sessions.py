@@ -26,9 +26,9 @@ class _ServerSessions:
         if not registration.session_hooks or key in self._started:
             return
 
-        context = self._context(registration, conversation_id, messages)
+        context = self._build_context(registration, conversation_id, messages)
         self._started[key] = context
-        await self._runner(registration).on_session_start(context)
+        await self._build_runner(registration).handle_session_start(context)
 
     async def fork[Result](
         self,
@@ -39,16 +39,16 @@ class _ServerSessions:
         *,
         fork: Callable[[ForkRequest], Awaitable[Result]],
     ) -> Result | ForkDecision:
-        context = self._context(registration, conversation_id, messages)
+        context = self._build_context(registration, conversation_id, messages)
 
-        return await self._runner(registration).fork(context, request, fork=fork)
+        return await self._build_runner(registration).fork(context, request, fork=fork)
 
-    def _runner(self, registration: AgentRegistration[Any, Any]) -> SessionHookRunner:
+    def _build_runner(self, registration: AgentRegistration[Any, Any]) -> SessionHookRunner:
         return self._runners.setdefault(
             registration.id, SessionHookRunner(registration.session_hooks, timeout_seconds=self._timeout_seconds)
         )
 
-    def _context(
+    def _build_context(
         self,
         registration: AgentRegistration[Any, Any],
         conversation_id: ConversationId,
@@ -66,4 +66,4 @@ class _ServerSessions:
         self._started.clear()
 
         for context in started:
-            await self._runners[context.agent_id].on_session_shutdown(context, 'server_close')
+            await self._runners[context.agent_id].handle_session_shutdown(context, 'server_close')

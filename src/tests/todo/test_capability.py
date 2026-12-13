@@ -10,7 +10,7 @@ from ovid_core.todo.models import TodoArgs, TodoOperation, TodoStatus, TodoToolC
 from ovid_core.todo.service import TodoService
 from ovid_core.todo.store import InMemoryTodoStore
 from ovid_core.tools.base import ToolExecutionContext
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 async def test_capability_contributes_one_fixed_tool_with_complete_results() -> None:
@@ -111,7 +111,7 @@ async def test_real_agent_runs_full_todo_flow_and_isolates_conversations() -> No
         output_type=str,
         capabilities=(capability,),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond, model_name='todo')}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond, model_name='todo')}).build(definition)
     conversation_id = ConversationId.new()
 
     result = await agent.run('Track this work.', deps=None, conversation_id=conversation_id)
@@ -150,7 +150,7 @@ async def test_real_agent_continues_after_todo_target_is_not_found() -> None:
         output_type=str,
         capabilities=(capability,),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond, model_name='todo')}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond, model_name='todo')}).build(definition)
 
     result = await agent.run('Track this work.', deps=None)
     returns = [part for message in result.messages for part in message.parts if part.kind == 'tool_return']

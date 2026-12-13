@@ -11,18 +11,18 @@ from ovid_core.tools import InterruptedRunResume, ToolCallApproved, ToolCallDeni
 from tests.child_runs.child_helpers import (
     Call,
     ChildModel,
-    child_agent,
-    child_conversation,
-    last_metadata,
+    build_child_agent,
+    build_task_call,
+    get_child_conversation_id,
+    get_last_metadata,
     run_parent,
-    task,
 )
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.deferred_consumer import DangerTool, ExternalTool, ScriptedModel
 from tests.support.journal_consumer import TranscriptStore
 
 
-_TASK = task('Delete the value.')
+_TASK = build_task_call('Delete the value.')
 _DANGER: Call = ('danger', {'value': 1}, 'c1')
 _EXTERNAL: Call = ('external', {'value': 1}, 'c1')
 
@@ -37,7 +37,7 @@ class _Deferred:
 
     @property
     def child_id(self) -> ConversationId:
-        return child_conversation(self.conversation_id)
+        return get_child_conversation_id(self.conversation_id)
 
     async def answer(self, answer: ToolCallApproved | ToolCallDenied) -> RunResult[str] | DeferredRunResult | None:
         resume = self.result.requests.resume({'p1': answer})
@@ -46,10 +46,10 @@ class _Deferred:
         return run.result
 
 
-async def _deferred_parent() -> _Deferred:
+async def _start_deferred_parent() -> _Deferred:
     store, tool = TranscriptStore(), DangerTool()
     child = ChildModel(_DANGER)
-    agent = await child_agent(ScriptedModel(_TASK), child, store, child_tools=(tool,))
+    agent = await build_child_agent(ScriptedModel(_TASK), child, store, child_tools=(tool,))
     conversation_id = ConversationId.new()
     run = await run_parent(agent, store, conversation_id)
     assert isinstance(run.result, DeferredRunResult)
@@ -57,12 +57,12 @@ async def _deferred_parent() -> _Deferred:
     return _Deferred(agent=agent, store=store, tool=tool, conversation_id=conversation_id, result=run.result)
 
 
-async def _outcomes(store: TranscriptStore, conversation_id: ConversationId) -> list[str | None]:
+async def _load_outcomes(store: TranscriptStore, conversation_id: ConversationId) -> list[str | None]:
     return [run.outcome for run in (await store.load_journal(conversation_id)).runs]
 
 
 async def test_child_approval_request_defers_the_parent_with_one_approval() -> None:
-    deferred = await _deferred_parent()
+    deferred = await _start_deferred_parent()
 
     [call] = deferred.result.requests.calls
     assert (call.tool_call_id, call.tool_name, call.kind) == ('p1', 'task', 'approval')
@@ -78,37 +78,37 @@ async def test_child_approval_request_defers_the_parent_with_one_approval() -> N
 
 
 async def test_approving_the_parent_call_continues_the_same_child() -> None:
-    deferred = await _deferred_parent()
+    deferred = await _start_deferred_parent()
 
     result = await deferred.answer(ToolCallApproved())
 
     assert isinstance(result, RunResult)
     assert deferred.tool.calls == [(1, True)]
-    assert await _outcomes(deferred.store, deferred.child_id) == ['deferred', 'completed']
+    assert await _load_outcomes(deferred.store, deferred.child_id) == ['deferred', 'completed']
     assert (await deferred.store.load_deferred_requests(deferred.child_id)) is None
 
 
 async def test_denying_the_parent_call_leaves_the_child_pending_until_a_resume() -> None:
-    deferred = await _deferred_parent()
+    deferred = await _start_deferred_parent()
     store, child_id = deferred.store, deferred.child_id
 
     await deferred.answer(ToolCallDenied())
     assert (await store.load_deferred_requests(child_id)) is not None
 
-    parent, child = ScriptedModel(task('Continue.', call_id='p2', resume=str(child_id))), ChildModel(_DANGER)
-    agent = await child_agent(parent, child, store, child_tools=(deferred.tool,))
+    parent, child = ScriptedModel(build_task_call('Continue.', call_id='p2', resume=str(child_id))), ChildModel(_DANGER)
+    agent = await build_child_agent(parent, child, store, child_tools=(deferred.tool,))
     await run_parent(agent, store, ConversationId.new())
 
-    assert last_metadata(parent).child_conversation_id == child_id
+    assert get_last_metadata(parent).child_conversation_id == child_id
     assert deferred.tool.calls == []
-    assert await _outcomes(store, child_id) == ['deferred', 'completed']
+    assert await _load_outcomes(store, child_id) == ['deferred', 'completed']
     assert (await store.load_deferred_requests(child_id)) is None
 
 
 async def test_child_external_call_fails_without_a_parent_deferral() -> None:
     store, tool = TranscriptStore(), ExternalTool()
     child = ChildModel(_EXTERNAL)
-    agent = await child_agent(ScriptedModel(_TASK), child, store, child_tools=(tool,))
+    agent = await build_child_agent(ScriptedModel(_TASK), child, store, child_tools=(tool,))
 
     run = await run_parent(agent, store, ConversationId.new())
 
@@ -119,9 +119,9 @@ async def test_child_external_call_fails_without_a_parent_deferral() -> None:
 
 async def test_lost_parent_call_closes_as_interrupted_and_a_resume_continues_the_child(mocker: MockerFixture) -> None:
     store, child = TranscriptStore(), ChildModel(stall=True)
-    agent = await child_agent(ScriptedModel(_TASK), child, store)
+    agent = await build_child_agent(ScriptedModel(_TASK), child, store)
     conversation_id = ConversationId.new()
-    child_id = child_conversation(conversation_id)
+    child_id = get_child_conversation_id(conversation_id)
     lost = mocker.patch('ovid_core.runs.coordinator._start_commit', return_value=None)
     running = asyncio.create_task(run_parent(agent, store, conversation_id))
     await child.stalled.wait()
@@ -135,7 +135,7 @@ async def test_lost_parent_call_closes_as_interrupted_and_a_resume_continues_the
     assert call.outcome == 'interrupted'
 
     child.stall = False
-    resume = task('Continue.', call_id='p2', resume=str(child_id))
-    await run_parent(await child_agent(ScriptedModel(resume), child, store), store, ConversationId.new())
+    resume = build_task_call('Continue.', call_id='p2', resume=str(child_id))
+    await run_parent(await build_child_agent(ScriptedModel(resume), child, store), store, ConversationId.new())
 
-    assert await _outcomes(store, child_id) == ['lost', 'completed']
+    assert await _load_outcomes(store, child_id) == ['lost', 'completed']

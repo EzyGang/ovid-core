@@ -27,7 +27,7 @@ _STAINLESS_OS = {'darwin': 'MacOS', 'windows': 'Windows', 'linux': 'Linux', 'fre
 _STAINLESS_ARCH = {'amd64': 'x64', 'x86_64': 'x64', 'arm64': 'arm64', 'aarch64': 'arm64', 'i386': 'x86', 'x86': 'x86'}
 
 
-def _stainless_headers() -> dict[str, str]:
+def _build_stainless_headers() -> dict[str, str]:
     system = platform.system().lower()
     machine = platform.machine().lower()
 
@@ -53,14 +53,14 @@ class ClaudeCodeIdentity:
     def __init__(self, *, install_id: str | None = None) -> None:
         self._install_id = install_id or str(uuid4())
         self._version = DEFAULT_CLAUDE_CODE_VERSION
-        self._stainless = _stainless_headers()
+        self._stainless = _build_stainless_headers()
         self.session_id = str(uuid4())
 
     @property
     def version(self) -> str:
         return self._version
 
-    def headers(self, *, session_id: str, betas: str | None) -> dict[str, str]:
+    def build_headers(self, *, session_id: str, betas: str | None) -> dict[str, str]:
         kept = [beta.strip() for beta in (betas or '').split(',') if beta.strip() not in {'', _REMOVED_BETA}]
 
         return {
@@ -72,35 +72,35 @@ class ClaudeCodeIdentity:
             'x-claude-code-session-id': session_id,
         }
 
-    def body(self, content: bytes, *, session_id: str, account_id: str | None) -> bytes:
+    def build_body(self, content: bytes, *, session_id: str, account_id: str | None) -> bytes:
         payload: dict[str, Any] = json.loads(content)
         messages: list[dict[str, Any]] = payload.get('messages', [])
         _prefix_tool_names(payload, messages)
         system = payload.get('system') or []
         if isinstance(system, str):
             system = [{'type': 'text', 'text': system}]
-        billing = self._billing_text(_first_user_text(messages))
+        billing = self._build_billing_text(_find_first_user_text(messages))
         payload['system'] = [
             {'type': 'text', 'text': billing},
             {'type': 'text', 'text': CLAUDE_CODE_SYSTEM_INSTRUCTION},
             *system,
         ]
-        payload['metadata'] = {'user_id': self._user_id(session_id=session_id, account_id=account_id)}
+        payload['metadata'] = {'user_id': self._build_user_id(session_id=session_id, account_id=account_id)}
 
-        return _attested_body(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode())
+        return _attest_body(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode())
 
     def adopt_required_version(self, error_text: str, *, sent_version: str) -> bool:
         match = _REQUIRED_VERSION.search(error_text)
         if _VERSION_TOO_OLD not in error_text or match is None:
             return False
         required = match.group(1)
-        if _semver(required) <= _semver(sent_version):
+        if _parse_semver(required) <= _parse_semver(sent_version):
             return False
 
-        self._version = max(required, self._version, key=_semver)
+        self._version = max(required, self._version, key=_parse_semver)
         return True
 
-    def _billing_text(self, first_user_text: str) -> str:
+    def _build_billing_text(self, first_user_text: str) -> str:
         characters = ''.join(
             first_user_text[index] if index < len(first_user_text) else '0' for index in _FINGERPRINT_INDEXES
         )
@@ -108,7 +108,7 @@ class ClaudeCodeIdentity:
 
         return f'{_BILLING_PREFIX} cc_version={self._version}.{suffix}; cc_entrypoint=cli; {_CCH_PLACEHOLDER};'
 
-    def _user_id(self, *, session_id: str, account_id: str | None) -> str:
+    def _build_user_id(self, *, session_id: str, account_id: str | None) -> str:
         if account_id:
             seed = f'omp-claude-device-id-v2\0{self._install_id}\0{account_id}'
         else:
@@ -120,7 +120,7 @@ class ClaudeCodeIdentity:
         return json.dumps(user_id, separators=(',', ':'))
 
 
-def _attested_body(body: bytes) -> bytes:
+def _attest_body(body: bytes) -> bytes:
     start = body.index(_BILLING_MARKER) + len(_BILLING_MARKER)
     value = body.index(_CCH_PLACEHOLDER.encode(), start) + len('cch=')
     cch = f'{xxhash.xxh64_intdigest(body, seed=_CCH_SEED) & 0xFFFFF:05x}'.encode()
@@ -132,28 +132,28 @@ def strip_tool_prefix(name: str) -> str:
     return name.removeprefix(_TOOL_PREFIX)
 
 
-def _prefixed(name: str) -> str:
+def _prefix_name(name: str) -> str:
     return name if name.lower() in _BUILTIN_TOOL_NAMES else f'{_TOOL_PREFIX}{name}'
 
 
 def _prefix_tool_names(payload: dict[str, Any], messages: list[dict[str, Any]]) -> None:
     for tool in payload.get('tools', []):
         if tool.get('type', 'custom') == 'custom':
-            tool['name'] = _prefixed(tool['name'])
+            tool['name'] = _prefix_name(tool['name'])
     choice = payload.get('tool_choice') or {}
     if choice.get('type') == 'tool':
-        choice['name'] = _prefixed(choice['name'])
+        choice['name'] = _prefix_name(choice['name'])
     for message in messages:
-        for block in _blocks(message):
+        for block in _get_blocks(message):
             if block.get('type') == 'tool_use':
-                block['name'] = _prefixed(block['name'])
+                block['name'] = _prefix_name(block['name'])
 
 
-def _first_user_text(messages: list[dict[str, Any]]) -> str:
+def _find_first_user_text(messages: list[dict[str, Any]]) -> str:
     for message in messages:
         if message.get('role') != 'user':
             continue
-        blocks = _blocks(message)
+        blocks = _get_blocks(message)
         texts = [block['text'] for block in blocks if block.get('type') == 'text' and block['text'].strip()]
         if texts:
             return texts[0]
@@ -162,12 +162,12 @@ def _first_user_text(messages: list[dict[str, Any]]) -> str:
     return ''
 
 
-def _blocks(message: dict[str, Any]) -> list[dict[str, Any]]:
+def _get_blocks(message: dict[str, Any]) -> list[dict[str, Any]]:
     content = message.get('content')
     if isinstance(content, str):
         return [{'type': 'text', 'text': content}]
     return content or []
 
 
-def _semver(version: str) -> tuple[int, ...]:
+def _parse_semver(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split('.'))

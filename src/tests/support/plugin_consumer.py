@@ -46,14 +46,20 @@ class RecordingPlugin:
         tool.id = self.tool_id or f'{self.id}.math.add'
         tool.presentation = ToolPresentation(wire_name='add')
         contributions = CapabilityContributions[AgentDependencies](tools=(tool,))
-        registrar.capability(BaseCapability[AgentDependencies](id=f'{self.id}.math', contributions=contributions))
-        registrar.capability(DescribedCapabilityFactory(id=f'{self.id}.notes', built_id=f'{self.id}.notes'))
-        registrar.service_provider(id=f'{self.id}.store', factory=self._store)
-        registrar.service_configurator(id=f'{self.id}.label', provider_id=f'{self.id}.store', factory=self._label)
-        registrar.service_configurator(id=f'{self.id}.audit', provider_id=f'{self.id}.store', factory=self._label)
-        registrar.skills(Path('/skills') / self.id)
-        registrar.on_startup(self._start)
-        registrar.on_shutdown(self._stop)
+        registrar.register_capability(
+            BaseCapability[AgentDependencies](id=f'{self.id}.math', contributions=contributions)
+        )
+        registrar.register_capability(DescribedCapabilityFactory(id=f'{self.id}.notes', built_id=f'{self.id}.notes'))
+        registrar.register_service_provider(id=f'{self.id}.store', factory=self._store)
+        registrar.register_service_configurator(
+            id=f'{self.id}.label', provider_id=f'{self.id}.store', factory=self._format_label
+        )
+        registrar.register_service_configurator(
+            id=f'{self.id}.audit', provider_id=f'{self.id}.store', factory=self._format_label
+        )
+        registrar.register_skills(Path('/skills') / self.id)
+        registrar.register_startup_callback(self._start)
+        registrar.register_shutdown_callback(self._stop)
         if self.failure == 'register':
             raise RuntimeError('registration broke')
 
@@ -74,7 +80,7 @@ class RecordingPlugin:
             ref=AgentServiceRef(key=key), value=context.configuration, provider=f'{self.id}.store'
         )
 
-    def _label(
+    def _format_label(
         self,
         binding: AgentServiceBinding[Any],
         *,
@@ -93,7 +99,7 @@ class AsyncRecordingPlugin(RecordingPlugin):
         RecordingPlugin.register(self, registrar)
 
 
-def plugin_catalog(mocker: MockerFixture, *plugins: RecordingPlugin) -> PluginCatalog:
+def build_plugin_catalog(mocker: MockerFixture, *plugins: RecordingPlugin) -> PluginCatalog:
     entries: list[PluginCatalogEntry] = []
 
     for plugin in plugins:

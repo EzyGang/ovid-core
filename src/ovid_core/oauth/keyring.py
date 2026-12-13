@@ -37,10 +37,10 @@ class KeyringTokenStore[Tokens: BaseModel]:
         self._lock_name = f'{hashlib.sha256(identity).hexdigest()}.lock'
 
     async def load(self) -> Tokens | None:
-        return (await self.snapshot()).tokens
+        return (await self.load_snapshot()).tokens
 
-    async def snapshot(self) -> TokenSnapshot[Tokens]:
-        return await asyncio.to_thread(self._snapshot)
+    async def load_snapshot(self) -> TokenSnapshot[Tokens]:
+        return await asyncio.to_thread(self._read_snapshot)
 
     async def save(self, tokens: Tokens) -> None:
         await self._mutate(tokens)
@@ -60,7 +60,7 @@ class KeyringTokenStore[Tokens: BaseModel]:
             raise
 
     @contextmanager
-    def _locked(self) -> Generator[None]:
+    def _hold_lock(self) -> Generator[None]:
         try:
             directory = Path.home() / '.ovid-core-keyring'
             directory.mkdir(mode=0o700, exist_ok=True)
@@ -78,14 +78,14 @@ class KeyringTokenStore[Tokens: BaseModel]:
             return _StoredSnapshot(revision=0, tokens=record)
         return _StoredSnapshot.model_validate(record)
 
-    def _snapshot(self) -> TokenSnapshot[Tokens]:
-        with self._locked():
+    def _read_snapshot(self) -> TokenSnapshot[Tokens]:
+        with self._hold_lock():
             record = self._read()
             tokens = None if record.tokens is None else self._token_type.model_validate(record.tokens)
             return TokenSnapshot[Tokens](revision=record.revision, tokens=tokens)
 
     def _replace(self, tokens: Tokens | None, expected_revision: int | None = None) -> bool:
-        with self._locked():
+        with self._hold_lock():
             current = self._read()
             if expected_revision is not None and current.revision != expected_revision:
                 return False

@@ -15,7 +15,7 @@ from ovid_core.adapters.pydantic_ai import adapt_integration_capability
 from ovid_core.capabilities import ProviderCapability, WebFetchCapabilityConfig, WebSearchCapabilityConfig
 from ovid_core.messages import ToolReturnPart
 from ovid_core.read import ReadCapability
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 type WebConfig = WebSearchCapabilityConfig | WebFetchCapabilityConfig
@@ -60,8 +60,8 @@ async def test_web_strategies_select_the_tools_that_the_model_sees(
         return ModelResponse(parts=(TextPart('done'),))
 
     capability = ProviderCapability[None](id=config.kind, config=config)
-    agent = await agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
-        consumer.integration_definition((capability,))
+    agent = await create_agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
+        consumer.build_integration_definition((capability,))
     )
     await agent.run('Use the web.', deps=None)
 
@@ -93,8 +93,8 @@ async def test_web_fetch_strategies_select_the_native_tool_and_the_read_schemes(
         return ModelResponse(parts=(TextPart('done'),))
 
     capability = ProviderCapability[None](id='web_fetch', config=WebFetchCapabilityConfig(strategy=strategy))
-    agent = await agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
-        consumer.integration_definition((capability, ReadCapability[None]()))
+    agent = await create_agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
+        consumer.build_integration_definition((capability, ReadCapability[None]()))
     )
     await agent.run('Use the web.', deps=None)
 
@@ -112,8 +112,8 @@ async def test_local_web_reads_deny_private_addresses_and_blocked_domains_withou
 
     config = WebFetchCapabilityConfig(strategy='local', blocked_domains=('private.example',), read_tier='automatic')
     capability = ProviderCapability[None](id='web_fetch', config=config)
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(
-        consumer.integration_definition((capability, ReadCapability[None]()))
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(
+        consumer.build_integration_definition((capability, ReadCapability[None]()))
     )
     result = await agent.run('Read the private addresses.', deps=None)
 

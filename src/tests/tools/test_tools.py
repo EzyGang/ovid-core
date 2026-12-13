@@ -24,7 +24,7 @@ from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.routing import ModelRef
 from ovid_core.tools import ToolApproval, ToolExecutionContext, ToolGrammar, ToolPresentation, ToolResult
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.tools.tool_consumer import (
     AddArguments,
     AddTool,
@@ -33,7 +33,7 @@ from tests.tools.tool_consumer import (
     FastAddTool,
     RecordingHook,
     TrackingToolset,
-    arithmetic_capability,
+    build_arithmetic_capability,
 )
 
 
@@ -61,7 +61,7 @@ class TextAddTool(AddTool):
     )
 
 
-def upstream_context(
+def build_upstream_context(
     *,
     approved: bool = False,
     approval_metadata: object = None,
@@ -85,7 +85,7 @@ async def test_toolset_adapter_propagates_identity_usage_approval_and_lifecycle(
     tool.defer_loading = True
     source = TrackingToolset((tool,))
     adapter = PydanticAIToolsetAdapter(source=source)
-    context = upstream_context(
+    context = build_upstream_context(
         approved=True,
         approval_metadata={'reviewer': 'user'},
         usage=RunUsage(requests=2, tool_calls=1, input_tokens=5, output_tokens=3),
@@ -131,7 +131,7 @@ async def test_toolset_adapter_applies_tool_approval_override(
         tool_approval=tool_approval,
     )
 
-    definitions = await adapter.get_tools(upstream_context())
+    definitions = await adapter.get_tools(build_upstream_context())
     definition = definitions['add'].tool_def
     effective_approval = tool.approval if tool_approval is None else tool_approval
 
@@ -143,7 +143,7 @@ async def test_toolset_adapter_applies_tool_approval_override(
 
 
 async def test_raise_mode_adapter_raises_typed_errors_and_host_faults_abort_in_return_mode() -> None:
-    context = upstream_context()
+    context = build_upstream_context()
     raising = AgentRetryPolicy(tools=0, output=0, tool_failures='raise')
 
     invalid_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),)), retries=raising)
@@ -210,7 +210,7 @@ async def test_capabilities_compile_contributions_and_execute_through_real_agent
     tool = FastAddTool()
     hook = RecordingHook()
     toolset = TrackingToolset(())
-    capability = arithmetic_capability(tool, toolset, hook)
+    capability = build_arithmetic_capability(tool, toolset, hook)
     requests: list[AgentInfo] = []
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -226,7 +226,7 @@ async def test_capabilities_compile_contributions_and_execute_through_real_agent
         output_type=str,
         capabilities=(capability,),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     result = await agent.run('Add values', deps=Dependencies(prefix='agent'))
 
     assert requests[0].instructions == 'Use arithmetic when needed.'
@@ -259,7 +259,7 @@ async def test_agent_retry_policy_reaches_capability_tools_through_the_compiler(
         capabilities=(capability,),
         policy=AgentRunPolicy(retries=AgentRetryPolicy(tools=0, tool_failures='raise')),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     with pytest.raises(ToolExecutionError, match='controlled failure'):
         await agent.run('Fail.', deps=Dependencies(prefix='raise'))
@@ -296,7 +296,7 @@ def test_extension_ids_collide_deterministically() -> None:
 
 
 async def test_dynamic_tool_collisions_and_empty_capabilities_are_stable() -> None:
-    context = upstream_context()
+    context = build_upstream_context()
     duplicate_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(), AddTool())))
     with pytest.raises(ExtensionCollisionError, match="Duplicate or empty effective tool name: 'add'"):
         await duplicate_adapter.get_tools(context)
@@ -359,11 +359,11 @@ def test_consumer_module_has_no_pydantic_ai_dependency() -> None:
 
 def test_toolset_descriptor_carries_class_approval_and_override() -> None:
     toolset = TrackingToolset(())
-    assert toolset.descriptor(source='caller').approval is None
+    assert toolset.build_descriptor(source='caller').approval is None
 
     declared = ToolApproval(required=True, reason='Approve arithmetic')
     toolset.approval = declared
     override = ToolApproval(required=False, reason='Application policy')
 
-    assert toolset.descriptor(source='caller').approval == declared
-    assert toolset.descriptor(source='caller', approval=override).approval == override
+    assert toolset.build_descriptor(source='caller').approval == declared
+    assert toolset.build_descriptor(source='caller', approval=override).approval == override

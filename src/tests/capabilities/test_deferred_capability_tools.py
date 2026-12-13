@@ -6,7 +6,7 @@ from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.messages import CapabilityLoadCallPart, OpaqueResponsePart, ToolReturnPart
 from ovid_core.routing import ModelRef
 from tests.support.agent_consumer import AddTool, AgentDependencies
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 async def test_deferred_capability_tool_is_refused_until_the_model_loads_the_capability() -> None:
@@ -39,7 +39,7 @@ async def test_deferred_capability_tool_is_refused_until_the_model_loads_the_cap
         output_type=str,
         capabilities=(capability,),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     deps = AgentDependencies(prefix='deferred')
 
     first = await agent.run('Add.', deps=deps)
@@ -94,7 +94,7 @@ async def test_capability_load_call_without_an_id_does_not_fail_the_run() -> Non
         output_type=str,
         capabilities=(capability,),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     deps = AgentDependencies(prefix='deferred')
 
     first = await agent.run('Add.', deps=deps)

@@ -38,17 +38,17 @@ class RecoveredChild:
             parent_run_id=self.parent_run_id,
             profile=self.profile,
             prompt=prompt[:_PROMPT_CHARS],
-            state=_state(journal),
-            usage=_usage(journal),
+            state=_get_state(journal),
+            usage=_get_usage(journal),
             tool_calls=len(journal.tool_calls),
             last_tool=journal.tool_calls[-1].tool_name if journal.tool_calls else None,
             started_at=None,
             ended_at=None,
         )
 
-    async def result(self, store: ChildRunStore) -> ChildRunResult | None:
+    async def get_result(self, store: ChildRunStore) -> ChildRunResult | None:
         journal = await store.load_journal(self.child_conversation_id)
-        match _state(journal):
+        match _get_state(journal):
             case 'deferred' | 'lost':
                 return None
             case outcome:
@@ -57,7 +57,7 @@ class RecoveredChild:
                     child_run_id=journal.runs[-1].run_id,
                     profile=self.profile,
                     outcome=outcome,
-                    usage=_usage(journal),
+                    usage=_get_usage(journal),
                     duration_ms=0,
                     background=True,
                 )
@@ -73,7 +73,7 @@ class RecoveredChild:
         return ChildRunResult(content=output, metadata=metadata.model_dump(mode='json'))
 
 
-async def recovered_children(
+async def load_recovered_children(
     history_store: ConversationStore, parent_conversation_id: ConversationId
 ) -> dict[ConversationId, RecoveredChild]:
     """Read the background starts from the `task` results in the parent history."""
@@ -95,12 +95,12 @@ async def recovered_children(
     return children
 
 
-def _state(journal: ConversationJournal) -> RunEndOutcome:
+def _get_state(journal: ConversationJournal) -> RunEndOutcome:
     """The last journal outcome. An open run has no task in this process, so it is lost."""
     return (journal.runs[-1].outcome if journal.runs else None) or 'lost'
 
 
-def _usage(journal: ConversationJournal) -> Usage:
+def _get_usage(journal: ConversationJournal) -> Usage:
     requests = (message.request_usage for message in journal.messages if message.request_usage is not None)
 
     return Usage.from_requests(requests, tool_calls=len(journal.tool_calls))

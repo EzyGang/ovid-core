@@ -62,14 +62,14 @@ class RunCoordinator:
             journal=journal,
             pending=pending,
         )
-        async with _persisted_stream(
+        async with _stream_persisted(
             self._store, run, journal=journal, shutdown_grace_seconds=self._shutdown_grace_seconds
         ) as stream:
             yield stream
 
 
 @asynccontextmanager
-async def _persisted_stream[Output](
+async def _stream_persisted[Output](
     store: ConversationStore | None,
     run: AbstractAsyncContextManager[AgentStream[Output]],
     *,
@@ -84,7 +84,9 @@ async def _persisted_stream[Output](
         async with run as stream:
             yield stream
     except (Exception, asyncio.CancelledError) as error:
-        commit = _start_commit(store, stopped(stream.partial() if stream is not None else None, error), journal=journal)
+        commit = _start_commit(
+            store, stopped(stream.get_partial() if stream is not None else None, error), journal=journal
+        )
         if record is None:
             await _wait_for_commit(commit, shutdown_grace_seconds)
         else:

@@ -10,7 +10,7 @@ from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.routing import ModelRef
 
 
-async def _test_key(model_id: str, provider: str) -> SecretStr:
+async def _get_test_key(model_id: str, provider: str) -> SecretStr:
     del model_id, provider
     return SecretStr('test-key')
 
@@ -28,7 +28,7 @@ async def test_prepared_context_reports_the_provider_run_web_tools_of_the_model(
 ) -> None:
     mocker.patch.dict('os.environ', {'AWS_DEFAULT_REGION': 'us-east-1'})
     config = OvidConfig.model_validate({'models': {'primary': {'provider': provider, 'model': model}}})
-    factory = AgentFactory(config=config, model_factory=DefaultModelFactory(provider_api_key=_test_key))
+    factory = AgentFactory(config=config, model_factory=DefaultModelFactory(provider_api_key=_get_test_key))
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
 
     context = (await factory.prepare(definition)).context

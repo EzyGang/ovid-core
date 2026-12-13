@@ -11,15 +11,15 @@ from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId
 from tests.child_runs.child_helpers import (
     ChildModel,
-    child_agent,
-    child_conversation,
-    last_metadata,
-    last_return,
+    build_child_agent,
+    build_task_call,
+    get_child_conversation_id,
+    get_last_metadata,
+    get_last_return,
     run_parent,
-    task,
 )
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import ScriptedModel
 from tests.support.journal_consumer import TranscriptStore
 
@@ -29,19 +29,19 @@ from tests.support.journal_consumer import TranscriptStore
     [(RuntimeError('boom'), 'failed'), (ContextWindowError('The context window is full'), 'context_overflow')],
 )
 async def test_child_error_returns_its_journal_outcome(mocker: MockerFixture, error: Exception, outcome: str) -> None:
-    store, parent, child = InMemoryConversationStore(), ScriptedModel(task()), ChildModel()
+    store, parent, child = InMemoryConversationStore(), ScriptedModel(build_task_call()), ChildModel()
     mocker.patch.object(child, 'stream', side_effect=error)
-    agent = await child_agent(parent, child, store)
+    agent = await build_child_agent(parent, child, store)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert last_metadata(parent).outcome == outcome
-    assert last_return(parent).content
+    assert get_last_metadata(parent).outcome == outcome
+    assert get_last_return(parent).content
 
 
 async def test_cancelling_the_parent_cancels_the_child() -> None:
     store, child = TranscriptStore(), ChildModel(stall=True)
-    agent = await child_agent(ScriptedModel(task()), child, store)
+    agent = await build_child_agent(ScriptedModel(build_task_call()), child, store)
     conversation_id = ConversationId.new()
 
     running = asyncio.create_task(run_parent(agent, store, conversation_id))
@@ -50,7 +50,7 @@ async def test_cancelling_the_parent_cancels_the_child() -> None:
     with pytest.raises(asyncio.CancelledError):
         await running
 
-    child_runs = (await store.load_journal(child_conversation(conversation_id))).runs
+    child_runs = (await store.load_journal(get_child_conversation_id(conversation_id))).runs
     assert [run.outcome for run in child_runs] == ['cancelled']
     assert [run.outcome for run in (await store.load_journal(conversation_id)).runs] == ['cancelled']
 
@@ -58,8 +58,8 @@ async def test_cancelling_the_parent_cancels_the_child() -> None:
 @pytest.mark.parametrize(('max_running', 'expected'), [(1, 1), (2, 2)])
 async def test_max_running_caps_parallel_children(max_running: int, expected: int) -> None:
     store, child = InMemoryConversationStore(), ChildModel(pause=0.02)
-    parent = ScriptedModel(task(), task('Read another file.', call_id='p2'))
-    agent = await child_agent(parent, child, store, max_running=max_running)
+    parent = ScriptedModel(build_task_call(), build_task_call('Read another file.', call_id='p2'))
+    agent = await build_child_agent(parent, child, store, max_running=max_running)
 
     await run_parent(agent, store, ConversationId.new())
 
@@ -72,10 +72,10 @@ async def test_child_at_max_depth_has_no_task_tool(max_depth: int, tools: list[s
     definition = AgentDefinition[AgentDependencies, str](
         model=ModelRef(name='inner'), deps_type=AgentDependencies, output_type=str
     )
-    inner = await agent_factory({'inner': ScriptedModel().model()}).build(definition)
+    inner = await create_agent_factory({'inner': ScriptedModel().build_model()}).build(definition)
     profile = ChildProfile(name='inner', description='Inner.', agent=inner, limits=AgentUsageLimits())
     nested = ChildRunCapability[AgentDependencies](profiles=(profile,), store_for=lambda _: store, max_depth=max_depth)
-    agent = await child_agent(ScriptedModel(task()), child, store, child_capabilities=(nested,))
+    agent = await build_child_agent(ScriptedModel(build_task_call()), child, store, child_capabilities=(nested,))
 
     await run_parent(agent, store, ConversationId.new())
 
@@ -92,10 +92,10 @@ async def test_child_at_max_depth_has_no_task_tool(max_depth: int, tools: list[s
 )
 async def test_invalid_task_arguments_ask_the_model_to_retry(arguments: dict[str, JsonValue], message: str) -> None:
     store, parent = InMemoryConversationStore(), ScriptedModel(('task', arguments, 'p1'))
-    agent = await child_agent(parent, ChildModel(), store)
+    agent = await build_child_agent(parent, ChildModel(), store)
 
     await run_parent(agent, store, ConversationId.new())
 
-    retry = last_return(parent)
+    retry = get_last_return(parent)
     assert retry.outcome == 'retried'
     assert message in str(retry.content)

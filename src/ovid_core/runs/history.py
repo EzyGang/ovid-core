@@ -1,8 +1,8 @@
 from ovid_core.errors import NothingToResumeError, ResumeLimitError
 from ovid_core.journal import ConversationJournal
-from ovid_core.messages.models import AgentMessage, pending_tool_calls
+from ovid_core.messages.models import AgentMessage, find_pending_tool_calls
 from ovid_core.persistence import ConversationJournalStore, ConversationStore, DeferredToolRequestStore, RunJournal
-from ovid_core.recovery import close_orphaned_tool_calls, restart_count
+from ovid_core.recovery import close_orphaned_tool_calls, count_restarts
 from ovid_core.runs.errors import _DuplicateRequestError
 from ovid_core.runtime.identifiers import ConversationId
 
@@ -36,7 +36,9 @@ async def _open_history(
     if used is not None:
         raise _DuplicateRequestError(used.run_id, resumable=used.outcome not in ('completed', 'deferred'))
     if resume_limit is not None:
-        await _check_resume(store, conversation_id, loaded.messages, restarts=restart_count(loaded), limit=resume_limit)
+        await _check_resume(
+            store, conversation_id, loaded.messages, restarts=count_restarts(loaded), limit=resume_limit
+        )
     if not await _close_open_runs(store, conversation_id, loaded, replay_safe=resume_limit is not None):
         return loaded.messages, journal
 
@@ -76,6 +78,6 @@ async def _check_resume(
     record = (
         await store.load_deferred_requests(conversation_id) if isinstance(store, DeferredToolRequestStore) else None
     )
-    pending = {call.tool_call_id for call in pending_tool_calls(messages)}
+    pending = {call.tool_call_id for call in find_pending_tool_calls(messages)}
     if record is not None and any(call.tool_call_id in pending for call in record.calls):
         raise NothingToResumeError('The conversation has pending tool calls. Send answers for them.')

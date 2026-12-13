@@ -13,7 +13,7 @@ from ovid_core.messages import ToolReturnPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent, RunResult, ToolResultEvent
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 class NoArguments(BaseModel):
@@ -89,7 +89,7 @@ async def run_tool(result: ToolResult, *, profile: ModelProfile | None = None) -
         capabilities=(capability,),
     )
     model = FunctionModel(stream_function=respond, profile=profile)
-    agent = await agent_factory({'primary': model}).build(definition)
+    agent = await create_agent_factory({'primary': model}).build(definition)
 
     async with agent.stream('Report.', deps=None) as stream:
         events = tuple([event async for event in stream])

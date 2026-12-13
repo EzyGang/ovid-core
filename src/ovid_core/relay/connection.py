@@ -53,13 +53,13 @@ class InMemoryRelayConnection(RelayConnection):
             timeout_seconds=timeout_seconds,
         )
 
-    async def pending(self, retain: bool = False) -> tuple[RelayMessage, ...]:
+    async def read_pending(self, retain: bool = False) -> tuple[RelayMessage, ...]:
         self._ensure_available()
-        return await self._relay._pending(connection=self, retain=retain)
+        return await self._relay._take_pending(connection=self, retain=retain)
 
-    async def contacts(self) -> tuple[RelayContact, ...]:
+    async def list_contacts(self) -> tuple[RelayContact, ...]:
         self._ensure_available()
-        return await self._relay._contacts(self)
+        return await self._relay._list_contacts(self)
 
     def close(self) -> None:
         if self._closed:

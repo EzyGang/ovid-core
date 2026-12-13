@@ -7,14 +7,14 @@ import httpx2
 
 from ovid_core.adapters.pydantic_ai import ClaudeSubscriptionModelFactory
 from ovid_core.claude import ClaudeAuth, ClaudeCodeIdentity, ClaudeTokens, MemoryClaudeTokenStore
-from tests.support.helpers import make_claude_tokens, oauth_client
+from tests.support.helpers import create_oauth_client, make_claude_tokens
 
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 _USAGE = {'input_tokens': 10, 'output_tokens': 5}
 
 
-def _message(content: list[dict[str, Any]], stop_reason: str | None) -> dict[str, Any]:
+def _build_message(content: list[dict[str, Any]], stop_reason: str | None) -> dict[str, Any]:
     return {
         'id': 'msg_1',
         'type': 'message',
@@ -27,19 +27,19 @@ def _message(content: list[dict[str, Any]], stop_reason: str | None) -> dict[str
     }
 
 
-def message_json(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> httpx2.Response:
-    return httpx2.Response(200, json=_message([block], stop_reason))
+def build_message_response(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> httpx2.Response:
+    return httpx2.Response(200, json=_build_message([block], stop_reason))
 
 
-def text_block(text: str) -> dict[str, Any]:
+def build_text_block(text: str) -> dict[str, Any]:
     return {'type': 'text', 'text': text}
 
 
-def tool_block(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def build_tool_block(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     return {'type': 'tool_use', 'id': 'toolu_1', 'name': name, 'input': arguments}
 
 
-def message_stream(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> httpx2.Response:
+def build_message_stream_response(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> httpx2.Response:
     if block['type'] == 'tool_use':
         start = {**block, 'input': {}}
         delta = {'type': 'input_json_delta', 'partial_json': json.dumps(block['input'])}
@@ -47,7 +47,7 @@ def message_stream(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> h
         start = {'type': 'text', 'text': ''}
         delta = {'type': 'text_delta', 'text': block['text']}
     events = (
-        {'type': 'message_start', 'message': _message([], None)},
+        {'type': 'message_start', 'message': _build_message([], None)},
         {'type': 'content_block_start', 'index': 0, 'content_block': start},
         {'type': 'content_block_delta', 'index': 0, 'delta': delta},
         {'type': 'content_block_stop', 'index': 0},
@@ -59,7 +59,7 @@ def message_stream(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> h
     return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
 
 
-def claude_error(status_code: int, message: str = 'failed', **headers: str) -> httpx2.Response:
+def build_claude_error_response(status_code: int, message: str = 'failed', **headers: str) -> httpx2.Response:
     return httpx2.Response(
         status_code,
         json={'type': 'error', 'error': {'type': 'invalid_request_error', 'message': message}},
@@ -67,7 +67,7 @@ def claude_error(status_code: int, message: str = 'failed', **headers: str) -> h
     )
 
 
-def refreshed_tokens_response(request: httpx2.Request) -> httpx2.Response:
+def build_refreshed_tokens_response(request: httpx2.Request) -> httpx2.Response:
     del request
     return httpx2.Response(
         200,
@@ -76,16 +76,16 @@ def refreshed_tokens_response(request: httpx2.Request) -> httpx2.Response:
 
 
 @asynccontextmanager
-async def claude_factory(
+async def open_claude_factory(
     backend: Handler,
     *,
     tokens: ClaudeTokens | None = None,
-    oauth: Handler = refreshed_tokens_response,
+    oauth: Handler = build_refreshed_tokens_response,
     identity: ClaudeCodeIdentity | None = None,
 ) -> AsyncGenerator[tuple[ClaudeSubscriptionModelFactory, MemoryClaudeTokenStore]]:
     store = MemoryClaudeTokenStore()
     await store.save(tokens or make_claude_tokens())
-    async with oauth_client(oauth) as client, ClaudeAuth(store=store, http_client=client) as auth:
+    async with create_oauth_client(oauth) as client, ClaudeAuth(store=store, http_client=client) as auth:
         factory = ClaudeSubscriptionModelFactory(
             auth=auth,
             backend_transport=httpx2.MockTransport(backend),

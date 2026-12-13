@@ -11,13 +11,13 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
-from ovid_core.adapters.starlette.conversation_tree import _tree_routes
+from ovid_core.adapters.starlette.conversation_tree import _build_tree_routes
 from ovid_core.adapters.starlette.http import (
     _apply_cors,
-    _error_response,
-    _model_response,
-    _request_payload,
-    request_context,
+    _build_error_response,
+    _build_model_response,
+    _read_request_payload,
+    build_request_context,
 )
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime.events import AgentEvent
@@ -30,7 +30,7 @@ from ovid_core.server.contracts import (
     ReadinessCallback,
     RequestContext,
 )
-from ovid_core.server.lifespan import _server_lifespan
+from ovid_core.server.lifespan import _run_server_lifespan
 from ovid_core.server.models import (
     AgentRunRequest,
     AgentRunResponse,
@@ -57,8 +57,8 @@ def create_starlette_app(
     runtime = _AgentServerRuntime(agents=agents, authorize=authorize, config=config, store=store)
     app = Starlette(
         routes=[
-            Route('/health', _health, methods=['GET']),
-            Route('/ready', partial(_ready, readiness=readiness), methods=['GET']),
+            Route('/health', _handle_health, methods=['GET']),
+            Route('/ready', partial(_handle_ready, readiness=readiness), methods=['GET']),
             Route('/agents/{agent_id:str}/events', partial(_stream, runtime=runtime, config=config), methods=['POST']),
             Route('/agents/{agent_id:str}/runs/{run_id:str}', partial(_cancel, runtime=runtime), methods=['DELETE']),
             Route(
@@ -66,10 +66,10 @@ def create_starlette_app(
                 partial(_steer, runtime=runtime, config=config),
                 methods=['POST'],
             ),
-            *_tree_routes(runtime, config),
+            *_build_tree_routes(runtime, config),
         ],
         lifespan=partial(
-            _lifespan,
+            _run_lifespan,
             runtime=runtime,
             startup=startup,
             shutdown=shutdown,
@@ -81,51 +81,51 @@ def create_starlette_app(
     return app
 
 
-async def _health(_: Request) -> Response:
-    return _model_response(HealthResponse(status='ok'))
+async def _handle_health(_: Request) -> Response:
+    return _build_model_response(HealthResponse(status='ok'))
 
 
-async def _ready(_: Request, *, readiness: ReadinessCallback | None) -> Response:
+async def _handle_ready(_: Request, *, readiness: ReadinessCallback | None) -> Response:
     is_ready = await readiness() if readiness is not None else True
     status = HTTPStatus.OK if is_ready else HTTPStatus.SERVICE_UNAVAILABLE
     payload = HealthResponse(status='ok' if is_ready else 'not_ready')
 
-    return _model_response(payload, status=status)
+    return _build_model_response(payload, status=status)
 
 
 async def _cancel(request: Request, *, runtime: _AgentServerRuntime) -> Response:
     try:
         run_id = RunId.model_validate(request.path_params['run_id'])
         agent_id = request.path_params['agent_id']
-        runtime.runs.cancel(run_id, agent_id, await runtime.principal(agent_id, request_context(request)))
+        runtime.runs.cancel(run_id, agent_id, await runtime.resolve_principal(agent_id, build_request_context(request)))
     except Exception as error:
-        return _error_response(error)
+        return _build_error_response(error)
     return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
 async def _steer(request: Request, *, runtime: _AgentServerRuntime, config: ServerConfig) -> Response:
     try:
         run_id = RunId.model_validate(request.path_params['run_id'])
-        payload = await _request_payload(request, config, RunSteerRequest)
+        payload = await _read_request_payload(request, config, RunSteerRequest)
         agent_id = request.path_params['agent_id']
-        caller = _PrincipalOwner(agent_id, await runtime.principal(agent_id, request_context(request)))
+        caller = _PrincipalOwner(agent_id, await runtime.resolve_principal(agent_id, build_request_context(request)))
         response = runtime.runs.steer(run_id, payload, caller)
     except Exception as error:
-        return _error_response(error)
-    return _model_response(response)
+        return _build_error_response(error)
+    return _build_model_response(response)
 
 
 async def _stream(request: Request, *, runtime: _AgentServerRuntime, config: ServerConfig) -> Response:
     try:
-        payload = await _request_payload(request, config, AgentRunRequest)
+        payload = await _read_request_payload(request, config, AgentRunRequest)
     except Exception as error:
-        return _error_response(error)
+        return _build_error_response(error)
 
-    events = _event_stream(
+    events = _stream_events(
         runtime=runtime,
         agent_id=request.path_params['agent_id'],
         payload=payload,
-        context=request_context(request),
+        context=build_request_context(request),
     )
 
     return StreamingResponse(
@@ -136,7 +136,7 @@ async def _stream(request: Request, *, runtime: _AgentServerRuntime, config: Ser
 
 
 @asynccontextmanager
-async def _lifespan(
+async def _run_lifespan(
     _: Starlette,
     *,
     runtime: _AgentServerRuntime,
@@ -144,7 +144,7 @@ async def _lifespan(
     shutdown: LifecycleCallback | None,
     shutdown_grace_seconds: int,
 ) -> AsyncGenerator[None]:
-    async with _server_lifespan(
+    async with _run_server_lifespan(
         startup=startup,
         shutdown=shutdown,
         shutdown_grace_seconds=shutdown_grace_seconds,
@@ -153,7 +153,7 @@ async def _lifespan(
         yield
 
 
-async def _event_stream(
+async def _stream_events(
     *,
     runtime: _AgentServerRuntime,
     agent_id: str,
@@ -165,11 +165,11 @@ async def _event_stream(
 
     async def produce(operation: _ActiveRun) -> None:
         try:
-            await runtime.events(
+            await runtime.send_run_events(
                 agent_id,
                 payload,
                 context,
-                send=partial(_run_frame, queue, disconnected),
+                send=partial(_queue_frame, queue, disconnected),
                 operation=operation,
             )
         finally:
@@ -186,7 +186,7 @@ async def _event_stream(
             await runtime.disconnect(operation)
 
 
-async def _run_frame(
+async def _queue_frame(
     queue: asyncio.Queue[str | None],
     disconnected: asyncio.Event,
     event: AgentEvent | AgentRunResponse | ServerErrorResponse,

@@ -18,7 +18,7 @@ from ovid_core.runtime import AgentEvent, ConversationId, DeferredRunResult, Run
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.tools import DeferredToolResume, InterruptedRunResume
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import RecordingTool, ScriptedModel
 
 
@@ -27,7 +27,7 @@ type Call = tuple[str, dict[str, JsonValue], str]
 EVENTS: TypeAdapter[AgentEvent] = TypeAdapter(AgentEvent)
 
 
-def task(
+def build_task_call(
     prompt: str = 'Read the file.', *, call_id: str = 'p1', resume: str | None = None, background: bool = False
 ) -> Call:
     arguments: dict[str, JsonValue] = {'profile': 'explore', 'prompt': prompt}
@@ -39,30 +39,30 @@ def task(
     return 'task', arguments, call_id
 
 
-def child_conversation(parent: ConversationId, call_id: str = 'p1') -> ConversationId:
+def get_child_conversation_id(parent: ConversationId, call_id: str = 'p1') -> ConversationId:
     return ConversationId(root=uuid5(parent.root, call_id))
 
 
-def last_return(parent: ScriptedModel) -> ToolReturnPart:
+def get_last_return(parent: ScriptedModel) -> ToolReturnPart:
     part = parent.requests[-1][-1].parts[0]
     assert isinstance(part, ToolReturnPart)
 
     return part
 
 
-def last_metadata(parent: ScriptedModel) -> ChildRunMetadata:
-    return ChildRunMetadata.model_validate(last_return(parent).metadata)
+def get_last_metadata(parent: ScriptedModel) -> ChildRunMetadata:
+    return ChildRunMetadata.model_validate(get_last_return(parent).metadata)
 
 
-def background_task(call_id: str = 'b1') -> Call:
-    return task(call_id=call_id, background=True)
+def build_background_task_call(call_id: str = 'b1') -> Call:
+    return build_task_call(call_id=call_id, background=True)
 
 
-def tool_results(request: list[ModelMessage]) -> dict[str, ToolReturnPart]:
+def get_tool_results(request: list[ModelMessage]) -> dict[str, ToolReturnPart]:
     return {part.tool_call_id: part for part in request[-1].parts if isinstance(part, ToolReturnPart)}
 
 
-async def next_event(events: AsyncIterator[CapabilityEvent], name: str) -> CapabilityEvent:
+async def wait_for_event(events: AsyncIterator[CapabilityEvent], name: str) -> CapabilityEvent:
     async for event in events:
         if event.event == name:
             return event
@@ -105,7 +105,7 @@ class ChildModel:
         self.running -= 1
         yield self.answer
 
-    def model(self) -> FunctionModel:
+    def build_model(self) -> FunctionModel:
         return FunctionModel(stream_function=self.stream, model_name='child')
 
 
@@ -131,7 +131,7 @@ class StepModel:
             for index, (name, args, call_id) in enumerate(step)
         }
 
-    def model(self) -> FunctionModel:
+    def build_model(self) -> FunctionModel:
         return FunctionModel(stream_function=self.stream, model_name='parent')
 
 
@@ -145,7 +145,7 @@ class ParentRun:
         return [event for event in self.events if isinstance(event, CapabilityEvent)]
 
 
-def background_runs(
+def create_background_runs(
     store: InMemoryConversationStore,
     *,
     report: ChildReport | None = None,
@@ -162,7 +162,7 @@ def background_runs(
     )
 
 
-async def child_agent(
+async def build_child_agent(
     parent: ScriptedModel | StepModel,
     child: ChildModel,
     store: InMemoryConversationStore,
@@ -175,7 +175,7 @@ async def child_agent(
     policy: AgentRunPolicy = AgentRunPolicy(),
     background: BackgroundChildRuns | None = None,
 ) -> OvidAgent[AgentDependencies, str]:
-    factory = agent_factory({'parent': parent.model(), 'child': child.model()})
+    factory = create_agent_factory({'parent': parent.build_model(), 'child': child.build_model()})
     child_definition = AgentDefinition[AgentDependencies, str](
         model=ModelRef(name='child'),
         deps_type=AgentDependencies,

@@ -16,7 +16,11 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
 from ovid_core import ProviderError
-from ovid_core.adapters.pydantic_ai import message_from_pydantic, message_to_pydantic, result_from_pydantic
+from ovid_core.adapters.pydantic_ai import (
+    convert_message_from_pydantic,
+    convert_message_to_pydantic,
+    convert_result_from_pydantic,
+)
 from ovid_core.messages import (
     AgentMessage,
     CompactionPart,
@@ -60,9 +64,9 @@ def test_request_message_adapter_round_trip() -> None:
         instructions='instruction',
     )
 
-    normalized = message_from_pydantic(upstream)
-    restored = message_to_pydantic(normalized)
-    normalized_again = message_from_pydantic(restored)
+    normalized = convert_message_from_pydantic(upstream)
+    restored = convert_message_to_pydantic(normalized)
+    normalized_again = convert_message_from_pydantic(restored)
 
     assert normalized_again == normalized
     assert tuple(type(part) for part in normalized.parts) == (
@@ -101,9 +105,9 @@ def test_response_message_adapter_round_trip_with_usage() -> None:
         conversation_id=str(CONVERSATION_ID),
     )
 
-    normalized = message_from_pydantic(upstream)
-    restored = message_to_pydantic(normalized)
-    normalized_again = message_from_pydantic(restored)
+    normalized = convert_message_from_pydantic(upstream)
+    restored = convert_message_to_pydantic(normalized)
+    normalized_again = convert_message_from_pydantic(restored)
 
     assert normalized_again == normalized
     assert tuple(type(part) for part in normalized.parts) == (
@@ -117,7 +121,7 @@ def test_response_message_adapter_round_trip_with_usage() -> None:
 
 
 def test_message_adapter_accepts_native_parts_and_rejects_invalid_identifiers_and_payloads() -> None:
-    native = message_from_pydantic(
+    native = convert_message_from_pydantic(
         ModelResponse(
             parts=(PydanticNativeToolCallPart('native', tool_call_id='native-1'),),
             usage=PydanticRequestUsage(input_tokens=1, output_tokens=1),
@@ -126,7 +130,7 @@ def test_message_adapter_accepts_native_parts_and_rejects_invalid_identifiers_an
 
     assert native.parts == (NativeToolCallPart(tool_name='native', tool_call_id='native-1'),)
     with pytest.raises(ProviderError, match='invalid message'):
-        message_from_pydantic(ModelRequest(parts=(), run_id='invalid'))
+        convert_message_from_pydantic(ModelRequest(parts=(), run_id='invalid'))
     corrupt_payloads = (
         AgentMessage(
             role='request',
@@ -141,13 +145,13 @@ def test_message_adapter_accepts_native_parts_and_rejects_invalid_identifiers_an
     )
     for corrupt_payload in corrupt_payloads:
         with pytest.raises(ProviderError, match='cannot be converted'):
-            message_to_pydantic(corrupt_payload)
+            convert_message_to_pydantic(corrupt_payload)
 
 
 def test_message_adapter_rejects_wrong_normalized_role_and_colliding_details() -> None:
     invalid_request = AgentMessage.model_construct(role='request', parts=(TextPart(content='wrong'),))
     with pytest.raises(ProviderError, match='cannot be converted'):
-        message_to_pydantic(invalid_request)
+        convert_message_to_pydantic(invalid_request)
 
     invalid_response = AgentMessage.model_construct(
         role='response',
@@ -156,7 +160,7 @@ def test_message_adapter_rejects_wrong_normalized_role_and_colliding_details() -
         timestamp=datetime.now(UTC),
     )
     with pytest.raises(ProviderError, match='cannot be converted'):
-        message_to_pydantic(invalid_response)
+        convert_message_to_pydantic(invalid_response)
 
     missing_timestamp = AgentMessage(
         role='response',
@@ -164,7 +168,7 @@ def test_message_adapter_rejects_wrong_normalized_role_and_colliding_details() -
         request_usage=RequestUsage(),
     )
     with pytest.raises(ProviderError, match='cannot be converted'):
-        message_to_pydantic(missing_timestamp)
+        convert_message_to_pydantic(missing_timestamp)
 
     duplicate_details = RequestUsage(
         provider_details={
@@ -179,13 +183,13 @@ def test_message_adapter_rejects_wrong_normalized_role_and_colliding_details() -
         timestamp=datetime.now(UTC),
     )
     with pytest.raises(ProviderError, match='cannot be converted'):
-        message_to_pydantic(invalid_details)
+        convert_message_to_pydantic(invalid_details)
 
 
 def test_real_pydantic_ai_result_maps_to_stable_serializable_values() -> None:
     upstream = Agent(TestModel()).run_sync('hello')
 
-    result = result_from_pydantic(upstream)
+    result = convert_result_from_pydantic(upstream)
     restored = type(result).model_validate_json(result.model_dump_json())
 
     assert restored == result
@@ -200,7 +204,7 @@ def test_result_adapter_redacts_invalid_metadata_errors() -> None:
     upstream = Agent(TestModel()).run_sync('hello', metadata={'api_key': 'secret'})
 
     with pytest.raises(ProviderError, match='invalid run result') as error:
-        result_from_pydantic(upstream)
+        convert_result_from_pydantic(upstream)
 
     assert isinstance(error.value.__cause__, ValidationError)
 

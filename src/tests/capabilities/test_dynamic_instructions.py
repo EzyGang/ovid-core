@@ -14,7 +14,7 @@ from ovid_core.errors import AgentRunError
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import RunContext
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import SafeTool
 
 
@@ -22,11 +22,11 @@ type Request = tuple[str | None, float | None]
 type Instructions = tuple[InstructionSource[AgentDependencies], ...]
 
 
-async def _later(ctx: RunContext[AgentDependencies]) -> str | None:
+async def _get_later_instruction(ctx: RunContext[AgentDependencies]) -> str | None:
     return 'Report now.' if ctx.run_step > 1 else None
 
 
-def _definition(
+def _build_definition(
     instructions: Instructions, contributions: CapabilityContributions[AgentDependencies]
 ) -> AgentDefinition[AgentDependencies, str]:
     return AgentDefinition[AgentDependencies, str](
@@ -39,7 +39,7 @@ def _definition(
     )
 
 
-def _two_steps(requests: list[Request]) -> FunctionModel:
+def _build_two_step_model(requests: list[Request]) -> FunctionModel:
     """Call the safe tool on the first request and answer on the second."""
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -60,8 +60,8 @@ async def _run(
     prepared_instructions: Instructions | None = None,
 ) -> list[Request]:
     requests: list[Request] = []
-    factory = agent_factory({'primary': _two_steps(requests)})
-    prepared = await factory.prepare(_definition(instructions, contributions))
+    factory = create_agent_factory({'primary': _build_two_step_model(requests)})
+    prepared = await factory.prepare(_build_definition(instructions, contributions))
     if prepared_instructions is not None:
         prepared = prepared.with_instructions(prepared_instructions)
     agent = factory.build_prepared(prepared)
@@ -81,11 +81,11 @@ async def test_capability_instruction_source_sees_each_run_step() -> None:
 
 
 async def test_async_instruction_source_is_awaited_and_none_contributes_nothing() -> None:
-    async def owner(ctx: RunContext[AgentDependencies]) -> str:
+    async def get_owner_instruction(ctx: RunContext[AgentDependencies]) -> str:
         return f'Work for {ctx.deps.prefix}.'
 
     contributions = CapabilityContributions[AgentDependencies](
-        instructions=('Static.', owner, lambda ctx: None, _later),
+        instructions=('Static.', get_owner_instruction, lambda ctx: None, _get_later_instruction),
     )
 
     requests = await _run(contributions=contributions)
@@ -97,10 +97,10 @@ async def test_async_instruction_source_is_awaited_and_none_contributes_nothing(
 
 
 async def test_model_settings_source_applies_only_on_targeted_steps() -> None:
-    def later_steps(ctx: RunContext[AgentDependencies]) -> CapabilityModelSettings | None:
+    def get_later_step_settings(ctx: RunContext[AgentDependencies]) -> CapabilityModelSettings | None:
         return CapabilityModelSettings(values={'temperature': 0.2}) if ctx.run_step > 1 else None
 
-    requests = await _run(contributions=CapabilityContributions(model_settings=later_steps))
+    requests = await _run(contributions=CapabilityContributions(model_settings=get_later_step_settings))
 
     assert [temperature for _, temperature in requests] == [None, 0.2]
 
@@ -123,17 +123,17 @@ async def test_agent_instruction_source_sees_each_run_step() -> None:
 
 
 async def test_prepared_definition_accepts_static_and_dynamic_instructions() -> None:
-    requests = await _run(instructions=('Replaced.',), prepared_instructions=('Rendered.', _later))
+    requests = await _run(instructions=('Replaced.',), prepared_instructions=('Rendered.', _get_later_instruction))
 
     assert [text for text, _ in requests] == ['Rendered.', 'Rendered.\n\nReport now.']
 
 
 async def test_failing_instruction_source_ends_run_with_normalized_error() -> None:
-    def broken(ctx: RunContext[AgentDependencies]) -> str:
+    def raise_broken_instruction(ctx: RunContext[AgentDependencies]) -> str:
         raise RuntimeError(f'private source detail {ctx.run_step}')
 
     with pytest.raises(AgentRunError, match='^Agent run failed$') as raised:
-        await _run(contributions=CapabilityContributions(instructions=(broken,)))
+        await _run(contributions=CapabilityContributions(instructions=(raise_broken_instruction,)))
 
     assert 'private' not in str(raised.value)
 
@@ -141,17 +141,17 @@ async def test_failing_instruction_source_ends_run_with_normalized_error() -> No
 def test_descriptor_counts_dynamic_sources_and_keeps_static_text() -> None:
     dynamic = BaseCapability[AgentDependencies](
         id='runtime',
-        contributions=CapabilityContributions(instructions=('Static.', lambda ctx: None, _later)),
+        contributions=CapabilityContributions(instructions=('Static.', lambda ctx: None, _get_later_instruction)),
     )
     static = BaseCapability[AgentDependencies](
         id='plain',
         contributions=CapabilityContributions(instructions=('Only.',)),
     )
 
-    described = dynamic.descriptor(source='caller')
+    described = dynamic.build_descriptor(source='caller')
 
     assert (described.instructions, described.dynamic_instructions) == (('Static.',), 2)
-    assert static.descriptor(source='caller').dynamic_instructions == 0
+    assert static.build_descriptor(source='caller').dynamic_instructions == 0
     assert AgentCapabilityDescriptor(id='manual', defer_loading=False, instructions=(), source='caller') == (
-        BaseCapability[None](id='manual').descriptor(source='caller')
+        BaseCapability[None](id='manual').build_descriptor(source='caller')
     )

@@ -32,5 +32,5 @@ class RequestBudgetCapability[Deps](BaseCapability[Deps]):
             raise ValueError('request budget wrap_up_prompt must not be blank')
 
     @classmethod
-    def serialization_name(cls) -> str:
+    def get_serialization_name(cls) -> str:
         return 'request_budget'

@@ -72,7 +72,7 @@ class _NothingPendingError(TransportError):
     pass
 
 
-def _server_error_from_exception(error: BaseException) -> ServerErrorResponse:
+def _build_server_error(error: BaseException) -> ServerErrorResponse:
     if isinstance(error, asyncio.CancelledError):
         return ServerErrorResponse(code='run_cancelled', message='Run cancelled')
 
@@ -86,12 +86,12 @@ def _server_error_from_exception(error: BaseException) -> ServerErrorResponse:
         return ServerErrorResponse(code='timeout', message='Request timed out')
 
     if isinstance(error, OvidCoreError):
-        return _ovid_error_response(error)
+        return _build_ovid_error_response(error)
 
     return ServerErrorResponse(code='internal_error', message='Internal server error')
 
 
-def _ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
+def _build_ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
     if isinstance(error, _UnknownAgentError):
         return ServerErrorResponse(code='agent_not_found', message='Agent was not found')
 

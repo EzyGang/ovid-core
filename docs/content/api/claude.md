@@ -23,14 +23,14 @@ Import `ClaudeAuth` from `ovid_core.claude`.
 It has the same shape as `CodexAuth`:
 
 - `ClaudeAuth(store=..., http_client=..., config=...)` uses an application store.
-- `ClaudeAuth.persistent(service='ovid-core.claude', account='default')` uses the system keyring.
-- `ClaudeAuth.ephemeral()` keeps the tokens in process memory.
+- `ClaudeAuth.create_persistent(service='ovid-core.claude', account='default')` uses the system keyring.
+- `ClaudeAuth.create_ephemeral()` keeps the tokens in process memory.
 
 Keep the service open while Claude models can make requests.
 The context manager closes only an HTTP client that the service created.
 
 ```python
-async with ClaudeAuth.persistent() as auth:
+async with ClaudeAuth.create_persistent() as auth:
     factory = ClaudeSubscriptionModelFactory(auth=auth)
 ```
 
@@ -128,7 +128,7 @@ class ClaudeTokenStore(Protocol):
     async def load(self) -> ClaudeTokens | None: ...
     async def save(self, tokens: ClaudeTokens) -> None: ...
     async def delete(self) -> None: ...
-    async def snapshot(self) -> ClaudeTokenSnapshot: ...
+    async def load_snapshot(self) -> ClaudeTokenSnapshot: ...
     async def compare_and_swap(self, expected_revision: int, tokens: ClaudeTokens) -> bool: ...
 ```
 
@@ -156,10 +156,10 @@ Import `ClaudeOAuthConfig` from `ovid_core.claude`.
 
 ## Provider registration
 
-`default_provider_registry` adds the provider `claude-subscription` with the label `Claude subscription` only when the application passes `claude=ClaudeProviderParts(...)`:
+`create_default_provider_registry` adds the provider `claude-subscription` with the label `Claude subscription` only when the application passes `claude=ClaudeProviderParts(...)`:
 
 ```python
-registry = default_provider_registry(
+registry = create_default_provider_registry(
     ...,
     claude=ClaudeProviderParts(auth=auth, store=token_store, model_factory=factory),
 )
@@ -176,8 +176,8 @@ A cancel at the warning ends the session with `cancelled`, and no login starts.
 A pasted value returns the final interaction of the login: `completed`, or `failed` with the reason `rejected` or `provider_error`.
 
 `excluded_provider_ids` can remove the provider.
-`claude_subscription_provider_definition` builds the same definition for a custom registry.
-`claude_browser_authentication_flow` and `claude_code_authentication_flow` build each flow for a custom definition.
+`create_claude_subscription_provider_definition` builds the same definition for a custom registry.
+`create_claude_browser_authentication_flow` and `create_claude_code_authentication_flow` build each flow for a custom definition.
 
 ## Subscription model factory
 
@@ -204,7 +204,7 @@ Each request of this client gets these changes:
 
 A `401` answer causes one forced token refresh and one more request.
 
-`await factory.provider_options()` reads `GET {api_base_url}/v1/models` and returns one `ModelProviderOption` with the value `claude-subscription`.
+`await factory.load_provider_options()` reads `GET {api_base_url}/v1/models` and returns one `ModelProviderOption` with the value `claude-subscription`.
 The factory keeps the list for the credential revision.
 A `401` or `403` answer raises `ClaudeAuthError`.
 Other failures return the known `anthropic` models of Pydantic AI.

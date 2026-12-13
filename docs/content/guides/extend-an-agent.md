@@ -56,7 +56,7 @@ The Pydantic AI adapter:
 1. The adapter publishes the argument schema to the model.
 2. The adapter validates model arguments as `ReadTextArgs`.
 3. The adapter sends run dependencies and identities through `ToolExecutionContext`.
-   The tool can send progress to the stream with `await context.progress(...)` and its own events with `await context.emit(...)`.
+   The tool can send progress to the stream with `await context.report_progress(...)` and its own events with `await context.emit(...)`.
 4. The adapter applies approval and timeout policy.
 5. The tool hooks run before and after the call.
 6. The adapter validates the returned `ToolResult`.
@@ -184,7 +184,7 @@ Follow these rules:
 - Put volatile text last. Put the capability with dynamic sources after stable capabilities, and put each source after the static strings of its capability.
 - Prefer values that stay the same during a run, such as the date or the working directory, over values that change on each step.
 - For text that changes during a run, use a Pydantic AI passthrough capability whose instruction function returns `InstructionPart(name=..., on_change='append')`. Pydantic AI then adds the change after the cached prompt and does not rewrite it.
-- Add `pydantic_ai_capability(WarnOnCacheBusts())` from `pydantic_ai_harness.warn_on_cache_busts` to get a warning when the cached prefix becomes shorter between requests.
+- Add `wrap_pydantic_ai_capability(WarnOnCacheBusts())` from `pydantic_ai_harness.warn_on_cache_busts` to get a warning when the cached prefix becomes shorter between requests.
 
 ## Add explicit Relay messaging
 For complete setup, automatic delivery, delegation, custom descriptions, and alternative connections, see
@@ -212,7 +212,7 @@ async def deliver_to_application(message: RelayMessage) -> RelayDisposition:
     return RelayDisposition.ACKNOWLEDGE if accepted else RelayDisposition.DEFER
 
 
-worker_connection = relay.connection(
+worker_connection = relay.create_connection(
     RelayIdentity(
         address=RelayAddress('worker'),
         display_name='Worker',
@@ -300,7 +300,7 @@ from ovid_core.tools.base import BaseTool, BaseToolset
 class TenantToolset(BaseToolset[AppDeps]):
     id = 'tenant-tools'
 
-    async def for_run(self, context: RunContext[AppDeps]) -> 'TenantToolset':
+    async def prepare_for_run(self, context: RunContext[AppDeps]) -> 'TenantToolset':
         await context.deps.operations.open(context.deps.tenant_id)
 
         return self
@@ -317,7 +317,7 @@ class TenantToolset(BaseToolset[AppDeps]):
 
 The toolset interface uses fully parameterized `Any` arguments because one toolset can contain different tools.
 
-Each tool keeps its precise argument and result models. `for_step` can return a different toolset for an agent-loop step.
+Each tool keeps its precise argument and result models. `prepare_for_step` can return a different toolset for an agent-loop step.
 
 Pass application toolsets through `AgentDefinition.toolsets`, or contribute them from a capability.
 
@@ -329,14 +329,14 @@ from ovid_core.tools import ToolResult
 
 
 class ToolAuditHook(BaseToolHook[AppDeps]):
-    async def before_tool(self, context, call: ToolCall) -> ToolDecision | None:
+    async def handle_before_tool(self, context, call: ToolCall) -> ToolDecision | None:
         if call.source == 'mcp' and call.tool_name.startswith('admin_'):
             return Deny(message='Admin tools are not available.')
 
         await context.run.deps.audit.started(run_id=str(context.run.run_id), tool_name=call.tool_name)
         return None
 
-    async def after_tool(self, context, call: ToolCall, result: ToolResult) -> ToolResult | None:
+    async def handle_after_tool(self, context, call: ToolCall, result: ToolResult) -> ToolResult | None:
         await context.run.deps.audit.completed(run_id=str(context.run.run_id), tool_name=call.tool_name)
         return None
 ```
@@ -348,12 +348,12 @@ Contribute them from one capability when they apply only to the tools of that ca
 
 A hook can change a call:
 
-- `before_tool` returns `Proceed`, `Deny`, or `RequireApproval` to replace the arguments, block the call, or ask for approval.
-- `after_tool` returns a `ToolResult` to replace the result.
-- `on_tool_error` returns a `ToolResult` to recover from a failure.
+- `handle_before_tool` returns `Proceed`, `Deny`, or `RequireApproval` to replace the arguments, block the call, or ask for approval.
+- `handle_after_tool` returns a `ToolResult` to replace the result.
+- `handle_tool_error` returns a `ToolResult` to recover from a failure.
 
 A hook that raises an exception does not let the call continue.
-An exception in `before_tool` denies the call.
+An exception in `handle_before_tool` denies the call.
 [Tool hooks](../api/extensions.md#tool-hooks) gives all rules.
 
 Hooks should avoid logging raw arguments or results when those values may contain user or secret content.
@@ -499,7 +499,7 @@ For an application tool, test:
 - Capability composition and collision behavior.
 
 A direct tool test can construct `ToolExecutionContext` with an Ovid `RunContext`. This test does not need a provider.
-Without `events`, `context.progress` and `context.emit` do nothing, so the test can run a tool that sends events.
+Without `events`, `context.report_progress` and `context.emit` do nothing, so the test can run a tool that sends events.
 
 Add one agent integration test when the contract depends on adapter execution or schema publication.
 

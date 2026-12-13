@@ -156,7 +156,7 @@ server = create_stdio_server(agents=agents, authorize=authorize, store=store, ba
 | Method | Effect |
 | --- | --- |
 | `subscribe()` | An async iterator of the service events from the time of the call. It ends when the service closes. |
-| `records(parent_conversation_id)` | The `BackgroundChildRecord` values of the conversation, in start order |
+| `list_records(parent_conversation_id)` | The `BackgroundChildRecord` values of the conversation, in start order |
 | `collect(parent_conversation_id, child_conversation_id, wait_seconds=0)` | The `ChildRunResult` of an ended child, or `None` when the child does not end within `wait_seconds` |
 | `cancel(child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
 | `cancel_all(parent_conversation_id)` | Cancel every running or waiting child of the conversation, and return the count |
@@ -263,7 +263,7 @@ Text and thinking deltas of a background child stay out of all streams.
 
 - The child journal is durable before each next step, as for a foreground child.
 - The `task` start result in the parent history is the durable record of the start.
-- The first `records`, `collect` or tool call for a parent conversation reads the starts from the parent history. The state and the output come from the last run of each child journal.
+- The first `list_records`, `collect` or tool call for a parent conversation reads the starts from the parent history. The state and the output come from the last run of each child journal.
 - A child with an open run is `lost`. A later `task` call with `resume` closes the lost run and continues the child.
 - A child that waits for an answer after a restart continues through a `task` call with `resume`.
 - The service does not send the reports again after a restart. A report in the pending queue at a crash is lost.

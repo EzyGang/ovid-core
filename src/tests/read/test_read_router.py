@@ -20,7 +20,7 @@ from tests.support.resource_consumer import (
     FakeScheme,
     FakeSheet,
     HandlerCapability,
-    mounted_read,
+    get_mounted_read,
     read_context,
     read_definition,
     read_factory,
@@ -74,10 +74,10 @@ async def test_line_selectors_become_the_window_and_drive_letters_stay_paths() -
     request = ResourceRequest()
     context = read_context()
 
-    single = router.target('C:\\x.txt:2', request, context.run)
-    span = router.target('file://notes.txt:2-3', request, context.run)
-    count = router.target('notes.txt:3+2', ResourceRequest(limit=1), context.run)
-    plain = router.target('C:\\x.txt', request, context.run)
+    single = router.resolve_target('C:\\x.txt:2', request, context.run)
+    span = router.resolve_target('file://notes.txt:2-3', request, context.run)
+    count = router.resolve_target('notes.txt:3+2', ResourceRequest(limit=1), context.run)
+    plain = router.resolve_target('C:\\x.txt', request, context.run)
 
     assert (single.url, single.request.offset, single.request.limit) == ('C:\\x.txt', 2, 1)
     assert (span.path, span.url, span.request.offset, span.request.limit) == ('file://notes.txt', 'notes.txt', 2, 2)
@@ -85,7 +85,7 @@ async def test_line_selectors_become_the_window_and_drive_letters_stay_paths() -
     assert (plain.url, plain.request) == ('C:\\x.txt', request)
     assert (await router.read(span, LIMITS, context)).text == 'b\nc\n'
     with pytest.raises(ResourceReadError, match='ends before it starts') as raised:
-        router.target('notes.txt:3-2', request, context.run)
+        router.resolve_target('notes.txt:3-2', request, context.run)
     assert raised.value.kind == 'unsupported'
 
 
@@ -94,7 +94,7 @@ async def test_opaque_and_none_selectors_pass_the_url_unchanged() -> None:
         schemes=(FakeScheme('mcp', 'mcp', spec=ResourceSpec(backing='virtual', selectors='opaque')),)
     )
 
-    target = router.target('MCP://server/item:12', ResourceRequest(), read_context().run)
+    target = router.resolve_target('MCP://server/item:12', ResourceRequest(), read_context().run)
 
     assert (target.scheme, target.url, target.request.offset) == ('mcp', 'MCP://server/item:12', None)
 
@@ -105,8 +105,8 @@ async def test_unknown_schemes_and_missing_formats_are_unsupported() -> None:
     context = read_context()
 
     with pytest.raises(ResourceReadError, match='No handler reads the `ftp` scheme'):
-        router.target('ftp://host/file', ResourceRequest(), context.run)
-    target = router.target('blob://x', ResourceRequest(), context.run)
+        router.resolve_target('ftp://host/file', ResourceRequest(), context.run)
+    target = router.resolve_target('blob://x', ResourceRequest(), context.run)
     with pytest.raises(ResourceReadError, match='No format handler reads `application/octet-stream`'):
         await router.read(target, LIMITS, context)
 
@@ -119,9 +119,9 @@ async def test_scheme_bytes_use_the_media_type_then_the_url_extension_then_detec
     router = ResourceRouter(schemes=(by_type, by_extension, by_content), formats=(pages,))
     context = read_context()
 
-    typed = await router.read(router.target('typed://a', ResourceRequest(), context.run), LIMITS, context)
-    named = await router.read(router.target('named://a.PDF', ResourceRequest(), context.run), LIMITS, context)
-    sniffed = await router.read(router.target('raw://a', ResourceRequest(), context.run), LIMITS, context)
+    typed = await router.read(router.resolve_target('typed://a', ResourceRequest(), context.run), LIMITS, context)
+    named = await router.read(router.resolve_target('named://a.PDF', ResourceRequest(), context.run), LIMITS, context)
+    sniffed = await router.read(router.resolve_target('raw://a', ResourceRequest(), context.run), LIMITS, context)
 
     assert (typed.text, typed.immutable, named.text, sniffed.text) == ('one\ntwo', True, 'one\ntwo', 'one\ntwo')
     assert [(source.name, source.media_type, source.size) for source in pages.calls] == [
@@ -141,10 +141,10 @@ async def test_detection_reads_only_the_sniff_bytes_of_a_lazy_source() -> None:
     wide_router = ResourceRouter(schemes=(wide,), formats=(FakePages(sniff_bytes=100_000),))
     context = read_context()
 
-    sniffed = await router.read(router.target('report', ResourceRequest(), context.run), LIMITS, context)
-    plain = await router.read(router.target('notes', ResourceRequest(), context.run), LIMITS, context)
-    large = router.target('huge', ResourceRequest(), context.run)
-    await wide_router.read(wide_router.target('notes', ResourceRequest(), context.run), LIMITS, context)
+    sniffed = await router.read(router.resolve_target('report', ResourceRequest(), context.run), LIMITS, context)
+    plain = await router.read(router.resolve_target('notes', ResourceRequest(), context.run), LIMITS, context)
+    large = router.resolve_target('huge', ResourceRequest(), context.run)
+    await wide_router.read(wide_router.resolve_target('notes', ResourceRequest(), context.run), LIMITS, context)
 
     assert sniffed.text == 'one\ntwo'
     assert files.streams['report'].bytes_read == 5 + len(PDF)
@@ -166,8 +166,8 @@ async def test_several_matching_formats_need_resource_prefer_with_the_joined_han
     preferred = ResourceRouter(schemes=(files,), formats=(pages, alternative), prefer={'alt.pages|pages': 'alt.pages'})
 
     with pytest.raises(ResourceReadError, match=r"`alt.pages`, `pages` all match `report`.*\['alt.pages\|pages'\]"):
-        await plain.read(plain.target('report', ResourceRequest(), context.run), LIMITS, context)
-    resource = await preferred.read(preferred.target('report', ResourceRequest(), context.run), LIMITS, context)
+        await plain.read(plain.resolve_target('report', ResourceRequest(), context.run), LIMITS, context)
+    resource = await preferred.read(preferred.resolve_target('report', ResourceRequest(), context.run), LIMITS, context)
 
     assert resource.text == 'one\ntwo'
     assert (len(alternative.calls), pages.calls) == (1, [])
@@ -181,8 +181,12 @@ async def test_formats_without_sniff_bytes_are_never_asked() -> None:
     alone_router = ResourceRouter(schemes=(alone,), formats=(sheet,))
     mixed_router = ResourceRouter(schemes=(mixed,), formats=(sheet, FakePages()))
 
-    first = await alone_router.read(alone_router.target('data', ResourceRequest(), context.run), LIMITS, context)
-    second = await mixed_router.read(mixed_router.target('data', ResourceRequest(), context.run), LIMITS, context)
+    first = await alone_router.read(
+        alone_router.resolve_target('data', ResourceRequest(), context.run), LIMITS, context
+    )
+    second = await mixed_router.read(
+        mixed_router.resolve_target('data', ResourceRequest(), context.run), LIMITS, context
+    )
 
     assert (first.text, second.text) == ('a,b', 'a,b')
     assert (alone.streams, sheet.heads) == ({}, [])
@@ -192,8 +196,8 @@ async def test_format_operations_must_be_declared() -> None:
     router = ResourceRouter(schemes=(FakeFiles({'a.pdf': PDF}),), formats=(FakePages(),))
     context = read_context()
 
-    outline = router.target('a.pdf', ResourceRequest(operation='outline'), context.run)
-    unknown = router.target('a.pdf', ResourceRequest(operation='tables'), context.run)
+    outline = router.resolve_target('a.pdf', ResourceRequest(operation='outline'), context.run)
+    unknown = router.resolve_target('a.pdf', ResourceRequest(operation='tables'), context.run)
 
     assert (await router.read(outline, LIMITS, context)).text == 'one\ntwo'
     with pytest.raises(ResourceReadError, match='The `pages` format has no operation `tables`'):
@@ -205,15 +209,15 @@ async def test_sources_give_a_head_without_consuming_the_data() -> None:
     streamed = ResourceSource(name='s', size=4, data=stream)
     in_memory = ResourceSource(name='m', size=4, data=b'data')
 
-    assert (await streamed.head(2), await streamed.read(), await streamed.read()) == (b'da', b'data', b'data')
+    assert (await streamed.read_head(2), await streamed.read(), await streamed.read()) == (b'da', b'data', b'data')
     assert stream.bytes_read == 6
-    assert (await in_memory.head(2), await in_memory.read()) == (b'da', b'data')
+    assert (await in_memory.read_head(2), await in_memory.read()) == (b'da', b'data')
 
 
 async def test_a_line_longer_than_the_text_cap_is_cut_inside_the_line() -> None:
     router = ResourceRouter(schemes=(FakeScheme('long', 'long', resource=Resource(text='abcdefghij\nnext\n')),))
     context = read_context()
-    target = router.target('long://a', ResourceRequest(), context.run)
+    target = router.resolve_target('long://a', ResourceRequest(), context.run)
 
     resource = await router.read(target, ResourceLimits(output_chars=4), context)
 
@@ -228,14 +232,14 @@ async def test_handlers_of_a_deferred_capability_follow_its_availability() -> No
     active = read_context()
 
     with pytest.raises(ResourceReadError, match='needs the capability `lazy`. Load it first.'):
-        router.target('lazy://a', ResourceRequest(), inactive.run)
-    target = router.target('lazy://a', ResourceRequest(), active.run)
+        router.resolve_target('lazy://a', ResourceRequest(), inactive.run)
+    target = router.resolve_target('lazy://a', ResourceRequest(), active.run)
     with pytest.raises(ResourceReadError, match='No format handler'):
         await router.read(target, LIMITS, replace(active, run=inactive.run))
 
     assert (await router.read(target, LIMITS, active)).text == 'one\ntwo'
-    assert router.instructions(inactive.run) is None
-    assert router.instructions(active.run) == (
+    assert router.build_instructions(inactive.run) is None
+    assert router.build_instructions(active.run) == (
         'The `read` tool reads local paths and these resource URLs:\n'
         '- `lazy://`: lazy docs\n'
         'The `read` tool renders these content formats:\n'
@@ -247,7 +251,7 @@ async def test_instructions_list_documented_schemes_only() -> None:
     documented = FakeScheme('docs', 'docs', doc='reads the docs')
     capability = HandlerCapability(schemes=(documented, FakeScheme('hidden', 'hidden')))
     prepared = await read_factory().prepare(read_definition(capability))
-    read = mounted_read(prepared)
+    read = get_mounted_read(prepared)
     instruction = read.contributions.instructions[0]
 
     assert not isinstance(instruction, str)

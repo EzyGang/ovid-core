@@ -12,7 +12,7 @@ from ovid_core.capabilities.base import AgentCapabilityDescriptor, AgentExtensio
 class _PydanticAICapabilityPort[Deps](BaseCapability[Deps]):
     source: AbstractCapability[Deps] = field(repr=False, compare=False, hash=False)
 
-    def descriptor(self, *, source: AgentExtensionSource) -> AgentCapabilityDescriptor:
+    def build_descriptor(self, *, source: AgentExtensionSource) -> AgentCapabilityDescriptor:
         instructions = self.source.get_instructions()
         if instructions is None:
             items = ()
@@ -24,11 +24,11 @@ class _PydanticAICapabilityPort[Deps](BaseCapability[Deps]):
             item if isinstance(item, str) else item.content for item in items if isinstance(item, str | InstructionPart)
         )
 
-        descriptor = super().descriptor(source=source)
+        descriptor = super().build_descriptor(source=source)
         return descriptor.model_copy(update={'instructions': static, 'dynamic_instructions': len(items) - len(static)})
 
 
-def pydantic_ai_capability[Deps](capability: AbstractCapability[Deps]) -> BaseCapability[Deps]:
+def wrap_pydantic_ai_capability[Deps](capability: AbstractCapability[Deps]) -> BaseCapability[Deps]:
     if not isinstance(capability, AbstractCapability):
         raise TypeError('capability must be a Pydantic AI AbstractCapability')
     if capability.id is not None and (not capability.id or capability.id != capability.id.strip()):
@@ -47,7 +47,7 @@ def pydantic_ai_capability[Deps](capability: AbstractCapability[Deps]) -> BaseCa
     )
 
 
-def _pydantic_ai_capability[Deps](capability: BaseCapability[Deps]) -> AbstractCapability[Deps] | None:
+def _unwrap_pydantic_ai_capability[Deps](capability: BaseCapability[Deps]) -> AbstractCapability[Deps] | None:
     if not isinstance(capability, _PydanticAICapabilityPort):
         return None
 

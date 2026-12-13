@@ -1,6 +1,6 @@
 from ovid_core.child_runs.models import ChildApproval, ChildPendingCall, ChildRunStore
 from ovid_core.errors import ToolApprovalRequired
-from ovid_core.messages.models import pending_tool_calls
+from ovid_core.messages.models import find_pending_tool_calls
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.tools.deferred import (
     DeferredToolAnswer,
@@ -16,22 +16,24 @@ from ovid_core.tools.deferred import (
 _PARENT_DENIAL = 'The parent run continued with a new prompt.'
 
 
-async def stored_answers(
+async def load_stored_answers(
     store: ChildRunStore,
     conversation_id: ConversationId,
     *,
     approved: bool,
 ) -> DeferredToolResume | None:
     record = await store.load_deferred_requests(conversation_id)
-    pending = {call.tool_call_id for call in pending_tool_calls(await store.load(conversation_id))}
+    pending = {call.tool_call_id for call in find_pending_tool_calls(await store.load(conversation_id))}
     calls = tuple(call for call in record.calls if call.tool_call_id in pending) if record is not None else ()
     if not calls:
         return None
 
-    return answered(DeferredToolRequests(calls=calls), approved=approved)
+    return answer_requests(DeferredToolRequests(calls=calls), approved=approved)
 
 
-def answered(requests: DeferredToolRequests, *, approved: bool, denial: str = _PARENT_DENIAL) -> DeferredToolResume:
+def answer_requests(
+    requests: DeferredToolRequests, *, approved: bool, denial: str = _PARENT_DENIAL
+) -> DeferredToolResume:
     return requests.resume(
         {call.tool_call_id: _answer(call, approved=approved, denial=denial) for call in requests.calls}
     )
@@ -46,7 +48,9 @@ def _answer(call: DeferredToolRequest, *, approved: bool, denial: str) -> Deferr
     return ToolCallDenied(message=denial)
 
 
-def child_approval(requests: DeferredToolRequests, *, conversation_id: ConversationId, profile: str) -> ChildApproval:
+def build_child_approval(
+    requests: DeferredToolRequests, *, conversation_id: ConversationId, profile: str
+) -> ChildApproval:
     calls = tuple(
         ChildPendingCall(
             tool_name=call.tool_name,
@@ -64,9 +68,9 @@ def child_approval(requests: DeferredToolRequests, *, conversation_id: Conversat
     )
 
 
-def approval_required(
+def build_approval_required(
     requests: DeferredToolRequests, *, conversation_id: ConversationId, profile: str
 ) -> ToolApprovalRequired:
-    approval = child_approval(requests, conversation_id=conversation_id, profile=profile)
+    approval = build_child_approval(requests, conversation_id=conversation_id, profile=profile)
 
     return ToolApprovalRequired(metadata={'child_run': approval.model_dump(mode='json')})

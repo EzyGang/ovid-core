@@ -14,14 +14,16 @@ from ovid_core.sessions import (
     SessionContext,
     SessionHookRunner,
 )
-from tests.support.session_consumer import RecordingSessionHook, prompt, session_context
+from tests.support.session_consumer import RecordingSessionHook, build_prompt, build_session_context
 
 
 class SlowSessionHook(BaseSessionHook):
-    async def on_session_start(self, context: SessionContext) -> None:
+    async def handle_session_start(self, context: SessionContext) -> None:
         await asyncio.sleep(1)
 
-    async def before_compact(self, context: SessionContext, request: CompactionRequest) -> CompactionDecision | None:
+    async def handle_before_compact(
+        self, context: SessionContext, request: CompactionRequest
+    ) -> CompactionDecision | None:
         await asyncio.sleep(1)
         return None
 
@@ -35,27 +37,30 @@ class Compactor:
         self.requests.append(request)
         if self.failure is not None:
             raise self.failure
-        return (prompt('summary'), *request.history[-1:])
+        return (build_prompt('summary'), *request.history[-1:])
 
 
 async def test_default_hook_observes_every_phase_and_changes_nothing() -> None:
     runner = SessionHookRunner((BaseSessionHook(),), timeout_seconds=1)
-    history = (prompt('one'),)
-    context = session_context(*history)
+    history = (build_prompt('one'),)
+    context = build_session_context(*history)
 
     async def fork(request: ForkRequest) -> ForkRequest:
         return request
 
-    await runner.on_session_start(context)
+    await runner.handle_session_start(context)
     forked = await runner.fork(context, ForkRequest(entry_id=None, mode='branch'), fork=fork)
     compacted = await runner.compact(context, CompactionRequest(history=history), compact=Compactor())
     with pytest.raises(RuntimeError, match='summary failed'):
         await runner.compact(
             context, CompactionRequest(history=history), compact=Compactor(failure=RuntimeError('summary failed'))
         )
-    await runner.on_session_shutdown(context, 'server_close')
+    await runner.handle_session_shutdown(context, 'server_close')
 
-    assert (forked, compacted) == (ForkRequest(entry_id=None, mode='branch'), (prompt('summary'), prompt('one')))
+    assert (forked, compacted) == (
+        ForkRequest(entry_id=None, mode='branch'),
+        (build_prompt('summary'), build_prompt('one')),
+    )
 
 
 async def test_first_cancel_wins_and_leaves_history_unchanged_without_after_compact() -> None:
@@ -66,11 +71,11 @@ async def test_first_cancel_wins_and_leaves_history_unchanged_without_after_comp
         RecordingSessionHook('b', events, compaction=cancel),
         RecordingSessionHook('c', events),
     )
-    history = (prompt('one'), prompt('two'))
+    history = (build_prompt('one'), build_prompt('two'))
     compactor = Compactor()
 
     result = await SessionHookRunner(hooks, timeout_seconds=1).compact(
-        session_context(*history), CompactionRequest(history=history), compact=compactor
+        build_session_context(*history), CompactionRequest(history=history), compact=compactor
     )
 
     assert result is cancel
@@ -80,20 +85,20 @@ async def test_first_cancel_wins_and_leaves_history_unchanged_without_after_comp
 
 async def test_history_and_instruction_overrides_reach_later_hooks_and_the_compaction() -> None:
     events: list[str] = []
-    override = (prompt('kept'), prompt('last'))
+    override = (build_prompt('kept'), build_prompt('last'))
     hooks = (
         RecordingSessionHook('a', events, compaction=CompactionDecision(history=override)),
         RecordingSessionHook('b', events, compaction=CompactionDecision(instructions='Keep the plan.')),
         RecordingSessionHook('c', events),
     )
-    history = (prompt('one'), prompt('two'), prompt('three'))
+    history = (build_prompt('one'), build_prompt('two'), build_prompt('three'))
     compactor = Compactor()
 
     result = await SessionHookRunner(hooks, timeout_seconds=1).compact(
-        session_context(*history), CompactionRequest(history=history, instructions='Be brief.'), compact=compactor
+        build_session_context(*history), CompactionRequest(history=history, instructions='Be brief.'), compact=compactor
     )
 
-    assert result == (prompt('summary'), prompt('last'))
+    assert result == (build_prompt('summary'), build_prompt('last'))
     assert compactor.requests == [CompactionRequest(history=override, instructions='Keep the plan.')]
     assert events == [
         'a:before_compact:one,two,three|Be brief.',
@@ -110,13 +115,13 @@ async def test_after_compact_failure_is_logged_and_does_not_fail_the_compaction(
 ) -> None:
     events: list[str] = []
     hooks = (RecordingSessionHook('a', events, failing=frozenset({'after_compact'})), RecordingSessionHook('b', events))
-    history = (prompt('one'), prompt('two'))
+    history = (build_prompt('one'), build_prompt('two'))
 
     result = await SessionHookRunner(hooks, timeout_seconds=1).compact(
-        session_context(*history), CompactionRequest(history=history), compact=Compactor()
+        build_session_context(*history), CompactionRequest(history=history), compact=Compactor()
     )
 
-    assert result == (prompt('summary'), prompt('two'))
+    assert result == (build_prompt('summary'), build_prompt('two'))
     assert events[-2:] == ['a:after_compact:one,two|None', 'b:after_compact:one,two|None']
     assert 'Session hook RecordingSessionHook failed during after_compact' in caplog.text
 
@@ -124,12 +129,12 @@ async def test_after_compact_failure_is_logged_and_does_not_fail_the_compaction(
 async def test_compaction_failure_notifies_hooks_and_raises_the_original_error() -> None:
     events: list[str] = []
     hooks = (RecordingSessionHook('a', events), RecordingSessionHook('b', events))
-    history = (prompt('one'),)
+    history = (build_prompt('one'),)
     failure = RuntimeError('summary failed')
 
     with pytest.raises(RuntimeError) as error:
         await SessionHookRunner(hooks, timeout_seconds=1).compact(
-            session_context(*history), CompactionRequest(history=history), compact=Compactor(failure=failure)
+            build_session_context(*history), CompactionRequest(history=history), compact=Compactor(failure=failure)
         )
 
     assert error.value is failure
@@ -142,14 +147,14 @@ async def test_before_compact_failure_fails_closed_without_compaction() -> None:
         RecordingSessionHook('a', events, failing=frozenset({'before_compact'})),
         RecordingSessionHook('b', events),
     )
-    history = (prompt('one'),)
+    history = (build_prompt('one'),)
     compactor = Compactor()
 
     with pytest.raises(
         SessionHookError, match='Session hook RecordingSessionHook failed during before_compact'
     ) as error:
         await SessionHookRunner(hooks, timeout_seconds=1).compact(
-            session_context(*history), CompactionRequest(history=history), compact=compactor
+            build_session_context(*history), CompactionRequest(history=history), compact=compactor
         )
 
     assert (error.value.hook, error.value.phase) == ('RecordingSessionHook', 'before_compact')
@@ -160,11 +165,11 @@ async def test_before_compact_failure_fails_closed_without_compaction() -> None:
 
 async def test_slow_hook_times_out_closed_for_a_gate_and_isolated_for_a_notification() -> None:
     runner = SessionHookRunner((SlowSessionHook(),), timeout_seconds=0.01)
-    history = (prompt('one'),)
+    history = (build_prompt('one'),)
 
-    await runner.on_session_start(session_context(*history))
+    await runner.handle_session_start(build_session_context(*history))
     with pytest.raises(SessionHookError) as error:
-        await runner.compact(session_context(*history), CompactionRequest(history=history), compact=Compactor())
+        await runner.compact(build_session_context(*history), CompactionRequest(history=history), compact=Compactor())
 
     assert error.value.phase == 'before_compact'
     assert isinstance(error.value.__cause__, TimeoutError)
@@ -188,8 +193,8 @@ async def test_fork_runs_after_the_hooks_unless_a_hook_cancels_it() -> None:
         (RecordingSessionHook('c', events, fork=cancel), RecordingSessionHook('d', events)), timeout_seconds=1
     )
 
-    assert await allowed.fork(session_context(), branch, fork=fork) == 'fork-branch'
-    assert await denied.fork(session_context(), fork_root, fork=fork) is cancel
+    assert await allowed.fork(build_session_context(), branch, fork=fork) == 'fork-branch'
+    assert await denied.fork(build_session_context(), fork_root, fork=fork) is cancel
     assert forks == [branch]
     assert events == [
         f'a:before_fork:branch:{branch.entry_id}',
@@ -206,7 +211,7 @@ async def test_before_fork_failure_fails_closed() -> None:
 
     with pytest.raises(SessionHookError) as error:
         await SessionHookRunner((hook,), timeout_seconds=1).fork(
-            session_context(), ForkRequest(entry_id=None, mode='fork'), fork=fork
+            build_session_context(), ForkRequest(entry_id=None, mode='fork'), fork=fork
         )
 
     assert error.value.phase == 'before_fork'
@@ -220,10 +225,10 @@ async def test_start_runs_in_order_and_shutdown_in_reverse_order_past_failures()
         RecordingSessionHook('c', events),
     )
     runner = SessionHookRunner(hooks, timeout_seconds=1)
-    context = session_context(prompt('one'))
+    context = build_session_context(build_prompt('one'))
 
-    await runner.on_session_start(context)
-    await runner.on_session_shutdown(context, 'server_close')
+    await runner.handle_session_start(context)
+    await runner.handle_session_shutdown(context, 'server_close')
 
     assert events == [
         'a:start:1',

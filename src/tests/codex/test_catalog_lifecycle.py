@@ -17,20 +17,22 @@ async def test_provider_catalog_observes_replacement_and_disconnect() -> None:
     second = make_codex_tokens(suffix='replacement')
     await store.save(first)
 
-    def backend(request: httpx2.Request) -> httpx2.Response:
+    def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         model = (
             'first' if request.headers['authorization'].endswith(first.access_token.get_secret_value()) else 'second'
         )
         return httpx2.Response(200, json={'models': [{'slug': model, 'base_instructions': model}]})
 
     async with CodexAuth(store=store) as auth:
-        factory = CodexSubscriptionModelFactory(auth=auth, backend_transport=httpx2.MockTransport(backend))
-        assert tuple(model.value for model in (await factory.provider_options()).models) == ('first',)
+        factory = CodexSubscriptionModelFactory(
+            auth=auth, backend_transport=httpx2.MockTransport(handle_backend_request)
+        )
+        assert tuple(model.value for model in (await factory.load_provider_options()).models) == ('first',)
         await store.save(second)
-        assert tuple(model.value for model in (await factory.provider_options()).models) == ('second',)
+        assert tuple(model.value for model in (await factory.load_provider_options()).models) == ('second',)
         await store.delete()
         with pytest.raises(CodexAuthError):
-            await factory.provider_options()
+            await factory.load_provider_options()
 
 
 async def test_model_activation_auth_failure_recovers_after_credential_replacement() -> None:
@@ -38,19 +40,21 @@ async def test_model_activation_auth_failure_recovers_after_credential_replaceme
     await store.save(make_codex_tokens())
     rejected = True
 
-    def backend(_request: httpx2.Request) -> httpx2.Response:
+    def handle_backend_request(_request: httpx2.Request) -> httpx2.Response:
         if rejected:
             return httpx2.Response(403, json={'error': 'provider-secret'})
         return httpx2.Response(200, json={'models': [{'slug': 'gpt-5', 'base_instructions': 'Instructions'}]})
 
     async with CodexAuth(store=store) as auth:
-        factory = CodexSubscriptionModelFactory(auth=auth, backend_transport=httpx2.MockTransport(backend))
+        factory = CodexSubscriptionModelFactory(
+            auth=auth, backend_transport=httpx2.MockTransport(handle_backend_request)
+        )
         with pytest.raises(CodexAuthError) as failure:
             await factory.build(model_id='primary', config=ModelConfig(provider='codex-subscription', model='gpt-5'))
         assert 'provider-secret' not in repr(failure.value)
         rejected = False
         await store.save(make_codex_tokens(suffix='replacement'))
-        assert tuple(model.value for model in (await factory.provider_options()).models) == ('gpt-5',)
+        assert tuple(model.value for model in (await factory.load_provider_options()).models) == ('gpt-5',)
 
 
 async def test_cancelled_activation_can_be_retried_without_a_cached_failure() -> None:
@@ -59,13 +63,15 @@ async def test_cancelled_activation_can_be_retried_without_a_cached_failure() ->
     started = asyncio.Event()
     release = asyncio.Event()
 
-    async def backend(_request: httpx2.Request) -> httpx2.Response:
+    async def handle_backend_request(_request: httpx2.Request) -> httpx2.Response:
         started.set()
         await release.wait()
         return httpx2.Response(200, json={'models': [{'slug': 'gpt-5', 'base_instructions': 'Instructions'}]})
 
     async with CodexAuth(store=store) as auth:
-        factory = CodexSubscriptionModelFactory(auth=auth, backend_transport=httpx2.MockTransport(backend))
+        factory = CodexSubscriptionModelFactory(
+            auth=auth, backend_transport=httpx2.MockTransport(handle_backend_request)
+        )
         activation = asyncio.create_task(
             factory.build(model_id='primary', config=ModelConfig(provider='codex-subscription', model='gpt-5'))
         )
@@ -74,4 +80,4 @@ async def test_cancelled_activation_can_be_retried_without_a_cached_failure() ->
         with pytest.raises(asyncio.CancelledError):
             await activation
         release.set()
-        assert tuple(model.value for model in (await factory.provider_options()).models) == ('gpt-5',)
+        assert tuple(model.value for model in (await factory.load_provider_options()).models) == ('gpt-5',)

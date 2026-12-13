@@ -12,8 +12,11 @@ from pydantic_ai.messages import ThinkingPart as PydanticThinkingPart
 from pydantic_ai.messages import ToolCallPart as PydanticToolCallPart
 from pydantic_core import to_jsonable_python
 
-from ovid_core.adapters.pydantic_ai._request_parts import compaction_part_to_pydantic
-from ovid_core.adapters.pydantic_ai._user_content import binary_content_from_pydantic, binary_content_to_pydantic
+from ovid_core.adapters.pydantic_ai._request_parts import convert_compaction_part_to_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import (
+    convert_binary_content_from_pydantic,
+    convert_binary_content_to_pydantic,
+)
 from ovid_core.messages.models import (
     CapabilityLoadCallPart,
     CompactionPart,
@@ -35,7 +38,7 @@ _RESPONSE_PART_ADAPTER = TypeAdapter[ModelResponsePart](
 )
 
 
-def response_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
+def convert_response_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
     if isinstance(value, PydanticTextPart):
         return TextPart(content=value.content)
     if isinstance(value, PydanticThinkingPart):
@@ -44,27 +47,27 @@ def response_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
             id=value.id,
             signature=value.signature,
             provider_name=value.provider_name,
-            provider_details=_provider_details(value.provider_details),
+            provider_details=_convert_provider_details(value.provider_details),
         )
     if isinstance(value, PydanticCompactionPart):
         return CompactionPart(
             content=value.content,
             id=value.id,
             provider_name=value.provider_name,
-            provider_details=_provider_details(value.provider_details),
+            provider_details=_convert_provider_details(value.provider_details),
         )
     if isinstance(value, PydanticCapabilityLoadCallPart):
         if value.capability_id is None:
-            return opaque_response_part(value)
+            return build_opaque_response_part(value)
 
         return CapabilityLoadCallPart(capability_id=value.capability_id, tool_call_id=value.tool_call_id)
     if isinstance(value, PydanticToolCallPart):
         return ToolCallPart(tool_name=value.tool_name, arguments=value.args, tool_call_id=value.tool_call_id)
 
-    return _provider_part_from_pydantic(value)
+    return _convert_provider_part_from_pydantic(value)
 
 
-def response_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
+def convert_response_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
     if isinstance(value, TextPart):
         return PydanticTextPart(value.content)
     if isinstance(value, ThinkingPart):
@@ -76,7 +79,7 @@ def response_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
             provider_details=value.provider_details,
         )
     if isinstance(value, CompactionPart):
-        return compaction_part_to_pydantic(value)
+        return convert_compaction_part_to_pydantic(value)
     if isinstance(value, CapabilityLoadCallPart):
         return PydanticCapabilityLoadCallPart(
             args={'id': value.capability_id},
@@ -85,10 +88,10 @@ def response_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
     if isinstance(value, ToolCallPart):
         return PydanticToolCallPart(value.tool_name, value.arguments, value.tool_call_id)
 
-    return _provider_part_to_pydantic(value)
+    return _convert_provider_part_to_pydantic(value)
 
 
-def _provider_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
+def _convert_provider_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
     if isinstance(value, PydanticNativeToolCallPart):
         return NativeToolCallPart(
             tool_name=value.tool_name,
@@ -97,23 +100,23 @@ def _provider_part_from_pydantic(value: ModelResponsePart) -> MessagePart:
             tool_kind=value.tool_kind,
             id=value.id,
             provider_name=value.provider_name,
-            provider_details=_provider_details(value.provider_details),
+            provider_details=_convert_provider_details(value.provider_details),
         )
     if isinstance(value, PydanticFilePart):
         return FilePart(
-            content=binary_content_from_pydantic(value.content),
+            content=convert_binary_content_from_pydantic(value.content),
             id=value.id,
             provider_name=value.provider_name,
-            provider_details=_provider_details(value.provider_details),
+            provider_details=_convert_provider_details(value.provider_details),
         )
 
     if not isinstance(value, PydanticNativeToolReturnPart):
-        return opaque_response_part(value)
+        return build_opaque_response_part(value)
 
-    return native_tool_return_from_pydantic(value)
+    return convert_native_tool_return_from_pydantic(value)
 
 
-def native_tool_return_from_pydantic(value: PydanticNativeToolReturnPart) -> NativeToolReturnPart:
+def convert_native_tool_return_from_pydantic(value: PydanticNativeToolReturnPart) -> NativeToolReturnPart:
     payload = _RESPONSE_PART_ADAPTER.dump_python(value, mode='json')
 
     return NativeToolReturnPart(
@@ -129,11 +132,11 @@ def native_tool_return_from_pydantic(value: PydanticNativeToolReturnPart) -> Nat
     )
 
 
-def opaque_response_part(value: ModelResponsePart) -> OpaqueResponsePart:
+def build_opaque_response_part(value: ModelResponsePart) -> OpaqueResponsePart:
     return OpaqueResponsePart(part_kind=value.part_kind, payload=_RESPONSE_PART_ADAPTER.dump_python(value, mode='json'))
 
 
-def _provider_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
+def _convert_provider_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
     if isinstance(value, NativeToolCallPart):
         return _RESPONSE_PART_ADAPTER.validate_python(
             {
@@ -156,7 +159,7 @@ def _provider_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
         )
     if isinstance(value, FilePart):
         return PydanticFilePart(
-            content=binary_content_to_pydantic(value.content),
+            content=convert_binary_content_to_pydantic(value.content),
             id=value.id,
             provider_name=value.provider_name,
             provider_details=value.provider_details,
@@ -167,5 +170,5 @@ def _provider_part_to_pydantic(value: MessagePart) -> ModelResponsePart:
     raise ValueError('normalized part is not valid in a response')
 
 
-def _provider_details(value: dict[str, Any] | None) -> dict[str, JsonValue] | None:
+def _convert_provider_details(value: dict[str, Any] | None) -> dict[str, JsonValue] | None:
     return _PROVIDER_DETAILS_ADAPTER.validate_python(to_jsonable_python(value))

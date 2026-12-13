@@ -12,14 +12,14 @@ from ovid_core.adapters.pydantic_ai.ag_ui import AGUIAuthorityError, AGUINativeE
 from ovid_core.adapters.starlette.http import (
     ClientAuthorityError,
     _apply_cors,
-    _error_response,
+    _build_error_response,
+    build_request_context,
     read_json_body,
-    request_context,
 )
 from ovid_core.persistence import ConversationStore
 from ovid_core.runs.commits import _persist_result, _start_commit, _wait_for_commit
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, RequestContext
-from ovid_core.server.conversations import _stopped_partial
+from ovid_core.server.conversations import _build_stopped_partial
 from ovid_core.server.models import ServerConfig
 from ovid_core.server.runtime import _AgentServerRuntime
 
@@ -62,31 +62,31 @@ async def _run(
             timeout_seconds=config.request_timeout_seconds,
         )
         integration = PydanticAIAGUIRun(
-            agent=runtime.agent(agent_id),
+            agent=runtime.get_agent(agent_id),
             agent_id=agent_id,
             body=body,
             accept=request.headers.get('accept'),
         )
     except AGUIAuthorityError:
-        return _error_response(ClientAuthorityError())
+        return _build_error_response(ClientAuthorityError())
     except Exception as error:
-        return _error_response(error)
+        return _build_error_response(error)
 
-    native_events = _native_events(
+    native_events = _stream_native_events(
         runtime=runtime,
         integration=integration,
         agent_id=agent_id,
-        context=request_context(request),
+        context=build_request_context(request),
         store=store,
         config=config,
     )
 
-    return integration.streaming_response(
+    return integration.build_streaming_response(
         integration.stream(native_events, on_complete=partial(_persist_result, store, journal=None))
     )
 
 
-async def _native_events[Deps, Output](
+async def _stream_native_events[Deps, Output](
     *,
     runtime: _AgentServerRuntime,
     integration: PydanticAIAGUIRun[Deps, Output],
@@ -95,15 +95,15 @@ async def _native_events[Deps, Output](
     store: ConversationStore | None,
     config: ServerConfig,
 ) -> AsyncIterator[AGUINativeEvent]:
-    async with runtime.session(agent_id, integration.conversation_id, context) as session:
+    async with runtime.open_session(agent_id, integration.conversation_id, context) as session:
         try:
-            async for event in integration.native_stream(
+            async for event in integration.stream_native_events(
                 deps=session.deps,
                 messages=session.messages,
                 conversation_id=session.conversation_id,
             ):
                 yield event
         except (Exception, asyncio.CancelledError) as error:
-            partial = _stopped_partial(integration.partial(), error, session.deadline)
+            partial = _build_stopped_partial(integration.get_partial(), error, session.deadline)
             await _wait_for_commit(_start_commit(store, partial, journal=None), config.shutdown_grace_seconds)
             raise

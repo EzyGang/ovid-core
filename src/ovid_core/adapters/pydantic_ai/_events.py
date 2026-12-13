@@ -5,7 +5,7 @@ from pydantic import JsonValue
 from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai.messages import CapabilityEvent, CustomEvent
 
-from ovid_core.adapters.pydantic_ai._user_content import enqueue_content_to_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import convert_enqueue_content_to_pydantic
 from ovid_core.messages.content import UserContent
 from ovid_core.tools.base import EnqueuePriority
 
@@ -63,7 +63,7 @@ class PydanticAIToolEvents[Deps]:
     capability_id: str | None
     deferred_capability_id: str | None
 
-    async def progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
+    async def report_progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
         event_type = OvidCapabilityToolProgress if self._capability_owned else OvidToolProgress
         await self.ctx.emit(event_type(message=message, progress=progress, detail=data))
 
@@ -72,7 +72,7 @@ class PydanticAIToolEvents[Deps]:
         await self.ctx.emit(event_type(event=event, payload=payload, owner_capability_id=self.capability_id))
 
     def enqueue(self, content: str | Sequence[UserContent], *, priority: EnqueuePriority) -> str | None:
-        return self.ctx.enqueue(*enqueue_content_to_pydantic(content), priority=priority)
+        return self.ctx.enqueue(*convert_enqueue_content_to_pydantic(content), priority=priority)
 
     @property
     def _capability_owned(self) -> bool:

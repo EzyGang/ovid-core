@@ -6,7 +6,7 @@ from ovid_core.server.contracts import LifecycleCallback
 
 
 @asynccontextmanager
-async def _server_lifespan(
+async def _run_server_lifespan(
     *,
     startup: LifecycleCallback | None,
     shutdown: LifecycleCallback | None,

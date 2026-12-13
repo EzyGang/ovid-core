@@ -13,9 +13,9 @@ from ovid_core.messages import AgentMessage, ToolReturnPart
 from ovid_core.routing import ModelRef
 from ovid_core.server import AgentRegistration
 from ovid_core.tools import BaseTool, ToolApproval, ToolExecutionContext, ToolResult
-from tests.server.server_helpers import dependencies
+from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 class ValueArguments(BaseModel):
@@ -81,10 +81,10 @@ class EventHook(BaseToolHook[AgentDependencies]):
     def __init__(self) -> None:
         self.events: list[str] = []
 
-    async def before_tool(self, context: ToolExecutionContext[AgentDependencies], call: ToolCall) -> None:
+    async def handle_before_tool(self, context: ToolExecutionContext[AgentDependencies], call: ToolCall) -> None:
         self.events.append(f'before:{call.tool_id}:{context.approved}')
 
-    async def after_tool(
+    async def handle_after_tool(
         self,
         context: ToolExecutionContext[AgentDependencies],
         call: ToolCall,
@@ -93,7 +93,7 @@ class EventHook(BaseToolHook[AgentDependencies]):
         del result
         self.events.append(f'after:{call.tool_id}:{context.approved}')
 
-    async def on_tool_error(
+    async def handle_tool_error(
         self,
         context: ToolExecutionContext[AgentDependencies],
         call: ToolCall,
@@ -110,21 +110,21 @@ class ScriptedModel:
         self.calls = calls
         self.requests: list[list[ModelMessage]] = []
 
-    def _calls_tools(self, messages: list[ModelMessage]) -> bool:
+    def _has_tool_calls(self, messages: list[ModelMessage]) -> bool:
         self.requests.append(messages)
 
         return bool(self.calls) and not any(isinstance(message, ModelResponse) for message in messages)
 
     def respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del info
-        if self._calls_tools(messages):
+        if self._has_tool_calls(messages):
             return ModelResponse(parts=[ToolCallPart(name, args, call_id) for name, args, call_id in self.calls])
 
         return ModelResponse(parts=[TextPart('done')])
 
     async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
         del info
-        if self._calls_tools(messages):
+        if self._has_tool_calls(messages):
             yield {
                 index: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call_id)
                 for index, (name, args, call_id) in enumerate(self.calls)
@@ -133,11 +133,11 @@ class ScriptedModel:
 
         yield 'done'
 
-    def model(self) -> FunctionModel:
+    def build_model(self) -> FunctionModel:
         return FunctionModel(function=self.respond, stream_function=self.stream, model_name='scripted')
 
 
-async def deferred_agent(
+async def build_deferred_agent(
     model: ScriptedModel,
     tools: Sequence[RecordingTool],
     *,
@@ -157,22 +157,22 @@ async def deferred_agent(
         tool_approval=tool_approval,
     )
 
-    return await agent_factory({'primary': model.model()}).build(definition)
+    return await create_agent_factory({'primary': model.build_model()}).build(definition)
 
 
-async def deferred_registration(
+async def build_deferred_registration(
     model: ScriptedModel,
     tools: Sequence[RecordingTool],
 ) -> AgentRegistration[AgentDependencies, str]:
     return AgentRegistration(
         id='writer',
         description='Write with tools.',
-        agent=await deferred_agent(model, tools),
-        dependencies=dependencies,
+        agent=await build_deferred_agent(model, tools),
+        dependencies=build_dependencies,
     )
 
 
-def tool_returns(messages: Sequence[AgentMessage]) -> list[tuple[str, str, JsonValue]]:
+def get_tool_returns(messages: Sequence[AgentMessage]) -> list[tuple[str, str, JsonValue]]:
     return [
         (part.tool_call_id, part.outcome, part.content)
         for message in messages

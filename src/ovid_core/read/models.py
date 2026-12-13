@@ -89,7 +89,7 @@ class ResourceStream(Protocol):
     """Read the bytes of one source lazily. Creating the stream must not read the source."""
 
     @abstractmethod
-    async def head(self, size: int) -> bytes:
+    async def read_head(self, size: int) -> bytes:
         """Return at most `size` bytes from the start without reading the rest of the source."""
 
     @abstractmethod
@@ -106,12 +106,12 @@ class ResourceSource:
         self.media_type = media_type
         self._data = data
 
-    async def head(self, size: int) -> bytes:
+    async def read_head(self, size: int) -> bytes:
         """Return at most `size` bytes from the start. A later `read()` still returns all bytes."""
         if isinstance(self._data, bytes):
             return self._data[:size]
 
-        return await self._data.head(size)
+        return await self._data.read_head(size)
 
     async def read(self) -> bytes:
         """Return all bytes. The first call reads a stream, and later calls return the same bytes."""

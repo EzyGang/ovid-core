@@ -16,7 +16,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
 from ovid_core.adapters.pydantic_ai._codex_http import _CodexHttpxAuth, _RedactingTransport
-from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, subscription_provider_option
+from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, build_subscription_provider_option
 from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _get_capabilities
 from ovid_core.codex.auth import CodexAuth
 from ovid_core.codex.catalog import CodexInstructionCatalog, load_instruction_catalog
@@ -46,30 +46,30 @@ class CodexSubscriptionModelFactory:
         self._instruction_revision: int | None = None
         self._instruction_lock = asyncio.Lock()
 
-    async def provider_options(self) -> ModelProviderOption:
+    async def load_provider_options(self) -> ModelProviderOption:
         auth = _CodexHttpxAuth(self._auth)
         transport = _RedactingTransport(self._backend_transport or httpx2.AsyncHTTPTransport())
         async with httpx2.AsyncClient(auth=auth, transport=transport) as http_client:
-            catalog = await self._catalog(http_client=http_client)
+            catalog = await self._load_catalog(http_client=http_client)
 
-        model_names = sorted(set(catalog.model_names()))
+        model_names = sorted(set(catalog.get_model_names()))
         if not model_names:
             raise ModelResolutionError('Codex subscription model catalog is unavailable')
 
-        return subscription_provider_option(_PROVIDER, model_names)
+        return build_subscription_provider_option(_PROVIDER, model_names)
 
-    async def _model_details_for(
+    async def _get_model_details(
         self,
         *,
         http_client: httpx2.AsyncClient,
         model_name: str,
     ) -> tuple[str, int | None]:
-        catalog = await self._catalog(http_client=http_client)
-        return catalog.instructions_for(model_name), catalog.context_window_for(model_name)
+        catalog = await self._load_catalog(http_client=http_client)
+        return catalog.get_instructions(model_name), catalog.get_context_window(model_name)
 
-    async def _catalog(self, *, http_client: httpx2.AsyncClient) -> CodexInstructionCatalog:
+    async def _load_catalog(self, *, http_client: httpx2.AsyncClient) -> CodexInstructionCatalog:
         async with self._instruction_lock:
-            revision = await self._auth._credential_revision()
+            revision = await self._auth._get_credential_revision()
             catalog = self._instruction_catalog
             if catalog is None or revision != self._instruction_revision:
                 catalog = await load_instruction_catalog(
@@ -90,7 +90,7 @@ class CodexSubscriptionModelFactory:
             auth = _CodexHttpxAuth(self._auth)
             transport = _RedactingTransport(self._backend_transport or httpx2.AsyncHTTPTransport())
             http_client = httpx2.AsyncClient(auth=auth, transport=transport)
-            base_instructions, context_window = await self._model_details_for(
+            base_instructions, context_window = await self._get_model_details(
                 http_client=http_client,
                 model_name=config.model,
             )
@@ -105,8 +105,8 @@ class CodexSubscriptionModelFactory:
             runtime = _CodexResponsesModel(
                 config.model,
                 provider=provider,
-                profile=_codex_profile(config.model),
-                settings=_stateless_settings(cast(ModelSettings, config.settings)),
+                profile=_build_codex_profile(config.model),
+                settings=_build_stateless_settings(cast(ModelSettings, config.settings)),
                 base_instructions=base_instructions,
             )
 
@@ -165,7 +165,7 @@ class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        settings = _stateless_settings(model_settings)
+        settings = _build_stateless_settings(model_settings)
         async with super().request_stream(messages, settings, model_request_parameters) as stream:
             async for _event in stream:
                 pass
@@ -180,7 +180,7 @@ class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        settings = _stateless_settings(model_settings)
+        settings = _build_stateless_settings(model_settings)
         async with super().request_stream(
             messages,
             settings,
@@ -195,13 +195,13 @@ def _validate_settings(settings: dict[str, JsonValue]) -> None:
         raise ModelResolutionError('Codex subscription models require stateless Responses API settings')
 
 
-def _stateless_settings(settings: ModelSettings | None) -> OpenAIResponsesModelSettings:
+def _build_stateless_settings(settings: ModelSettings | None) -> OpenAIResponsesModelSettings:
     required = cast(ModelSettings, OpenAIResponsesModelSettings(openai_store=False))
 
     return cast(OpenAIResponsesModelSettings, merge_model_settings(settings, required))
 
 
-def _codex_profile(model_name: str) -> OpenAIModelProfile:
+def _build_codex_profile(model_name: str) -> OpenAIModelProfile:
     profile = cast(OpenAIModelProfile, openai_model_profile(model_name))
     profile['openai_system_prompt_role'] = 'developer'
 

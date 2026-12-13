@@ -9,13 +9,13 @@ from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, StdioRunRequest
 from ovid_core.tools import ToolCallApproved
 from tests.support.deferred_consumer import DangerTool, ScriptedModel
-from tests.support.partial_consumer import registration, shape, stdio_session
+from tests.support.partial_consumer import build_registration, get_shape, open_stdio_session
 
 
 _CONVERSATION_ID = ConversationId.new()
 
 
-def _run(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
+def _build_run_request(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
     return StdioRunRequest(request_id=request_id, agent_id='writer', request=request)
 
 
@@ -29,18 +29,18 @@ async def test_deferred_run_storage_is_unchanged_and_partial_commit_keeps_pendin
             yield item
 
     store = InMemoryConversationStore()
-    agent = await registration(stream, (DangerTool(),))
+    agent = await build_registration(stream, (DangerTool(),))
     prompt = AgentRunRequest(prompt='Delete.', conversation_id=_CONVERSATION_ID)
 
-    deferred = await stdio_session(agent, store, _run('r1', prompt), 'r1')
+    deferred = await open_stdio_session(agent, store, _build_run_request('r1', prompt), 'r1')
     deferred_messages = await store.load(_CONVERSATION_ID)
     record = await store.load_deferred_requests(_CONVERSATION_ID)
-    failed = await stdio_session(
+    failed = await open_stdio_session(
         agent,
         store,
-        _run('r2', AgentRunRequest(prompt='Next.', conversation_id=_CONVERSATION_ID)),
+        _build_run_request('r2', AgentRunRequest(prompt='Next.', conversation_id=_CONVERSATION_ID)),
         'r2',
-        _run('r3', AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=_CONVERSATION_ID)),
+        _build_run_request('r3', AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=_CONVERSATION_ID)),
         'r3',
     )
 
@@ -52,7 +52,7 @@ async def test_deferred_run_storage_is_unchanged_and_partial_commit_keeps_pendin
     assert await store.load_deferred_requests(_CONVERSATION_ID) == record
     stored = await store.load(_CONVERSATION_ID)
     assert stored[: len(deferred_messages)] == deferred_messages
-    assert shape(stored[len(deferred_messages) :]) == [
+    assert get_shape(stored[len(deferred_messages) :]) == [
         ('request', 'complete', ('return:c1:interrupted',)),
         ('request', 'complete', ('user_prompt:Next.',)),
         ('response', 'interrupted', ('text:[Run ended: failed: Provider request failed (unavailable)]',)),

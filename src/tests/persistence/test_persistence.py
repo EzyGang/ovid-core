@@ -9,11 +9,11 @@ from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
 import tests.support.agent_consumer as consumer
 from ovid_core import ConversationHistoryStore, InMemoryConversationStore, MessageCodec, PersistenceError
-from ovid_core.adapters.pydantic_ai import message_from_pydantic, message_to_pydantic
+from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, convert_message_to_pydantic
 from ovid_core.messages import AgentMessage
 from ovid_core.runtime import ConversationId
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.helpers import CONVERSATION_ID
 
 
@@ -39,9 +39,9 @@ def test_message_codec_round_trips_normalized_adapter_values() -> None:
     )
 
     for message in upstream:
-        normalized = message_from_pydantic(message)
+        normalized = convert_message_from_pydantic(message)
         payload = codec.encode(normalized)
-        restored = message_from_pydantic(message_to_pydantic(codec.decode(payload)))
+        restored = convert_message_from_pydantic(convert_message_to_pydantic(codec.decode(payload)))
 
         assert b'"version"' not in payload
         assert restored == normalized
@@ -61,10 +61,10 @@ def test_message_codec_rejects_invalid_payloads_safely() -> None:
 async def test_in_memory_store_loads_snapshots_and_appends_ordered_batches() -> None:
     store: ConversationHistoryStore = InMemoryConversationStore()
     other_conversation_id = ConversationId.new()
-    first = message_from_pydantic(
+    first = convert_message_from_pydantic(
         ModelRequest(parts=(PydanticUserPromptPart('first'),), conversation_id=str(CONVERSATION_ID))
     )
-    second = message_from_pydantic(
+    second = convert_message_from_pydantic(
         ModelRequest(parts=(PydanticUserPromptPart('second'),), conversation_id=str(CONVERSATION_ID))
     )
 
@@ -82,7 +82,7 @@ async def test_in_memory_store_loads_snapshots_and_appends_ordered_batches() -> 
     assert await store.load(CONVERSATION_ID) == (second,)
 
 
-async def continuation_response(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+async def respond_with_continuation(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     del info
     prompts = sum(
         isinstance(part, PydanticUserPromptPart)
@@ -99,8 +99,8 @@ async def continuation_response(messages: list[ModelMessage], info: AgentInfo) -
 
 @pytest.mark.asyncio
 async def test_persisted_normalized_messages_reload_and_continue_conversation() -> None:
-    model = FunctionModel(continuation_response, model_name='continuation')
-    agent = await agent_factory({'primary': model}).build(consumer.text_definition())
+    model = FunctionModel(respond_with_continuation, model_name='continuation')
+    agent = await create_agent_factory({'primary': model}).build(consumer.build_text_definition())
     store = InMemoryConversationStore()
     deps = AgentDependencies(prefix='persistence')
 

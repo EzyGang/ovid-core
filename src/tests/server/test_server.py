@@ -17,7 +17,7 @@ from ovid_core.server import AgentRunRequest, AuthorizationResult, RequestContex
 from ovid_core.server.errors import _AuthorizationDeniedError, _UnknownAgentError
 from ovid_core.server.runtime import _AgentServerRuntime
 from ovid_core.tools import DeferredToolResume
-from tests.server.server_helpers import allow, build_registration, server_client
+from tests.server.server_helpers import allow, build_registration, open_server_client
 from tests.support.agent_consumer import AgentDependencies
 
 
@@ -27,13 +27,13 @@ async def test_native_server_runs_streams_persists_authoritative_history_and_lif
     lifecycle: list[str] = []
     ready = False
 
-    async def startup() -> None:
+    async def run_startup() -> None:
         lifecycle.append('startup')
 
     async def shutdown() -> None:
         lifecycle.append('shutdown')
 
-    async def readiness() -> bool:
+    async def check_readiness() -> bool:
         return ready
 
     app = cast(
@@ -43,15 +43,15 @@ async def test_native_server_runs_streams_persists_authoritative_history_and_lif
             authorize=allow,
             config=ServerConfig(allowed_origins=('https://example.com',)),
             store=store,
-            readiness=readiness,
-            startup=startup,
+            readiness=check_readiness,
+            startup=run_startup,
             shutdown=shutdown,
         ),
     )
     conversation_id = ConversationId.new()
 
     async with app.router.lifespan_context(app):
-        async with server_client(app) as client:
+        async with open_server_client(app) as client:
             health = await client.get('/health')
             unavailable = await client.get('/ready')
             ready = True
@@ -106,7 +106,7 @@ async def test_native_server_rejects_untrusted_invalid_and_oversized_requests() 
         ),
     )
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         forbidden = await client.post('/agents/writer/events', json={'prompt': 'Write.'})
         authority = await client.post(
             '/agents/writer/events',
@@ -149,7 +149,7 @@ async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocke
     release = asyncio.Event()
     calls = 0
 
-    async def blocking_authorize(context: RequestContext, agent_id: str) -> AuthorizationResult:
+    async def authorize_blocking(context: RequestContext, agent_id: str) -> AuthorizationResult:
         nonlocal calls
         del context, agent_id
         calls += 1
@@ -160,7 +160,7 @@ async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocke
 
     runtime = _AgentServerRuntime(
         agents=(registration,),
-        authorize=blocking_authorize,
+        authorize=authorize_blocking,
         config=ServerConfig(max_concurrency=1, request_timeout_seconds=1),
         store=None,
     )
@@ -178,7 +178,7 @@ async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocke
     await first
     await second
 
-    async def slow_authorize(context: RequestContext, agent_id: str) -> AuthorizationResult:
+    async def authorize_slowly(context: RequestContext, agent_id: str) -> AuthorizationResult:
         del context, agent_id
         await asyncio.sleep(1)
 
@@ -186,7 +186,7 @@ async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocke
 
     timeout_runtime = _AgentServerRuntime(
         agents=(registration,),
-        authorize=slow_authorize,
+        authorize=authorize_slowly,
         config=ServerConfig(request_timeout_seconds=0.001),
         store=None,
     )
@@ -207,7 +207,7 @@ async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocke
 
     mocker.patch.object(registration.agent, 'stream', side_effect=AgentRunError('safe failure'))
     app = cast(Starlette, create_agent_app(agents=(registration,), authorize=allow))
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         failed = await client.post(
             '/agents/writer/events',
             headers={'Authorization': 'Bearer allowed'},
@@ -234,7 +234,7 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
     original_stream = registration.agent.stream
 
     @asynccontextmanager
-    async def result_only_stream(
+    async def stream_result_only(
         prompt: str | Sequence[UserContent] | None,
         *,
         resume: DeferredToolResume | None,
@@ -256,21 +256,21 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
             pending=pending,
         ) as stream:
 
-            async def events() -> AsyncIterator[AgentEvent]:
+            async def stream_events() -> AsyncIterator[AgentEvent]:
                 async for event in stream:
                     if not isinstance(event, RunCompletedEvent):
                         yield event
                 adapted.result = stream.result
 
             adapted = mocker.MagicMock()
-            adapted.__aiter__.side_effect = events
+            adapted.__aiter__.side_effect = stream_events
             yield adapted
 
-    mocker.patch.object(registration.agent, 'stream', new=result_only_stream)
+    mocker.patch.object(registration.agent, 'stream', new=stream_result_only)
     store = InMemoryConversationStore()
     app = create_agent_app(agents=(registration,), authorize=allow, store=store)
     conversation_id = ConversationId.new()
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         response = await client.post(
             '/agents/writer/events',
             headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},

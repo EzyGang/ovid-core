@@ -13,14 +13,14 @@ from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunError, ObservabilityConfig
 from ovid_core.routing import ModelRef
-from tests.support.agent_helpers import agent_factory, failing_request
+from tests.support.agent_helpers import create_agent_factory, fail_request
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 
 
 _PROMPT = 'Summarize the private roadmap.'
 
 
-def _definition(observability: ObservabilityConfig) -> AgentDefinition[None, str]:
+def _build_definition(observability: ObservabilityConfig) -> AgentDefinition[None, str]:
     return AgentDefinition(
         model=ModelRef(name='primary'),
         deps_type=type(None),
@@ -29,7 +29,7 @@ def _definition(observability: ObservabilityConfig) -> AgentDefinition[None, str
     )
 
 
-def _tracer_provider(exporter: InMemorySpanExporter) -> TracerProvider:
+def _create_tracer_provider(exporter: InMemorySpanExporter) -> TracerProvider:
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
 
@@ -40,9 +40,9 @@ async def test_default_observability_traces_runs_without_content_when_a_tracer_p
     mocker: MockerFixture,
 ) -> None:
     exporter = InMemorySpanExporter()
-    mocker.patch.object(trace, '_TRACER_PROVIDER', _tracer_provider(exporter))
-    agent = await agent_factory({'primary': TestModel(custom_output_text='done')}).build(
-        _definition(ObservabilityConfig(attributes={'ovid.agent.id': 'writer'}))
+    mocker.patch.object(trace, '_TRACER_PROVIDER', _create_tracer_provider(exporter))
+    agent = await create_agent_factory({'primary': TestModel(custom_output_text='done')}).build(
+        _build_definition(ObservabilityConfig(attributes={'ovid.agent.id': 'writer'}))
     )
 
     async with agent.stream(_PROMPT, deps=None) as stream:
@@ -64,11 +64,11 @@ async def test_observability_records_no_spans_when_tracing_is_off(
     provider_at_build: bool,
 ) -> None:
     exporter = InMemorySpanExporter()
-    provider = _tracer_provider(exporter)
+    provider = _create_tracer_provider(exporter)
     if provider_at_build:
         mocker.patch.object(trace, '_TRACER_PROVIDER', provider)
-    agent = await agent_factory({'primary': TestModel(custom_output_text='done')}).build(
-        _definition(ObservabilityConfig(enabled=enabled))
+    agent = await create_agent_factory({'primary': TestModel(custom_output_text='done')}).build(
+        _build_definition(ObservabilityConfig(enabled=enabled))
     )
     mocker.patch.object(trace, '_TRACER_PROVIDER', provider)
 
@@ -81,11 +81,11 @@ async def test_observability_records_no_spans_when_tracing_is_off(
 async def test_runs_log_ids_and_outcome_without_content(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger='ovid_core')
     ids = f'run_id={RUN_ID} conversation_id={CONVERSATION_ID}'
-    working = await agent_factory({'primary': TestModel(custom_output_text='done')}).build(
-        _definition(ObservabilityConfig())
+    working = await create_agent_factory({'primary': TestModel(custom_output_text='done')}).build(
+        _build_definition(ObservabilityConfig())
     )
-    failing = await agent_factory({'primary': FunctionModel(failing_request, model_name='failing')}).build(
-        _definition(ObservabilityConfig())
+    failing = await create_agent_factory({'primary': FunctionModel(fail_request, model_name='failing')}).build(
+        _build_definition(ObservabilityConfig())
     )
 
     await working.run(_PROMPT, deps=None, run_id=RUN_ID, conversation_id=CONVERSATION_ID)

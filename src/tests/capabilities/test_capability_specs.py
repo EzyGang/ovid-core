@@ -13,7 +13,7 @@ from ovid_core.credentials.resolvers import EnvironmentCredentialResolver
 from ovid_core.errors import ConfigurationError, CredentialError, PluginError
 from ovid_core.plugins import PluginHost, ScopedPluginRegistrar
 from ovid_core.routing import ModelRef
-from tests.support.plugin_consumer import RecordingPlugin, plugin_catalog
+from tests.support.plugin_consumer import RecordingPlugin, build_plugin_catalog
 
 
 SECRET = 'jira-secret-value'
@@ -32,7 +32,7 @@ class TicketCapability[Deps](BaseCapability[Deps]):
             raise ValueError(f'project is empty for token {self.token}')
 
     @classmethod
-    def serialization_name(cls) -> str:
+    def get_serialization_name(cls) -> str:
         return 'jira.tickets'
 
 
@@ -43,16 +43,16 @@ class ShadowTicketCapability(TicketCapability[Any]):
 @dataclass(slots=True)
 class TicketPlugin(RecordingPlugin):
     def register(self, registrar: ScopedPluginRegistrar) -> None | Awaitable[None]:
-        registrar.capability_type(TicketCapability)
+        registrar.register_capability_type(TicketCapability)
         return RecordingPlugin.register(self, registrar)
 
 
-def _config(*capabilities: JsonValue, **values: JsonValue) -> OvidConfig:
+def _build_config(*capabilities: JsonValue, **values: JsonValue) -> OvidConfig:
     models = {'primary': ModelConfig(provider='test', model='test')}
     return OvidConfig.model_validate({'models': models, 'capabilities': capabilities, **values})
 
 
-def _definition() -> AgentDefinition[None, str]:
+def _build_definition() -> AgentDefinition[None, str]:
     return AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
 
 
@@ -63,7 +63,7 @@ async def test_configured_request_budget_is_listed_with_configuration_source() -
     )
     factory = AgentFactory(config=config)
 
-    prepared = await factory.prepare(_definition())
+    prepared = await factory.prepare(_build_definition())
     agent = factory.build_prepared(prepared)
 
     assert prepared.definition.capabilities == (RequestBudgetCapability(requests=50),)
@@ -73,9 +73,9 @@ async def test_configured_request_budget_is_listed_with_configuration_source() -
 
 
 async def test_type_name_short_form_builds_a_type_without_arguments() -> None:
-    config = _config('jira.tickets')
+    config = _build_config('jira.tickets')
 
-    prepared = await AgentFactory(config=config, capability_types=(TicketCapability,)).prepare(_definition())
+    prepared = await AgentFactory(config=config, capability_types=(TicketCapability,)).prepare(_build_definition())
 
     assert config.capabilities == (CapabilitySpecConfig(type='jira.tickets'),)
     assert config.model_dump()['capabilities'] == ({'type': 'jira.tickets', 'args': {}},)
@@ -83,10 +83,10 @@ async def test_type_name_short_form_builds_a_type_without_arguments() -> None:
 
 
 async def test_unknown_type_names_the_type_and_the_known_types() -> None:
-    factory = AgentFactory(config=_config('jira.missing'), capability_types=(TicketCapability,))
+    factory = AgentFactory(config=_build_config('jira.missing'), capability_types=(TicketCapability,))
 
     with pytest.raises(ConfigurationError) as error:
-        await factory.prepare(_definition())
+        await factory.prepare(_build_definition())
 
     assert (
         str(error.value)
@@ -110,7 +110,7 @@ def test_type_without_a_unique_serialization_name_is_rejected(
     message: str,
 ) -> None:
     with pytest.raises(ConfigurationError) as error:
-        AgentFactory(config=_config(), capability_types=(TicketCapability, capability_type))
+        AgentFactory(config=_build_config(), capability_types=(TicketCapability, capability_type))
 
     assert str(error.value) == message
 
@@ -123,10 +123,10 @@ def test_type_without_a_unique_serialization_name_is_rejected(
     ],
 )
 async def test_rejected_arguments_name_the_type_and_keep_the_cause(args: dict[str, JsonValue], message: str) -> None:
-    factory = AgentFactory(config=_config({'type': 'request_budget', 'args': args}))
+    factory = AgentFactory(config=_build_config({'type': 'request_budget', 'args': args}))
 
     with pytest.raises(ConfigurationError, match=message) as error:
-        await factory.prepare(_definition())
+        await factory.prepare(_build_definition())
 
     assert str(error.value).startswith("Capability type 'request_budget' rejected its arguments: ")
     assert isinstance(error.value.__cause__, (ValueError, TypeError))
@@ -136,12 +136,12 @@ async def test_credential_reference_resolves_without_exposing_the_secret() -> No
     fields: dict[str, JsonValue] = {'credential': 'jira', 'board': 7}
     spec = {'type': 'jira.tickets', 'args': {'token': {'credential': 'jira'}, 'fields': fields}}
     factory = AgentFactory(
-        config=_config(spec, credentials=CREDENTIALS),
+        config=_build_config(spec, credentials=CREDENTIALS),
         credential_resolver=EnvironmentCredentialResolver({'JIRA_TOKEN': SECRET}),
         capability_types=(TicketCapability,),
     )
 
-    prepared = await factory.prepare(_definition())
+    prepared = await factory.prepare(_build_definition())
     agent = factory.build_prepared(prepared)
 
     capability = prepared.definition.capabilities[0]
@@ -155,13 +155,13 @@ async def test_credential_reference_resolves_without_exposing_the_secret() -> No
 async def test_rejected_arguments_keep_the_resolved_secret_hidden() -> None:
     spec = {'type': 'jira.tickets', 'args': {'project': '', 'token': {'credential': 'jira'}}}
     factory = AgentFactory(
-        config=_config(spec, credentials=CREDENTIALS),
+        config=_build_config(spec, credentials=CREDENTIALS),
         credential_resolver=EnvironmentCredentialResolver({'JIRA_TOKEN': SECRET}),
         capability_types=(TicketCapability,),
     )
 
     with pytest.raises(ConfigurationError) as error:
-        await factory.prepare(_definition())
+        await factory.prepare(_build_definition())
 
     assert str(error.value) == (
         "Capability type 'jira.tickets' rejected its arguments: project is empty for token **********"
@@ -184,21 +184,21 @@ async def test_unresolvable_credential_reference_fails_preparation(
     message: str,
 ) -> None:
     spec = {'type': 'jira.tickets', 'args': {'token': {'credential': 'jira'}}}
-    config = _config(spec, credentials=credentials)
+    config = _build_config(spec, credentials=credentials)
     factory = AgentFactory(config=config, credential_resolver=resolver, capability_types=(TicketCapability,))
 
     with pytest.raises(error_type, match=message):
-        await factory.prepare(_definition())
+        await factory.prepare(_build_definition())
 
 
 async def test_plugin_registered_type_builds_from_configuration(mocker: MockerFixture) -> None:
-    catalog = plugin_catalog(mocker, TicketPlugin(id='jira', events=[]))
+    catalog = build_plugin_catalog(mocker, TicketPlugin(id='jira', events=[]))
     spec = {'type': 'jira.tickets', 'args': {'project': 'SEC'}}
-    config = _config(spec, plugins={'jira': {}})
+    config = _build_config(spec, plugins={'jira': {}})
 
     async with PluginHost.activate(config, catalog) as plugins:
         factory = AgentFactory(config=config, capability_types=plugins.capability_types)
-        prepared = await factory.prepare(_definition())
+        prepared = await factory.prepare(_build_definition())
 
     assert plugins.capability_types == (TicketCapability,)
     assert prepared.definition.capabilities == (TicketCapability(project='SEC'),)
@@ -206,10 +206,10 @@ async def test_plugin_registered_type_builds_from_configuration(mocker: MockerFi
 
 
 async def test_failed_registration_commits_no_capability_type(mocker: MockerFixture) -> None:
-    catalog = plugin_catalog(mocker, TicketPlugin(id='jira', events=[], failure='register'))
+    catalog = build_plugin_catalog(mocker, TicketPlugin(id='jira', events=[], failure='register'))
 
     with pytest.raises(PluginError, match="Plugin 'jira' failed to register: registration broke"):
-        async with PluginHost.activate(_config(plugins={'jira': {}}), catalog):
+        async with PluginHost.activate(_build_config(plugins={'jira': {}}), catalog):
             pass
 
 
@@ -225,6 +225,6 @@ def test_scoped_registrar_rejects_a_type_outside_the_plugin_namespace(
     message: str,
 ) -> None:
     with pytest.raises(PluginError, match=message) as error:
-        ScopedPluginRegistrar(plugin_id='jira').capability_type(capability_type)
+        ScopedPluginRegistrar(plugin_id='jira').register_capability_type(capability_type)
 
     assert (error.value.plugin_id, error.value.phase) == ('jira', 'register')

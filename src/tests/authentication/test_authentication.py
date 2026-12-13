@@ -18,7 +18,7 @@ from ovid_core.authentication import (
     ProviderDefinition,
     ProviderRegistry,
     StoredAPIKeyBinding,
-    api_key_provider_definition,
+    create_api_key_provider_definition,
 )
 from ovid_core.errors import AuthenticationError
 from ovid_core.routing import ModelProviderOption, SelectionOption
@@ -42,14 +42,14 @@ async def test_api_key_flow_persists_through_generic_binding() -> None:
 
     completed = await session.submit(SecretStr('secret'))
     assert completed == CompletedAuthenticationInteraction()
-    assert await binding.connected()
+    assert await binding.is_connected()
     saved = await store.load()
     assert saved is not None and saved.get_secret_value() == 'secret'
     with pytest.raises(AuthenticationError, match='not waiting'):
         await session.submit(SecretStr('again'))
 
     await binding.disconnect()
-    assert not await binding.connected()
+    assert not await binding.is_connected()
     cancelled = await flow.create_session()
     await cancelled.cancel()
     with pytest.raises(AuthenticationError, match='not waiting'):
@@ -58,40 +58,42 @@ async def test_api_key_flow_persists_through_generic_binding() -> None:
 
 async def test_provider_registry_derives_status_sessions_and_models() -> None:
     first_store = MemoryStore[SecretStr]()
-    first = api_key_provider_definition(options=provider_option('openai'), binding=StoredAPIKeyBinding(first_store))
-    second = api_key_provider_definition(
-        options=provider_option('cerebras'), binding=StoredAPIKeyBinding(MemoryStore())
+    first = create_api_key_provider_definition(
+        options=build_provider_option('openai'), binding=StoredAPIKeyBinding(first_store)
+    )
+    second = create_api_key_provider_definition(
+        options=build_provider_option('cerebras'), binding=StoredAPIKeyBinding(MemoryStore())
     )
     registry = ProviderRegistry((first, second))
     assert registry.definitions == (first, second)
 
-    status = await registry.status({'cerebras': 'failed'})
+    status = await registry.get_status({'cerebras': 'failed'})
     assert not status.configured
     assert [provider.id for provider in status.providers] == ['openai', 'cerebras']
     assert status.providers[1].state == 'failed'
     assert status.providers[0].flows == (AuthenticationFlowDescriptor(id='api-key', label='API key'),)
     with pytest.raises(AuthenticationError, match='No model provider'):
-        await registry.model_options()
+        await registry.get_model_options()
     with pytest.raises(AuthenticationError, match='not available'):
-        registry.provider('missing')
+        registry.get_provider('missing')
     with pytest.raises(AuthenticationError, match='not available'):
         await first.create_session('missing')
 
     session = await first.create_session('api-key')
     await session.start()
     await session.submit(SecretStr('secret'))
-    options = await registry.model_options()
+    options = await registry.get_model_options()
     assert [provider.value for provider in options.providers] == ['openai']
     assert options.reasoning_efforts[-1].value == 'xhigh'
 
-    await registry.provider('openai').disconnect()
-    assert not (await registry.status()).configured
+    await registry.get_provider('openai').disconnect()
+    assert not (await registry.get_status()).configured
 
 
 async def test_provider_registry_rejects_invalid_definitions() -> None:
     binding = StoredAPIKeyBinding(MemoryStore[SecretStr]())
     flow = APIKeyAuthenticationFlow(binding=binding)
-    loader = provider_loader(provider_option('openai'))
+    loader = build_provider_loader(build_provider_option('openai'))
 
     with pytest.raises(ValueError, match='must not be empty'):
         ProviderDefinition(id='', label='OpenAI', flows=(flow,), credentials=binding, load_models=loader)
@@ -119,7 +121,7 @@ async def test_provider_registry_rejects_invalid_definitions() -> None:
         load_models=loader,
     )
     with pytest.raises(AuthenticationError, match='different provider'):
-        await wrong.models()
+        await wrong.fetch_models()
 
 
 async def test_authentication_interactions_and_identifiers_serialize() -> None:
@@ -165,7 +167,7 @@ class MemoryStore[Credential]:
         self.value = None
 
 
-def provider_option(provider: str) -> ModelProviderOption:
+def build_provider_option(provider: str) -> ModelProviderOption:
     return ModelProviderOption(
         value=provider,
         label=provider,
@@ -173,7 +175,7 @@ def provider_option(provider: str) -> ModelProviderOption:
     )
 
 
-def provider_loader(option: ModelProviderOption) -> Callable[[], Awaitable[ModelProviderOption]]:
+def build_provider_loader(option: ModelProviderOption) -> Callable[[], Awaitable[ModelProviderOption]]:
     async def load() -> ModelProviderOption:
         return option
 

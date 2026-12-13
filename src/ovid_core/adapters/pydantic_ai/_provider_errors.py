@@ -3,7 +3,7 @@ from pydantic_ai.exceptions import ModelAPIError, ModelContextWindowExceededErro
 from ovid_core.policy import ProviderFailureKind
 
 
-def provider_failure_kind(error: BaseException) -> ProviderFailureKind:
+def classify_provider_failure(error: BaseException) -> ProviderFailureKind:
     if isinstance(error, TimeoutError):
         return ProviderFailureKind.TIMEOUT
     if isinstance(error, ModelHTTPError):
@@ -53,7 +53,7 @@ def is_context_window_error(error: BaseException) -> bool:
 
 
 def should_fallback(error: Exception) -> bool:
-    return provider_failure_kind(error) in {
+    return classify_provider_failure(error) in {
         ProviderFailureKind.RATE_LIMIT,
         ProviderFailureKind.TIMEOUT,
         ProviderFailureKind.UNAVAILABLE,

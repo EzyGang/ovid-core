@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx2
 
-from ovid_core.adapters.pydantic_ai._subscription import json_error_response, read_error_response, scrubbed
+from ovid_core.adapters.pydantic_ai._subscription import build_json_error_response, read_error_response, scrub_text
 from ovid_core.claude.auth import ClaudeAuth
 from ovid_core.claude.identity import ClaudeCodeIdentity, strip_tool_prefix
 from ovid_core.claude.models import ClaudeTokens
@@ -44,19 +44,19 @@ class _ClaudeHttpxAuth(httpx2.Auth):
     async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
         tokens = await self._auth._request_tokens()
         version = self._identity.version
-        response = yield self._prepared(request, tokens)
+        response = yield self._prepare_request(request, tokens)
         if response.status_code == 401:
             await response.aread()
             tokens = await self._auth._request_tokens(force_refresh=True)
-            response = yield self._prepared(request, tokens)
+            response = yield self._prepare_request(request, tokens)
         if response.status_code < 400:
             return
 
         error_text = (await response.aread()).decode(errors='replace')
         if self._identity.adopt_required_version(error_text, sent_version=version):
-            yield self._prepared(request, tokens)
+            yield self._prepare_request(request, tokens)
 
-    def _prepared(self, request: httpx2.Request, tokens: ClaudeTokens) -> httpx2.Request:
+    def _prepare_request(self, request: httpx2.Request, tokens: ClaudeTokens) -> httpx2.Request:
         session_id = request.headers.get(SESSION_HEADER) or self._identity.session_id
         headers = httpx2.Headers(
             {
@@ -65,11 +65,11 @@ class _ClaudeHttpxAuth(httpx2.Auth):
                 if key not in {'x-api-key', 'content-length'} and not key.startswith('x-stainless-')
             }
         )
-        headers.update(self._identity.headers(session_id=session_id, betas=request.headers.get('anthropic-beta')))
+        headers.update(self._identity.build_headers(session_id=session_id, betas=request.headers.get('anthropic-beta')))
         headers['authorization'] = f'Bearer {tokens.access_token.get_secret_value()}'
         content = request.content
         if request.method == 'POST' and request.url.path == _MESSAGES_PATH:
-            content = self._identity.body(content, session_id=session_id, account_id=tokens.account_id)
+            content = self._identity.build_body(content, session_id=session_id, account_id=tokens.account_id)
 
         return httpx2.Request(
             request.method,
@@ -90,7 +90,7 @@ class _ClaudeTransport(httpx2.AsyncBaseTransport):
         except httpx2.RequestError as error:
             raise type(error)('Claude API request failed', request=request) from None
         if response.status_code >= 400:
-            return await _redacted(response, request=request)
+            return await _redact_response(response, request=request)
         if request.url.path != _MESSAGES_PATH:
             return response
 
@@ -117,14 +117,14 @@ class _LocalToolNameStream(httpx2.AsyncByteStream):
         async for chunk in self._response.aiter_bytes():
             *lines, pending = (pending + chunk).split(b'\n')
             for line in lines:
-                yield _local_event_line(line) + b'\n'
-        yield _local_event_line(pending)
+                yield _strip_event_line_tool_prefix(line) + b'\n'
+        yield _strip_event_line_tool_prefix(pending)
 
     async def aclose(self) -> None:
         await self._response.aclose()
 
 
-def _local_event_line(line: bytes) -> bytes:
+def _strip_event_line_tool_prefix(line: bytes) -> bytes:
     if not line.startswith(b'data:') or b'"tool_use"' not in line:
         return line
 
@@ -138,31 +138,31 @@ def _strip_tool_use(block: dict[str, Any]) -> None:
         block['name'] = strip_tool_prefix(block['name'])
 
 
-async def _redacted(response: httpx2.Response, *, request: httpx2.Request) -> httpx2.Response:
+async def _redact_response(response: httpx2.Response, *, request: httpx2.Request) -> httpx2.Response:
     content, headers = await read_error_response(response)
-    body = _sanitized_body(content, status_code=response.status_code)
+    body = _sanitize_body(content, status_code=response.status_code)
     reset = headers.get(_LIMIT_RESET, '')
     if response.status_code == 429 and reset.isdigit():
-        body = _subscription_limit(window=headers.get(_LIMIT_WINDOW, 'unknown'), reset=int(reset))
+        body = _build_subscription_limit_body(window=headers.get(_LIMIT_WINDOW, 'unknown'), reset=int(reset))
         headers.pop('retry-after-ms', None)
         headers['retry-after'] = str(max(0, math.ceil(int(reset) - time.time())))
 
-    return json_error_response(body, status_code=response.status_code, headers=headers, request=request)
+    return build_json_error_response(body, status_code=response.status_code, headers=headers, request=request)
 
 
-def _sanitized_body(content: bytes, *, status_code: int) -> _ClaudeErrorBody:
+def _sanitize_body(content: bytes, *, status_code: int) -> _ClaudeErrorBody:
     try:
         payload = json.loads(content)
     except ValueError:
         payload = None
     match payload:
         case {'error': {'type': str() as error_type, 'message': str() as message}}:
-            code = error_code(payload)
+            code = get_error_code(payload)
             return _ClaudeErrorBody(
                 error=_ClaudeErrorDetail(
-                    type=scrubbed(error_type),
-                    message=scrubbed(message),
-                    details=None if code is None else _ClaudeErrorDetails(error_code=scrubbed(code)),
+                    type=scrub_text(error_type),
+                    message=scrub_text(message),
+                    details=None if code is None else _ClaudeErrorDetails(error_code=scrub_text(code)),
                 )
             )
     return _ClaudeErrorBody(
@@ -170,14 +170,14 @@ def _sanitized_body(content: bytes, *, status_code: int) -> _ClaudeErrorBody:
     )
 
 
-def error_code(body: object | None) -> str | None:
+def get_error_code(body: object | None) -> str | None:
     match body:
         case {'error': {'details': {'error_code': str() as code}}}:
             return code
     return None
 
 
-def _subscription_limit(*, window: str, reset: int) -> _ClaudeErrorBody:
+def _build_subscription_limit_body(*, window: str, reset: int) -> _ClaudeErrorBody:
     reset_at = datetime.fromtimestamp(reset, UTC)
     message = (
         f'The Claude subscription limit of the {window} window is reached. '

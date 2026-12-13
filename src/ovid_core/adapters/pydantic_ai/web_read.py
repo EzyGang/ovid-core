@@ -7,7 +7,7 @@ from pydantic_ai._ssrf import DownloadTooLargeError
 from pydantic_ai.exceptions import ModelRetry
 from pydantic_ai.messages import BinaryContent
 
-from ovid_core.adapters.pydantic_ai.web import optional_list
+from ovid_core.adapters.pydantic_ai.web import convert_to_optional_list
 from ovid_core.capabilities.integrations import WebFetchCapabilityConfig
 from ovid_core.errors import AgentConstructionError
 from ovid_core.read.errors import ResourceReadError
@@ -32,7 +32,7 @@ class WebSchemeHandler:
     spec: ResourceSpec
     fetch: WebFetchLocalTool
 
-    def prompt_doc(self) -> str:
+    def get_prompt_doc(self) -> str:
         return 'reads a web page as Markdown text. A PDF or an image goes to the format handler of its media type.'
 
     async def resolve(
@@ -53,7 +53,7 @@ class WebSchemeHandler:
         return Resource(text=f'Title: {title}\n\n{content}' if title else content, content_type=content_type)
 
 
-def web_scheme_handlers(config: WebFetchCapabilityConfig) -> tuple[WebSchemeHandler, ...]:
+def build_web_scheme_handlers(config: WebFetchCapabilityConfig) -> tuple[WebSchemeHandler, ...]:
     """Build the `http` and `https` handlers with one local fetch. The `read` tool pages the full text."""
     try:
         from pydantic_ai.common_tools.web_fetch import WebFetchLocalTool
@@ -64,8 +64,8 @@ def web_scheme_handlers(config: WebFetchCapabilityConfig) -> tuple[WebSchemeHand
         max_content_length=None,
         allow_local_urls=False,
         timeout=30,
-        allowed_domains=optional_list(config.allowed_domains),
-        blocked_domains=optional_list(config.blocked_domains),
+        allowed_domains=convert_to_optional_list(config.allowed_domains),
+        blocked_domains=convert_to_optional_list(config.blocked_domains),
     )
     spec = ResourceSpec(backing='remote', selectors='none', immutable=True, read_tier=config.read_tier)
 

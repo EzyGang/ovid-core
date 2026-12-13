@@ -7,7 +7,7 @@ from ovid_core.compaction import (
     PrunedResultSchemeHandler,
 )
 from ovid_core.messages import AgentMessage, ToolReturnPart
-from ovid_core.messages.models import same_committed_message
+from ovid_core.messages.models import is_same_committed_message
 from ovid_core.read import ResourceLimits, ResourceReadError, ResourceRequest
 from tests.support.resource_consumer import read_context
 
@@ -34,8 +34,8 @@ async def test_the_store_keeps_the_first_original_and_the_scheme_returns_it_as_t
         'lines',
         True,
     )
-    assert handler.prompt_doc() == 'reads the original output of a tool result that Ovid pruned from the context.'
-    assert capability.descriptor(source='caller').resource_schemes == ('pruned',)
+    assert handler.get_prompt_doc() == 'reads the original output of a tool result that Ovid pruned from the context.'
+    assert capability.build_descriptor(source='caller').resource_schemes == ('pruned',)
     with pytest.raises(ResourceReadError, match='No pruned tool result c9 in this conversation.') as error:
         await handler.resolve('pruned://c9', ResourceRequest(), ResourceLimits(), context)
     assert error.value.kind == 'not_found'
@@ -47,11 +47,11 @@ def test_a_pruned_copy_is_the_same_committed_message_and_other_changes_are_not()
     other = original.model_copy(update={'content': 'changed'})
     message = AgentMessage(role='request', parts=(original,))
 
-    assert same_committed_message(message, AgentMessage(role='request', parts=(pruned,)))
-    assert same_committed_message(AgentMessage(role='request', parts=(pruned,)), message)
-    assert not same_committed_message(message, AgentMessage(role='request', parts=(other,)))
-    assert not same_committed_message(
+    assert is_same_committed_message(message, AgentMessage(role='request', parts=(pruned,)))
+    assert is_same_committed_message(AgentMessage(role='request', parts=(pruned,)), message)
+    assert not is_same_committed_message(message, AgentMessage(role='request', parts=(other,)))
+    assert not is_same_committed_message(
         message, AgentMessage(role='request', parts=(pruned.model_copy(update={'tool_call_id': 'c2'}),))
     )
-    assert not same_committed_message(message, AgentMessage(role='request', parts=(original, pruned)))
-    assert not same_committed_message(message, message.model_copy(update={'instructions': 'new'}))
+    assert not is_same_committed_message(message, AgentMessage(role='request', parts=(original, pruned)))
+    assert not is_same_committed_message(message, message.model_copy(update={'instructions': 'new'}))

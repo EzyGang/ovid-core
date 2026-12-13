@@ -10,28 +10,28 @@ from ovid_core.authentication import (
     APIKeyAuthenticationFlow,
     ProviderDefinition,
     StoredAPIKeyBinding,
-    default_provider_registry,
+    create_default_provider_registry,
 )
 from ovid_core.codex import CodexAuth, MemoryCodexTokenStore
-from ovid_core.routing import KnownModel, ModelProviderOption, SelectionOption, model_selection_options
+from ovid_core.routing import KnownModel, ModelProviderOption, SelectionOption, build_model_selection_options
 
 
 def test_default_registry_derives_pydantic_providers_and_applies_overrides(
     mocker: MockerFixture,
 ) -> None:
-    options = model_selection_options(
+    options = build_model_selection_options(
         models=(
             KnownModel(provider='openai', model='gpt'),
             KnownModel(provider='cerebras', model='model'),
         )
     )
     mocker.patch(
-        'ovid_core.authentication.providers.available_api_key_model_options',
+        'ovid_core.authentication.providers.get_available_api_key_model_options',
         return_value=options,
     )
     stores: list[str] = []
 
-    def api_key_store(provider: str) -> MemoryStore[SecretStr]:
+    def create_api_key_store(provider: str) -> MemoryStore[SecretStr]:
         stores.append(provider)
         return MemoryStore()
 
@@ -39,8 +39,8 @@ def test_default_registry_derives_pydantic_providers_and_applies_overrides(
     codex_store = MemoryCodexTokenStore()
     http_client = mocker.Mock()
     model_factory = cast(CodexSubscriptionModelFactory, mocker.Mock())
-    registry = default_provider_registry(
-        api_key_store=api_key_store,
+    registry = create_default_provider_registry(
+        api_key_store=create_api_key_store,
         codex_auth=codex_auth,
         codex_store=codex_store,
         http_client=http_client,
@@ -49,8 +49,8 @@ def test_default_registry_derives_pydantic_providers_and_applies_overrides(
     )
     assert [definition.id for definition in registry.definitions] == ['codex-subscription', 'openai']
     assert stores == ['openai']
-    without_codex = default_provider_registry(
-        api_key_store=api_key_store,
+    without_codex = create_default_provider_registry(
+        api_key_store=create_api_key_store,
         codex_auth=codex_auth,
         codex_store=codex_store,
         http_client=http_client,
@@ -65,20 +65,20 @@ def test_default_registry_derives_pydantic_providers_and_applies_overrides(
         label='Custom OpenAI',
         flows=(APIKeyAuthenticationFlow(binding=custom_binding),),
         credentials=custom_binding,
-        load_models=provider_loader(provider_option('openai')),
+        load_models=build_provider_loader(build_provider_option('openai')),
     )
-    overridden = default_provider_registry(
-        api_key_store=api_key_store,
+    overridden = create_default_provider_registry(
+        api_key_store=create_api_key_store,
         codex_auth=codex_auth,
         codex_store=codex_store,
         http_client=http_client,
         model_factory=model_factory,
         custom_definitions=(custom,),
     )
-    assert overridden.provider('openai') is custom
+    assert overridden.get_provider('openai') is custom
     with pytest.raises(ValueError, match='custom provider definition ids'):
-        default_provider_registry(
-            api_key_store=api_key_store,
+        create_default_provider_registry(
+            api_key_store=create_api_key_store,
             codex_auth=codex_auth,
             codex_store=codex_store,
             http_client=http_client,
@@ -101,7 +101,7 @@ class MemoryStore[Credential]:
         self.value = None
 
 
-def provider_option(provider: str) -> ModelProviderOption:
+def build_provider_option(provider: str) -> ModelProviderOption:
     return ModelProviderOption(
         value=provider,
         label=provider,
@@ -109,7 +109,7 @@ def provider_option(provider: str) -> ModelProviderOption:
     )
 
 
-def provider_loader(option: ModelProviderOption) -> Callable[[], Awaitable[ModelProviderOption]]:
+def build_provider_loader(option: ModelProviderOption) -> Callable[[], Awaitable[ModelProviderOption]]:
     async def load() -> ModelProviderOption:
         return option
 

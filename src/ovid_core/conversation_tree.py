@@ -44,7 +44,7 @@ class ConversationTree(BaseModel):
     entries: tuple[ConversationEntry, ...]
     origin: ForkOrigin | None = None
 
-    def path(self, entry_id: EntryId | None) -> tuple[ConversationEntry, ...]:
+    def get_path(self, entry_id: EntryId | None) -> tuple[ConversationEntry, ...]:
         """Return the entries from the root to `entry_id`. An entry with a missing parent is a root."""
         by_id = {entry.id: entry for entry in self.entries}
         path: list[ConversationEntry] = []
@@ -56,19 +56,19 @@ class ConversationTree(BaseModel):
 
         return tuple(reversed(path))
 
-    def history(self, entry_id: EntryId | None) -> tuple[AgentMessage, ...]:
+    def get_history(self, entry_id: EntryId | None) -> tuple[AgentMessage, ...]:
         """Return the history of the last context entry on the path, then the later messages."""
         history: tuple[AgentMessage, ...] = ()
-        for entry in self.path(entry_id):
+        for entry in self.get_path(entry_id):
             history = entry.history if isinstance(entry, ContextEntry) else (*history, entry.message)
 
         return history
 
-    def abandoned(self, leaf_id: EntryId | None) -> tuple[ConversationEntry, ...]:
+    def find_abandoned(self, leaf_id: EntryId | None) -> tuple[ConversationEntry, ...]:
         """Return the entries of the active path after its common ancestor with the path to `leaf_id`."""
-        kept = {entry.id for entry in self.path(leaf_id)}
+        kept = {entry.id for entry in self.get_path(leaf_id)}
 
-        return tuple(entry for entry in self.path(self.leaf_id) if entry.id not in kept)
+        return tuple(entry for entry in self.get_path(self.leaf_id) if entry.id not in kept)
 
 
 class BranchTarget(BaseModel):
@@ -94,11 +94,11 @@ def resolve_branch_target(tree: ConversationTree, entry_id: EntryId, mode: Liter
         draft = '\n'.join(part.content for part in prompts if isinstance(part.content, str)) or None
         return BranchTarget(leaf_id=entry.parent_id, draft=draft, moved=entry.parent_id != tree.leaf_id)
 
-    leaf_id = _results_child(tree, entry)
+    leaf_id = _find_results_child(tree, entry)
     return BranchTarget(leaf_id=leaf_id, moved=mode == 'fork' or leaf_id != tree.leaf_id)
 
 
-def linear_tree(
+def build_linear_tree(
     conversation_id: ConversationId,
     messages: Sequence[AgentMessage],
     history: Sequence[AgentMessage] | None = None,
@@ -119,7 +119,7 @@ def linear_tree(
     return ConversationTree(conversation_id=conversation_id, leaf_id=parent_id, entries=tuple(entries))
 
 
-def workspace_tool_names(
+def get_workspace_tool_names(
     entries: Sequence[ConversationEntry], tool_calls: Sequence[JournalToolCall]
 ) -> tuple[str, ...]:
     """Return the names of the tool calls in `entries` that changed the workspace.
@@ -142,7 +142,7 @@ def workspace_tool_names(
     )
 
 
-def _results_child(tree: ConversationTree, entry: MessageEntry) -> EntryId:
+def _find_results_child(tree: ConversationTree, entry: MessageEntry) -> EntryId:
     """Return the child request with the results of the tool calls of `entry`, or `entry` itself.
 
     The child on the active path wins over the newest child.
@@ -158,6 +158,6 @@ def _results_child(tree: ConversationTree, entry: MessageEntry) -> EntryId:
             for part in child.message.parts
         )
     ]
-    active = {path_entry.id for path_entry in tree.path(tree.leaf_id)}
+    active = {path_entry.id for path_entry in tree.get_path(tree.leaf_id)}
 
     return next((child for child in children if child in active), children[-1] if children else entry.id)

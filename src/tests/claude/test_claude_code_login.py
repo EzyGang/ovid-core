@@ -5,10 +5,10 @@ import pytest
 
 from ovid_core.claude import ClaudeAuth, MemoryClaudeTokenStore
 from ovid_core.errors import ClaudeAuthError, ClaudeLoginRejectedError
-from tests.support.claude_oauth import TOKEN_URL, FakeClaudeServer, claude_config
+from tests.support.claude_oauth import TOKEN_URL, FakeClaudeServer, build_claude_config
 
 
-def _state(url: str) -> str:
+def _get_state(url: str) -> str:
     return parse_qs(urlsplit(url).query)['state'][0]
 
 
@@ -24,9 +24,12 @@ def _state(url: str) -> str:
 async def test_code_login_accepts_every_pasted_form(pasted: str) -> None:
     server = FakeClaudeServer()
     store = MemoryClaudeTokenStore()
-    async with server.client() as client, ClaudeAuth(store=store, http_client=client, config=claude_config()) as auth:
+    async with (
+        server.create_client() as client,
+        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
+    ):
         login = await auth.start_code_login()
-        state = _state(login.authorization_url)
+        state = _get_state(login.authorization_url)
         waiting = asyncio.create_task(login.wait())
         await login.submit(pasted.format(state=state))
         await waiting
@@ -34,7 +37,7 @@ async def test_code_login_accepts_every_pasted_form(pasted: str) -> None:
     assert parse_qs(urlsplit(login.authorization_url).query)['redirect_uri'] == [
         'https://platform.claude.com/oauth/code/callback'
     ]
-    body = server.bodies(TOKEN_URL)[0]
+    body = server.get_bodies(TOKEN_URL)[0]
     assert (body['code'], body['state']) == ('code-1', state)
     assert body['redirect_uri'] == 'https://platform.claude.com/oauth/code/callback'
     assert await store.load() is not None
@@ -44,7 +47,10 @@ async def test_code_login_accepts_every_pasted_form(pasted: str) -> None:
 async def test_code_login_with_a_different_state_is_rejected(pasted: str) -> None:
     server = FakeClaudeServer()
     store = MemoryClaudeTokenStore()
-    async with server.client() as client, ClaudeAuth(store=store, http_client=client, config=claude_config()) as auth:
+    async with (
+        server.create_client() as client,
+        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
+    ):
         login = await auth.start_code_login()
         waiting = asyncio.create_task(login.wait())
         await login.submit(pasted)
@@ -59,7 +65,7 @@ async def test_code_login_with_a_different_state_is_rejected(pasted: str) -> Non
 
 @pytest.mark.parametrize('pasted', ['', '  ', '#state', 'https://platform.claude.com/x?state=s'])
 async def test_code_login_requires_a_code(pasted: str) -> None:
-    async with ClaudeAuth.ephemeral(config=claude_config()) as auth:
+    async with ClaudeAuth.create_ephemeral(config=build_claude_config()) as auth:
         login = await auth.start_code_login()
         with pytest.raises(ClaudeAuthError, match='needs an authorization code'):
             await login.submit(pasted)
@@ -67,7 +73,7 @@ async def test_code_login_requires_a_code(pasted: str) -> None:
 
 
 async def test_code_login_times_out() -> None:
-    async with ClaudeAuth.ephemeral(config=claude_config(login_timeout_seconds=0.01)) as auth:
+    async with ClaudeAuth.create_ephemeral(config=build_claude_config(login_timeout_seconds=0.01)) as auth:
         login = await auth.start_code_login()
         with pytest.raises(ClaudeAuthError, match='Claude code login timed out'):
             await login.wait()

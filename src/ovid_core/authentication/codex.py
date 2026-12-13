@@ -11,7 +11,7 @@ from ovid_core.authentication.models import (
     CompletedAuthenticationInteraction,
     DeviceAuthorizationAuthenticationInteraction,
 )
-from ovid_core.authentication.oauth import cancel_login, deliver_callback, task_interaction
+from ovid_core.authentication.oauth import cancel_login, deliver_callback, get_task_interaction
 from ovid_core.codex import CodexAuth, CodexBrowserLogin, CodexDeviceLogin, CodexTokens
 from ovid_core.errors import AuthenticationError, CodexAuthError
 
@@ -21,7 +21,7 @@ class CodexCredentialBinding:
         self._auth = auth
         self._store = store
 
-    async def connected(self) -> bool:
+    async def is_connected(self) -> bool:
         return await self._store.load() is not None
 
     async def disconnect(self) -> None:
@@ -64,7 +64,7 @@ class _CodexBrowserAuthenticationSession:
         login = await self._auth.start_browser_login()
         self._login = login
         task = asyncio.create_task(login.wait())
-        self._pending = (_redirect_uri(login.authorization_url), task)
+        self._pending = (_parse_redirect_uri(login.authorization_url), task)
         return BrowserAuthorizationAuthenticationInteraction(
             url=login.authorization_url,
             manual_input='callback_url',
@@ -72,7 +72,7 @@ class _CodexBrowserAuthenticationSession:
 
     async def poll(self) -> AuthenticationInteraction | None:
         task = None if self._pending is None else self._pending[1]
-        return task_interaction(task)
+        return get_task_interaction(task)
 
     async def submit(self, value: SecretStr) -> AuthenticationInteraction:
         pending = self._pending
@@ -112,7 +112,7 @@ class _CodexDeviceAuthenticationSession:
         )
 
     async def poll(self) -> AuthenticationInteraction | None:
-        return task_interaction(self._task)
+        return get_task_interaction(self._task)
 
     async def submit(self, value: SecretStr) -> AuthenticationInteraction:
         raise AuthenticationError('Device authentication does not accept input')
@@ -121,7 +121,7 @@ class _CodexDeviceAuthenticationSession:
         await cancel_login(self._login, self._task)
 
 
-def _redirect_uri(authorization_url: str) -> str:
+def _parse_redirect_uri(authorization_url: str) -> str:
     values = parse_qs(urlsplit(authorization_url).query).get('redirect_uri')
     if not values or not values[0]:
         raise CodexAuthError('Codex browser login did not provide a callback address')

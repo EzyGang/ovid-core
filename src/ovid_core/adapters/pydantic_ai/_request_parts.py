@@ -12,7 +12,10 @@ from pydantic_ai.messages import ToolReturnPart as PydanticToolReturnPart
 from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
 from pydantic_core import to_jsonable_python
 
-from ovid_core.adapters.pydantic_ai._user_content import user_content_from_pydantic, user_content_to_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import (
+    convert_user_content_from_pydantic,
+    convert_user_content_to_pydantic,
+)
 from ovid_core.messages.models import (
     CapabilityLoadReturnPart,
     CompactionPart,
@@ -32,13 +35,13 @@ _REQUEST_PART_ADAPTER = TypeAdapter[ModelRequestPart](
 )
 
 
-def request_part_from_pydantic(value: ModelRequestPart) -> MessagePart:
+def convert_request_part_from_pydantic(value: ModelRequestPart) -> MessagePart:
     if isinstance(value, PydanticSystemPromptPart) and value == PydanticSystemPromptPart(
         value.content, timestamp=value.timestamp
     ):
         return SystemPromptPart(content=value.content)
     if isinstance(value, PydanticUserPromptPart):
-        return _user_prompt_part_from_pydantic(value)
+        return _convert_user_prompt_part_from_pydantic(value)
     if isinstance(value, PydanticCompactionPart) and value == PydanticCompactionPart(value.content):
         return CompactionPart(content=value.content)
     if isinstance(value, PydanticCapabilityLoadReturnPart):
@@ -49,7 +52,7 @@ def request_part_from_pydantic(value: ModelRequestPart) -> MessagePart:
             outcome=value.outcome,
         )
     if isinstance(value, PydanticToolReturnPart):
-        content, content_file_digests = tool_content_from_pydantic(value)
+        content, content_file_digests = get_tool_content_from_pydantic(value)
 
         return ToolReturnPart(
             tool_name=value.tool_name,
@@ -57,13 +60,13 @@ def request_part_from_pydantic(value: ModelRequestPart) -> MessagePart:
             tool_call_id=value.tool_call_id,
             outcome=value.outcome,
             content_file_digests=content_file_digests,
-            metadata=tool_metadata_from_pydantic(value),
+            metadata=get_tool_metadata_from_pydantic(value),
         )
 
-    return opaque_request_part(value)
+    return build_opaque_request_part(value)
 
 
-def tool_content_from_pydantic(value: PydanticToolReturnPart) -> tuple[JsonValue, tuple[str, ...] | None]:
+def get_tool_content_from_pydantic(value: PydanticToolReturnPart) -> tuple[JsonValue, tuple[str, ...] | None]:
     """Return JSON content, plus the Pydantic AI file record when the content is not plain JSON."""
     try:
         return _JSON_VALUE_ADAPTER.validate_python(value.content), None
@@ -73,20 +76,22 @@ def tool_content_from_pydantic(value: PydanticToolReturnPart) -> tuple[JsonValue
     return payload['content'], tuple(payload.get('content_file_digests', ()))
 
 
-def tool_metadata_from_pydantic(value: PydanticToolReturnPart) -> JsonValue:
+def get_tool_metadata_from_pydantic(value: PydanticToolReturnPart) -> JsonValue:
     """Return the metadata as JSON. A value that has no JSON form becomes `None`."""
     return to_jsonable_python(value.metadata, bytes_mode='base64', fallback=lambda _: None)
 
 
-def request_part_to_pydantic(value: MessagePart) -> ModelRequestPart:
+def convert_request_part_to_pydantic(value: MessagePart) -> ModelRequestPart:
     if isinstance(value, SystemPromptPart):
         return PydanticSystemPromptPart(value.content)
     if isinstance(value, UserPromptPart):
         content = value.content
 
-        return PydanticUserPromptPart(content if isinstance(content, str) else user_content_to_pydantic(content))
+        return PydanticUserPromptPart(
+            content if isinstance(content, str) else convert_user_content_to_pydantic(content)
+        )
     if isinstance(value, CompactionPart):
-        return compaction_part_to_pydantic(value)
+        return convert_compaction_part_to_pydantic(value)
     if isinstance(value, CapabilityLoadReturnPart):
         return PydanticCapabilityLoadReturnPart(
             content=cast(
@@ -97,16 +102,16 @@ def request_part_to_pydantic(value: MessagePart) -> ModelRequestPart:
             outcome=value.outcome,
         )
     if isinstance(value, ToolReturnPart):
-        return _tool_return_part_to_pydantic(value)
+        return _convert_tool_return_part_to_pydantic(value)
     if isinstance(value, RetryPromptPart):
-        return _retry_prompt_part_to_pydantic(value)
+        return _convert_retry_prompt_part_to_pydantic(value)
     if isinstance(value, OpaqueRequestPart):
         return _REQUEST_PART_ADAPTER.validate_python(value.payload)
 
     raise ValueError('normalized part is not valid in a request')
 
 
-def compaction_part_to_pydantic(value: CompactionPart) -> PydanticCompactionPart:
+def convert_compaction_part_to_pydantic(value: CompactionPart) -> PydanticCompactionPart:
     return PydanticCompactionPart(
         content=value.content,
         id=value.id,
@@ -115,22 +120,22 @@ def compaction_part_to_pydantic(value: CompactionPart) -> PydanticCompactionPart
     )
 
 
-def _user_prompt_part_from_pydantic(value: PydanticUserPromptPart) -> UserPromptPart | OpaqueRequestPart:
+def _convert_user_prompt_part_from_pydantic(value: PydanticUserPromptPart) -> UserPromptPart | OpaqueRequestPart:
     if isinstance(value.content, str):
         return UserPromptPart(content=value.content)
 
-    content = user_content_from_pydantic(value.content)
+    content = convert_user_content_from_pydantic(value.content)
     if content is None:
-        return opaque_request_part(value)
+        return build_opaque_request_part(value)
 
     return UserPromptPart(content=content)
 
 
-def opaque_request_part(value: ModelRequestPart) -> OpaqueRequestPart:
+def build_opaque_request_part(value: ModelRequestPart) -> OpaqueRequestPart:
     return OpaqueRequestPart(part_kind=value.part_kind, payload=_REQUEST_PART_ADAPTER.dump_python(value, mode='json'))
 
 
-def _tool_return_part_to_pydantic(value: ToolReturnPart) -> ModelRequestPart:
+def _convert_tool_return_part_to_pydantic(value: ToolReturnPart) -> ModelRequestPart:
     if value.content_file_digests is None:
         return PydanticToolReturnPart(
             value.tool_name,
@@ -153,7 +158,9 @@ def _tool_return_part_to_pydantic(value: ToolReturnPart) -> ModelRequestPart:
     )
 
 
-def _retry_prompt_part_to_pydantic(value: RetryPromptPart) -> PydanticToolReturnPart | PydanticRetryFeedbackPart:
+def _convert_retry_prompt_part_to_pydantic(
+    value: RetryPromptPart,
+) -> PydanticToolReturnPart | PydanticRetryFeedbackPart:
     if value.tool_name is None:
         return PydanticRetryFeedbackPart(value.content, retry=PydanticRetryInfo(cause='model_retry'))
 

@@ -19,7 +19,7 @@ Import `CodexAuth` from `ovid_core.codex`.
 Keep the service open while Codex models can make requests.
 
 ```python
-async with CodexAuth.persistent() as auth:
+async with CodexAuth.create_persistent() as auth:
     factory = CodexSubscriptionModelFactory(auth=auth)
     handle = await factory.build(model_id='codex', config=model_config)
 
@@ -34,7 +34,7 @@ The Codex integration uses `httpx2` for every HTTP request.
 Pass an `httpx2.AsyncClient` when the application owns the client lifecycle:
 
 ```python
-auth = CodexAuth.persistent(http_client=http_client)
+auth = CodexAuth.create_persistent(http_client=http_client)
 ```
 
 The context manager does not close an injected client.
@@ -42,7 +42,7 @@ The context manager does not close an injected client.
 ### Persistent authentication
 
 ```python
-auth = CodexAuth.persistent(
+auth = CodexAuth.create_persistent(
     service='ovid-core.codex',
     account='default',
     config=oauth_config,
@@ -60,7 +60,7 @@ It never falls back to a plaintext file.
 ### Ephemeral authentication
 
 ```python
-auth = CodexAuth.ephemeral(config=oauth_config)
+auth = CodexAuth.create_ephemeral(config=oauth_config)
 ```
 
 Ephemeral authentication stores tokens in process memory.
@@ -85,14 +85,14 @@ class CodexTokenStore(Protocol):
     async def load(self) -> CodexTokens | None: ...
     async def save(self, tokens: CodexTokens) -> None: ...
     async def delete(self) -> None: ...
-    async def snapshot(self) -> CodexTokenSnapshot: ...
+    async def load_snapshot(self) -> CodexTokenSnapshot: ...
     async def compare_and_swap(self, expected_revision: int, tokens: CodexTokens) -> bool: ...
 ```
 
 Import `CodexTokenSnapshot` from `ovid_core.codex`.
 `CodexTokenSnapshot` contains a nonnegative `revision` and optional `tokens`.
 Its representation excludes `tokens`.
-`snapshot()` reads both values atomically, including the retained revision after deletion.
+`load_snapshot()` reads both values atomically, including the retained revision after deletion.
 
 Every committed `save()` or `delete()` advances the revision, including deletion of an empty store.
 `compare_and_swap()` replaces tokens and advances the revision only when `expected_revision` matches.
@@ -114,7 +114,7 @@ Browser login uses:
 - PKCE
 
 ```python
-async with CodexAuth.persistent() as auth:
+async with CodexAuth.create_persistent() as auth:
     login = await auth.start_browser_login()
     show_login_url(login.authorization_url)
     await login.wait()
@@ -140,7 +140,7 @@ OpenAI must allow each configured callback port.
 Device login is suitable for terminals and remote hosts:
 
 ```python
-async with CodexAuth.persistent() as auth:
+async with CodexAuth.create_persistent() as auth:
     login = await auth.start_device_login()
     show_device_code(login.verification_url, login.user_code)
     await login.wait()
@@ -220,7 +220,7 @@ factory = CodexSubscriptionModelFactory(
 )
 ```
 
-`await factory.provider_options()` returns one `ModelProviderOption` for Codex subscription models from the authenticated backend catalog.
+`await factory.load_provider_options()` returns one `ModelProviderOption` for Codex subscription models from the authenticated backend catalog.
 The provider registry uses it directly as the Codex model loader.
 It does not enumerate fallback providers or assemble global reasoning-effort options.
 

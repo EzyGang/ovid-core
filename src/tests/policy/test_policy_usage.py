@@ -11,7 +11,7 @@ from ovid_core import AgentDefinition, AgentRetryPolicy, AgentRunPolicy, AgentUs
 from ovid_core.routing import ModelRef, ModelRouteRef
 from ovid_core.usage import Usage, UsageTracker
 from tests.support.agent_consumer import AddTool, AgentDependencies, RecordingHook
-from tests.support.agent_helpers import agent_factory, failing_request, structured_test_model
+from tests.support.agent_helpers import create_agent_factory, create_structured_test_model, fail_request
 
 
 class WaitingRequest:
@@ -39,22 +39,22 @@ class RetryingOutput:
 
 @pytest.mark.asyncio
 async def test_subagent_usage_is_aggregated_once() -> None:
-    factory = agent_factory(
+    factory = create_agent_factory(
         {
             'child': TestModel(custom_output_text='child', model_name='child'),
             'parent': TestModel(call_tools=['delegate'], custom_output_text='parent', model_name='parent'),
         }
     )
-    child = await factory.build(consumer.child_definition())
+    child = await factory.build(consumer.build_child_definition())
     updates: list[Usage] = []
 
-    async def on_update(value: UsageTracker, delta: Usage) -> None:
+    async def record_update(value: UsageTracker, delta: Usage) -> None:
         del delta
         updates.append(value.usage)
 
-    tracker = UsageTracker(on_update=on_update)
+    tracker = UsageTracker(on_update=record_update)
     tool = consumer.DelegateTool(child=child, tracker=tracker)
-    parent = await factory.build(consumer.parent_definition(tool))
+    parent = await factory.build(consumer.build_parent_definition(tool))
     result = await parent.run('parent-secret-prompt', deps=None, usage_tracker=tracker)
 
     assert tool.child_result is not None
@@ -65,15 +65,15 @@ async def test_subagent_usage_is_aggregated_once() -> None:
 
 @pytest.mark.asyncio
 async def test_aggregate_request_limit_stops_parent_after_subagent() -> None:
-    factory = agent_factory(
+    factory = create_agent_factory(
         {
             'child': TestModel(custom_output_text='child', model_name='child'),
             'parent': TestModel(call_tools=['delegate'], custom_output_text='parent', model_name='parent'),
         }
     )
-    child = await factory.build(consumer.child_definition())
+    child = await factory.build(consumer.build_child_definition())
     tracker = UsageTracker(limits=AgentUsageLimits(requests=2))
-    parent = await factory.build(consumer.parent_definition(consumer.DelegateTool(child=child, tracker=tracker)))
+    parent = await factory.build(consumer.build_parent_definition(consumer.DelegateTool(child=child, tracker=tracker)))
 
     with pytest.raises(UsageLimitError, match='Aggregate request limit reached'):
         await parent.run('delegate', deps=None, usage_tracker=tracker)
@@ -84,8 +84,8 @@ async def test_aggregate_request_limit_stops_parent_after_subagent() -> None:
 
 @pytest.mark.asyncio
 async def test_aggregate_request_limit_counts_each_request_before_the_next_request() -> None:
-    agent = await agent_factory({'working': structured_test_model()}).build(
-        agent_consumer.structured_definition(model=ModelRef(name='working'), tool=AddTool(), hook=RecordingHook())
+    agent = await create_agent_factory({'working': create_structured_test_model()}).build(
+        agent_consumer.build_structured_definition(model=ModelRef(name='working'), tool=AddTool(), hook=RecordingHook())
     )
     allowed = UsageTracker(limits=AgentUsageLimits(requests=2))
     stopped = UsageTracker(limits=AgentUsageLimits(requests=1))
@@ -101,9 +101,9 @@ async def test_aggregate_request_limit_counts_each_request_before_the_next_reque
 
 @pytest.mark.asyncio
 async def test_tracker_covers_fallback_and_stream_without_double_counting() -> None:
-    fallback_factory = agent_factory(
+    fallback_factory = create_agent_factory(
         {
-            'failing': FunctionModel(failing_request, model_name='failing'),
+            'failing': FunctionModel(fail_request, model_name='failing'),
             'working': TestModel(custom_output_text='working', model_name='working'),
         },
         route=True,
@@ -118,7 +118,7 @@ async def test_tracker_covers_fallback_and_stream_without_double_counting() -> N
     tracker = UsageTracker()
     result = await fallback.run('fallback', deps=None, usage_tracker=tracker)
     assert tracker.usage == result.usage
-    stream_agent = await agent_factory(
+    stream_agent = await create_agent_factory(
         {'working': TestModel(custom_output_text='working', model_name='working')}
     ).build(AgentDefinition(model=ModelRef(name='working'), deps_type=type(None), output_type=str))
 
@@ -132,7 +132,7 @@ async def test_tracker_covers_fallback_and_stream_without_double_counting() -> N
 @pytest.mark.asyncio
 async def test_cancelled_run_preserves_partial_tracked_usage() -> None:
     request = WaitingRequest()
-    factory = agent_factory({'waiting': FunctionModel(request.__call__, model_name='waiting')})
+    factory = create_agent_factory({'waiting': FunctionModel(request.__call__, model_name='waiting')})
     agent = await factory.build(AgentDefinition(model=ModelRef(name='waiting'), deps_type=type(None), output_type=str))
     tracker = UsageTracker()
     task = asyncio.create_task(agent.run('cancel', deps=None, usage_tracker=tracker))
@@ -146,7 +146,7 @@ async def test_cancelled_run_preserves_partial_tracked_usage() -> None:
 @pytest.mark.asyncio
 async def test_output_retry_usage_is_aggregated_once() -> None:
     output = RetryingOutput()
-    factory = agent_factory({'retrying': FunctionModel(output.__call__, model_name='retrying')})
+    factory = create_agent_factory({'retrying': FunctionModel(output.__call__, model_name='retrying')})
     agent = await factory.build(
         AgentDefinition(
             model=ModelRef(name='retrying'),

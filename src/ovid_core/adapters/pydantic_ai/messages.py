@@ -6,29 +6,30 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
 from ovid_core.adapters.pydantic_ai._request_parts import (
-    opaque_request_part,
-    request_part_from_pydantic,
-    request_part_to_pydantic,
+    build_opaque_request_part,
+    convert_request_part_from_pydantic,
+    convert_request_part_to_pydantic,
 )
 from ovid_core.adapters.pydantic_ai._response_parts import (
-    opaque_response_part,
-    response_part_from_pydantic,
-    response_part_to_pydantic,
+    build_opaque_response_part,
+    convert_response_part_from_pydantic,
+    convert_response_part_to_pydantic,
 )
-from ovid_core.adapters.pydantic_ai.usage import request_usage_from_pydantic
+from ovid_core.adapters.pydantic_ai.usage import convert_request_usage_from_pydantic
 from ovid_core.errors import ProviderError
-from ovid_core.messages.models import AgentMessage, MessagePart, same_committed_message
+from ovid_core.messages.models import AgentMessage, MessagePart, is_same_committed_message
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.usage.models import RequestUsage
 
 
-def message_from_pydantic(value: ModelMessage) -> AgentMessage:
+def convert_message_from_pydantic(value: ModelMessage) -> AgentMessage:
     try:
         if isinstance(value, ModelRequest):
             return AgentMessage(
                 role='request',
                 parts=tuple(
-                    _part_from_pydantic(part, request_part_from_pydantic, opaque_request_part) for part in value.parts
+                    _convert_part_from_pydantic(part, convert_request_part_from_pydantic, build_opaque_request_part)
+                    for part in value.parts
                 ),
                 run_id=RunId(value.run_id) if value.run_id is not None else None,
                 conversation_id=ConversationId(value.conversation_id) if value.conversation_id is not None else None,
@@ -40,12 +41,13 @@ def message_from_pydantic(value: ModelMessage) -> AgentMessage:
         return AgentMessage(
             role='response',
             parts=tuple(
-                _part_from_pydantic(part, response_part_from_pydantic, opaque_response_part) for part in value.parts
+                _convert_part_from_pydantic(part, convert_response_part_from_pydantic, build_opaque_response_part)
+                for part in value.parts
             ),
             run_id=RunId(value.run_id) if value.run_id is not None else None,
             conversation_id=ConversationId(value.conversation_id) if value.conversation_id is not None else None,
             timestamp=value.timestamp,
-            request_usage=request_usage_from_pydantic(
+            request_usage=convert_request_usage_from_pydantic(
                 value.usage,
                 provider_namespace=value.provider_name or 'pydantic_ai',
             ),
@@ -64,9 +66,9 @@ def message_from_pydantic(value: ModelMessage) -> AgentMessage:
         raise ProviderError('Pydantic AI returned an unsupported or invalid message') from error
 
 
-def messages_to_pydantic(values: Iterable[AgentMessage]) -> tuple[ModelMessage, ...]:
+def convert_messages_to_pydantic(values: Iterable[AgentMessage]) -> tuple[ModelMessage, ...]:
     """Convert a history for the model, without the messages that hold app entries."""
-    return tuple(message_to_pydantic(value) for value in values if not value.holds_app_entries)
+    return tuple(convert_message_to_pydantic(value) for value in values if not value.holds_app_entries)
 
 
 def keep_app_entries(
@@ -85,7 +87,9 @@ def keep_app_entries(
     kept = 0
     while kept < min(len(sent), len(compacted)) and (
         compacted[-1 - kept] is sent[-1 - kept]
-        or same_committed_message(message_from_pydantic(compacted[-1 - kept]), message_from_pydantic(sent[-1 - kept]))
+        or is_same_committed_message(
+            convert_message_from_pydantic(compacted[-1 - kept]), convert_message_from_pydantic(sent[-1 - kept])
+        )
     ):
         kept += 1
     positions = [index for index, message in enumerate(history) if not message.holds_app_entries]
@@ -101,21 +105,22 @@ def keep_app_entries(
         ),
         len(replacement),
     )
-    converted = [message_from_pydantic(message) for message in replacement]
+    converted = [convert_message_from_pydantic(message) for message in replacement]
     entries = (message for message in history[:split] if message.holds_app_entries)
     tail = iter(compacted[len(compacted) - kept :])
     retained = (
-        message if message.holds_app_entries else message_from_pydantic(next(tail)) for message in history[split:]
+        message if message.holds_app_entries else convert_message_from_pydantic(next(tail))
+        for message in history[split:]
     )
 
     return (*converted[:summary], *entries, *converted[summary:], *retained)
 
 
-def message_to_pydantic(value: AgentMessage) -> ModelMessage:
+def convert_message_to_pydantic(value: AgentMessage) -> ModelMessage:
     try:
         if value.role == 'request':
             return ModelRequest(
-                parts=tuple(request_part_to_pydantic(part) for part in value.parts),
+                parts=tuple(convert_request_part_to_pydantic(part) for part in value.parts),
                 timestamp=value.timestamp,
                 instructions=value.instructions,
                 run_id=str(value.run_id) if value.run_id is not None else None,
@@ -128,8 +133,8 @@ def message_to_pydantic(value: AgentMessage) -> ModelMessage:
         assert value.request_usage is not None
 
         return ModelResponse(
-            parts=tuple(response_part_to_pydantic(part) for part in value.parts),
-            usage=_request_usage_to_pydantic(value.request_usage),
+            parts=tuple(convert_response_part_to_pydantic(part) for part in value.parts),
+            usage=_convert_request_usage_to_pydantic(value.request_usage),
             model_name=value.model_name,
             timestamp=value.timestamp,
             provider_name=value.provider_name,
@@ -144,7 +149,7 @@ def message_to_pydantic(value: AgentMessage) -> ModelMessage:
         raise ProviderError('Normalized message cannot be converted to Pydantic AI') from error
 
 
-def _part_from_pydantic[Part](
+def _convert_part_from_pydantic[Part](
     value: Part,
     typed: Callable[[Part], MessagePart],
     opaque: Callable[[Part], MessagePart],
@@ -156,7 +161,7 @@ def _part_from_pydantic[Part](
         return opaque(value)
 
 
-def _request_usage_to_pydantic(value: RequestUsage) -> PydanticRequestUsage:
+def _convert_request_usage_to_pydantic(value: RequestUsage) -> PydanticRequestUsage:
     if len(value.provider_details) > 1:
         raise ValueError('request usage cannot contain details from multiple providers')
 

@@ -12,14 +12,14 @@ from pydantic_ai_harness.compaction import ClearToolResults, DeduplicateFileRead
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunPolicy, BaseModel
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.compaction import ContextPruningCapability, InMemoryPrunedResultStore
 from ovid_core.policy import AgentUsageLimits
 from ovid_core.read import ReadCapability, Resource, ResourceLimits, ResourceRequest, ResourceSpec
 from ovid_core.routing import ModelRef
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 STEPS = 200
@@ -54,7 +54,7 @@ class SourceScheme:
     scheme: str = 'src'
     spec: ResourceSpec = ResourceSpec(backing='virtual', selectors='lines')
 
-    def prompt_doc(self) -> None:
+    def get_prompt_doc(self) -> None:
         return None
 
     async def resolve(
@@ -75,7 +75,7 @@ class SessionCapability(BaseCapability[None]):
     )
 
 
-def _call(step: int) -> ToolCallPart:
+def _build_call(step: int) -> ToolCallPart:
     """Read a file, edit it, read it again, then run the tests with a long output."""
     path = f'file{(step // 4 * 3) % 10}.py'
     tool, target = [('read', f'src://{path}'), ('edit', path), ('read', f'src://{path}'), ('bash', 'pytest')][step % 4]
@@ -91,7 +91,7 @@ class Replay:
     sizes: dict[int, tuple[ModelMessage, int]] = field(default_factory=dict)
 
     def record(self, messages: list[ModelMessage], cold: bool) -> int:
-        sizes = [self._size(message) for message in messages]
+        sizes = [self._measure_size(message) for message in messages]
         same = 0
         while same < min(len(messages), len(self.previous)) and messages[same] == self.previous[same]:
             same += 1
@@ -103,7 +103,7 @@ class Replay:
         self.previous = list(messages)
         return sent
 
-    def _size(self, message: ModelMessage) -> int:
+    def _measure_size(self, message: ModelMessage) -> int:
         cached = self.sizes.get(id(message))
         if cached is None or cached[0] is not message:
             cached = (message, estimate_token_count([message]))
@@ -122,7 +122,7 @@ async def _replay(mocker: MockerFixture, *capabilities: BaseCapability[None]) ->
         gap = timedelta(hours=2) if step == STEPS // 2 else timedelta(seconds=20)
         clock[0] += gap
         sent = replay.record(messages, cold=gap.total_seconds() > COLD_AFTER)
-        parts = [_call(step)] if step < STEPS else [TextPart('done')]
+        parts = [_build_call(step)] if step < STEPS else [TextPart('done')]
         return ModelResponse(parts=parts, usage=RequestUsage(input_tokens=sent, output_tokens=20), timestamp=clock[0])
 
     definition = AgentDefinition[None, str](
@@ -133,7 +133,7 @@ async def _replay(mocker: MockerFixture, *capabilities: BaseCapability[None]) ->
         policy=AgentRunPolicy(limits=AgentUsageLimits(requests=STEPS + 1)),
     )
     model = FunctionModel(respond, model_name='replay', profile=ModelProfile(context_window=WINDOW))
-    agent = await agent_factory({'primary': model}).build(definition)
+    agent = await create_agent_factory({'primary': model}).build(definition)
     await agent.run('Fix the failing tests.', deps=None)
 
     return replay
@@ -142,12 +142,12 @@ async def _replay(mocker: MockerFixture, *capabilities: BaseCapability[None]) ->
 async def test_pruning_sends_fewer_tokens_than_no_pruning_and_rewrites_less_than_the_harness_pair(
     mocker: MockerFixture,
 ) -> None:
-    def file_key(call: ToolCallPart) -> str | None:
+    def get_file_key(call: ToolCallPart) -> str | None:
         return str(call.args_as_dict()['path']) if call.tool_name == 'read' else None
 
     harness = (
-        pydantic_ai_capability(DeduplicateFileReads[None](file_key=file_key)),
-        pydantic_ai_capability(ClearToolResults[None](max_tokens=WINDOW // 2)),
+        wrap_pydantic_ai_capability(DeduplicateFileReads[None](file_key=get_file_key)),
+        wrap_pydantic_ai_capability(ClearToolResults[None](max_tokens=WINDOW // 2)),
     )
     pruning = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
 

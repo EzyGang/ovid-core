@@ -33,7 +33,7 @@ class _PendingQueues:
 
         return 'queued'
 
-    def content(self, conversation_id: ConversationId) -> PendingContent:
+    def get_content(self, conversation_id: ConversationId) -> PendingContent:
         return PendingContent(tuple(self._queues.get(conversation_id, ())))
 
     def forget_sent(self, conversation_id: ConversationId, pending: PendingContent | None) -> None:
@@ -49,7 +49,7 @@ class _PendingQueues:
         self._queues.pop(conversation_id, None)
 
 
-def _continued_prompt(pending: PendingContent) -> str | tuple[UserContent, ...]:
+def _build_continued_prompt(pending: PendingContent) -> str | tuple[UserContent, ...]:
     """Take the whole queue as the prompt of a `continue_pending` run. Text items join into one text."""
     if not pending.items:
         raise _NothingPendingError

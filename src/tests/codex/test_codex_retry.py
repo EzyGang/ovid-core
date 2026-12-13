@@ -13,15 +13,15 @@ from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory
 from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import RETRY_SLEEP, agent_factory
-from tests.support.helpers import MemoryTokenStore, make_codex_tokens, make_jwt, oauth_client
+from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
+from tests.support.helpers import MemoryTokenStore, create_oauth_client, make_codex_tokens, make_jwt
 
 
 _CATALOG = {'models': [{'slug': 'gpt-5-codex', 'base_instructions': 'codex-instructions'}]}
 _TOKENS = make_codex_tokens()
 
 
-def _completed() -> httpx2.Response:
+def _build_completed_response() -> httpx2.Response:
     response = {
         'id': 'resp_1',
         'created_at': time.time(),
@@ -51,7 +51,9 @@ def _completed() -> httpx2.Response:
     return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
 
 
-def _error(status_code: int, *, code: str | None = None, message: str = 'failed', **headers: str) -> httpx2.Response:
+def _build_error_response(
+    status_code: int, *, code: str | None = None, message: str = 'failed', **headers: str
+) -> httpx2.Response:
     return httpx2.Response(
         status_code,
         json={'error': {'code': code, 'type': 'invalid_request_error', 'message': message}},
@@ -59,8 +61,8 @@ def _error(status_code: int, *, code: str | None = None, message: str = 'failed'
     )
 
 
-async def _codex_run(responses: list[httpx2.Response], requests: list[httpx2.Request]) -> str:
-    def backend(request: httpx2.Request) -> httpx2.Response:
+async def _run_codex(responses: list[httpx2.Response], requests: list[httpx2.Request]) -> str:
+    def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/models'):
             return httpx2.Response(200, json=_CATALOG)
         requests.append(request)
@@ -68,13 +70,15 @@ async def _codex_run(responses: list[httpx2.Response], requests: list[httpx2.Req
 
     config = ModelConfig(provider='codex-subscription', model='gpt-5-codex')
     async with (
-        oauth_client(lambda _request: httpx2.Response(500)) as client,
+        create_oauth_client(lambda _request: httpx2.Response(500)) as client,
         CodexAuth(store=MemoryTokenStore(_TOKENS), http_client=client) as auth,
     ):
-        factory = CodexSubscriptionModelFactory(auth=auth, backend_transport=httpx2.MockTransport(backend))
+        factory = CodexSubscriptionModelFactory(
+            auth=auth, backend_transport=httpx2.MockTransport(handle_backend_request)
+        )
         handle = await factory.build(model_id='primary', config=config)
         async with cast(Model, handle.runtime):
-            agent = await agent_factory({'primary': handle.runtime}).build(consumer.text_definition())
+            agent = await create_agent_factory({'primary': handle.runtime}).build(consumer.build_text_definition())
             result = await agent.run('Hello.', deps=AgentDependencies(prefix='codex'))
 
     return result.output
@@ -84,7 +88,9 @@ async def test_rate_limit_waits_for_retry_after_and_sends_one_retry(mocker: Mock
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     requests: list[httpx2.Request] = []
 
-    output = await _codex_run([_error(429, code='rate_limit_exceeded', retry_after='2'), _completed()], requests)
+    output = await _run_codex(
+        [_build_error_response(429, code='rate_limit_exceeded', retry_after='2'), _build_completed_response()], requests
+    )
 
     assert output == 'retried'
     assert len(requests) == 2
@@ -96,7 +102,7 @@ async def test_unavailable_backend_fails_after_max_attempts(mocker: MockerFixtur
     requests: list[httpx2.Request] = []
 
     with pytest.raises(ProviderError, match=r'^Provider request failed \(unavailable, status 503\)$') as raised:
-        await _codex_run([_error(503) for _ in range(4)], requests)
+        await _run_codex([_build_error_response(503) for _ in range(4)], requests)
 
     assert (raised.value.failure_kind, raised.value.status_code) == (ProviderFailureKind.UNAVAILABLE, 503)
     assert len(requests) == 4
@@ -108,7 +114,9 @@ async def test_context_overflow_raises_context_window_error_without_retry(mocker
     requests: list[httpx2.Request] = []
 
     with pytest.raises(ContextWindowError):
-        await _codex_run([_error(400, code='context_length_exceeded', message='Input is too large')], requests)
+        await _run_codex(
+            [_build_error_response(400, code='context_length_exceeded', message='Input is too large')], requests
+        )
 
     assert len(requests) == 1
     sleep.assert_not_awaited()
@@ -119,7 +127,7 @@ async def test_quota_rate_limit_is_not_retried(mocker: MockerFixture) -> None:
     requests: list[httpx2.Request] = []
 
     with pytest.raises(ProviderError) as raised:
-        await _codex_run([_error(429, code='insufficient_quota', retry_after='1')], requests)
+        await _run_codex([_build_error_response(429, code='insufficient_quota', retry_after='1')], requests)
 
     assert raised.value.failure_kind is ProviderFailureKind.RATE_LIMIT
     assert (raised.value.provider_code, raised.value.retry_after_seconds) == ('insufficient_quota', 1.0)
@@ -132,7 +140,7 @@ async def test_retry_after_above_max_delay_fails_at_once_and_states_the_delay(mo
     requests: list[httpx2.Request] = []
 
     with pytest.raises(ProviderError, match='wait of 120 seconds') as raised:
-        await _codex_run([_error(429, code='rate_limit_exceeded', retry_after='120')], requests)
+        await _run_codex([_build_error_response(429, code='rate_limit_exceeded', retry_after='120')], requests)
 
     assert raised.value.retry_after_seconds == 120.0
     assert len(requests) == 1
@@ -147,7 +155,7 @@ async def test_provider_secrets_are_absent_from_raised_errors(mocker: MockerFixt
     requests: list[httpx2.Request] = []
 
     with pytest.raises(ProviderError) as raised:
-        await _codex_run([_error(400, code='invalid_value', message=message)], requests)
+        await _run_codex([_build_error_response(400, code='invalid_value', message=message)], requests)
 
     chain: list[BaseException] = []
     error: BaseException | None = raised.value

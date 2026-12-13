@@ -23,9 +23,9 @@ from ovid_core.server import (
     create_stdio_server,
 )
 from ovid_core.tools import ToolExecutionContext, ToolResult
-from tests.server.server_helpers import dependencies
+from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import RecordingTool, ValueArguments
 
 
@@ -62,15 +62,15 @@ class AppendOnlyStore:
         self.messages += messages
 
 
-def tool_call(name: str, call_id: str) -> DeltaToolCalls:
+def build_tool_call(name: str, call_id: str) -> DeltaToolCalls:
     return {0: DeltaToolCall(name=name, json_args=json.dumps({'value': 1}), tool_call_id=call_id)}
 
 
-def returned_calls(messages: Sequence[ModelMessage]) -> int:
+def count_returned_calls(messages: Sequence[ModelMessage]) -> int:
     return sum(isinstance(part, ToolReturnPart) for message in messages for part in message.parts)
 
 
-def unanswered_calls(messages: Sequence[ModelMessage]) -> set[str]:
+def find_unanswered_calls(messages: Sequence[ModelMessage]) -> set[str]:
     calls = {
         call.tool_call_id for message in messages if isinstance(message, ModelResponse) for call in message.tool_calls
     }
@@ -85,7 +85,7 @@ def unanswered_calls(messages: Sequence[ModelMessage]) -> set[str]:
     return calls - answered
 
 
-async def registration(
+async def build_registration(
     stream: StreamFunction,
     tools: Sequence[RecordingTool] = (),
     *,
@@ -98,23 +98,23 @@ async def registration(
         toolsets=(ConsumerToolset(tools),),
         policy=policy,
     )
-    agent = await agent_factory({'primary': FunctionModel(stream_function=stream, model_name='partial')}).build(
+    agent = await create_agent_factory({'primary': FunctionModel(stream_function=stream, model_name='partial')}).build(
         definition
     )
 
-    return AgentRegistration(id='writer', description='Write with tools.', agent=agent, dependencies=dependencies)
+    return AgentRegistration(id='writer', description='Write with tools.', agent=agent, dependencies=build_dependencies)
 
 
-def shape(messages: Sequence[AgentMessage]) -> list[tuple[str, str, tuple[str, ...]]]:
+def get_shape(messages: Sequence[AgentMessage]) -> list[tuple[str, str, tuple[str, ...]]]:
     """Summarize stored messages as role, state and part labels."""
-    return [(message.role, message.state, tuple(_label(part) for part in message.parts)) for message in messages]
+    return [(message.role, message.state, tuple(_get_label(part) for part in message.parts)) for message in messages]
 
 
-def boundary(text: str) -> tuple[str, str, tuple[str, ...]]:
+def build_boundary(text: str) -> tuple[str, str, tuple[str, ...]]:
     return ('response', 'interrupted', (f'text:[Run ended: {text}]',))
 
 
-def failure(frames: list[dict[str, JsonValue]], request_id: str) -> tuple[list[JsonValue], JsonValue]:
+def get_failure(frames: list[dict[str, JsonValue]], request_id: str) -> tuple[list[JsonValue], JsonValue]:
     """Return the `persisted` values of the run_failed events and the error code of the request."""
     own = [frame for frame in frames if frame['request_id'] == request_id]
     persisted = [
@@ -128,7 +128,7 @@ def failure(frames: list[dict[str, JsonValue]], request_id: str) -> tuple[list[J
     return persisted, error['code']
 
 
-def _label(part: MessagePart) -> str:
+def _get_label(part: MessagePart) -> str:
     if isinstance(part, ToolCallPart):
         return f'call:{part.tool_call_id}'
     if isinstance(part, OvidToolReturnPart):
@@ -139,7 +139,7 @@ def _label(part: MessagePart) -> str:
     return type(part).__name__
 
 
-async def stdio_session(
+async def open_stdio_session(
     agent: AgentRegistration[AgentDependencies, str],
     store: ConversationStore | None,
     *steps: StdioStep,

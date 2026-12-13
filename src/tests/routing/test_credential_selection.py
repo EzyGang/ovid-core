@@ -12,7 +12,7 @@ from ovid_core import AgentDefinition, AgentFactory
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.routing import ModelRef
 from ovid_core.tools import ToolExecutionContext, ToolResult
-from tests.routing.fixtures import model_reply
+from tests.routing.fixtures import build_model_reply
 from tests.support.agent_consumer import AddArguments, AddTool, AgentDependencies, ConsumerToolset
 
 
@@ -21,7 +21,7 @@ async def test_tool_steps_reuse_unchanged_credentials_and_select_changed_key(moc
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return model_reply(tool_value=len(requests) if len(requests) < 3 else None)
+        return build_model_reply(tool_value=len(requests) if len(requests) < 3 else None)
 
     mocker.patch(
         'pydantic_ai.providers._openai_compatible.create_async_httpx2_client',
@@ -66,7 +66,7 @@ async def test_active_stream_survives_concurrent_fresh_key_run(mocker: MockerFix
     started, release = asyncio.Event(), asyncio.Event()
     mocker.patch.dict('os.environ', {'PYDANTIC_AI_GATEWAY_BASE_URL': 'https://gateway.example.test/proxy'})
 
-    async def chunks() -> AsyncIterator[bytes]:
+    async def stream_chunks() -> AsyncIterator[bytes]:
         chunk: dict[str, Any] = {
             'id': 'stream',
             'object': 'chat.completion.chunk',
@@ -82,22 +82,22 @@ async def test_active_stream_survives_concurrent_fresh_key_run(mocker: MockerFix
         yield f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n'.encode()
 
     body = mocker.Mock(spec=httpx2.AsyncByteStream)
-    body.__aiter__ = mocker.Mock(side_effect=chunks)
+    body.__aiter__ = mocker.Mock(side_effect=stream_chunks)
     body.aclose = mocker.AsyncMock()
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if json.loads(request.content).get('stream'):
             return httpx2.Response(200, headers={'content-type': 'text/event-stream'}, stream=body)
-        return model_reply('new reply')
+        return build_model_reply('new reply')
 
-    def client() -> httpx2.AsyncClient:
+    def create_client() -> httpx2.AsyncClient:
         created = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
         clients.append(created)
         return created
 
-    mocker.patch('pydantic_ai.providers._openai_compatible.create_async_httpx2_client', side_effect=client)
-    mocker.patch('pydantic_ai.providers.gateway.create_async_httpx2_client', side_effect=client)
+    mocker.patch('pydantic_ai.providers._openai_compatible.create_async_httpx2_client', side_effect=create_client)
+    mocker.patch('pydantic_ai.providers.gateway.create_async_httpx2_client', side_effect=create_client)
     resolver = mocker.AsyncMock(return_value=SecretStr('old-key'))
     agent = await AgentFactory(
         config=OvidConfig(
@@ -140,7 +140,7 @@ async def test_rotation_shares_concurrency_limit_with_active_model(mocker: Mocke
         if request.headers['authorization'] == 'Bearer old-key':
             started.set()
             await release.wait()
-        return model_reply()
+        return build_model_reply()
 
     mocker.patch(
         'pydantic_ai.providers._openai_compatible.create_async_httpx2_client',

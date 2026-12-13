@@ -21,14 +21,14 @@ class BuildTool(BaseTool[None, BuildArguments, ToolResult]):
         self.cancelled = False
 
     async def execute(self, context: ToolExecutionContext[None], arguments: BuildArguments) -> ToolResult:
-        await context.progress('50%', progress=0.5)
+        await context.report_progress('50%', progress=0.5)
         await context.emit('build.target', {'target': arguments.target})
         try:
             await self.release.wait()
         except asyncio.CancelledError:
             self.cancelled = True
             raise
-        await context.progress('linked', data={'files': 3})
+        await context.report_progress('linked', data={'files': 3})
 
         return ToolResult(content=f'built {arguments.target}')
 

@@ -40,7 +40,7 @@ class DelegateTool(BaseTool[None, DelegateArgs, DelegateResult]):
         return DelegateResult(content=self.child_result.output, output=self.child_result.output)
 
 
-def child_definition(
+def build_child_definition(
     *,
     policy: AgentRunPolicy = AgentRunPolicy(),
     observability: ObservabilityConfig = ObservabilityConfig(),
@@ -54,7 +54,7 @@ def child_definition(
     )
 
 
-def parent_definition(
+def build_parent_definition(
     tool: DelegateTool,
     *,
     policy: AgentRunPolicy = AgentRunPolicy(),

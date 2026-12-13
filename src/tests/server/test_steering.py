@@ -13,7 +13,7 @@ from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import InMemoryConversationStore
-from ovid_core.adapters.pydantic_ai import pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.errors import RunNotActiveError
 from ovid_core.messages import UserPromptPart
 from ovid_core.runtime import ConversationId, RunId
@@ -29,12 +29,12 @@ from ovid_core.server import (
 )
 from ovid_core.server.active_runs import _ActiveRuns, _PrincipalOwner
 from ovid_core.server.contracts import AgentRegistration
-from ovid_core.server.errors import _server_error_from_exception, _SteerQueueFullError
+from ovid_core.server.errors import _build_server_error, _SteerQueueFullError
 from ovid_core.server.runtime import _AgentServerRuntime
 from ovid_core.server.stdio_connection import _StdioConnection
-from tests.server.server_helpers import build_registration, dependencies, server_client
-from tests.support.agent_consumer import AgentDependencies, text_definition
-from tests.support.agent_helpers import agent_factory
+from tests.server.server_helpers import build_dependencies, build_registration, open_server_client
+from tests.support.agent_consumer import AgentDependencies, build_text_definition
+from tests.support.agent_helpers import create_agent_factory
 
 
 class _HeldModel:
@@ -89,13 +89,13 @@ class _Client:
     async def send(self, request: StdioRunRequest | StdioSteerRequest) -> None:
         await self.connection.receive(f'{request.model_dump_json()}\n'.encode())
 
-    def replies(self, request_id: str) -> list[dict[str, Any]]:
+    def get_replies(self, request_id: str) -> list[dict[str, Any]]:
         return [frame for frame in self.frames if frame['request_id'] == request_id]
 
 
 async def _authorize(context: RequestContext, agent_id: str) -> AuthorizationResult:
     del agent_id
-    return AuthorizationResult(allowed=True, principal=context.header('authorization') or 'local')
+    return AuthorizationResult(allowed=True, principal=context.get_header('authorization') or 'local')
 
 
 def _steer(request_id: str, run_id: RunId, content: str, mode: str = 'steer') -> StdioSteerRequest:
@@ -127,8 +127,8 @@ async def test_stdio_steering_reaches_only_an_owned_run_and_queues_late_content_
         next_run = AgentRunRequest(prompt='Next.', conversation_id=conversation_id)
         await owner.send(StdioRunRequest(request_id='run-2', agent_id='writer', request=next_run))
 
-    [live], [late] = owner.replies('live'), owner.replies('late')
-    events = [frame['event'] for frame in owner.replies('run-1') if frame['type'] == 'event']
+    [live], [late] = owner.get_replies('live'), owner.get_replies('late')
+    events = [frame['event'] for frame in owner.get_replies('run-1') if frame['type'] == 'event']
     enqueued = [event['enqueue_id'] for event in events if event['kind'] == 'messages_enqueued']
     stored = await store.load(conversation_id)
     assert model.prompts == [['Write.'], ['Then add tests.'], ['Use the v2 API.', 'Next.']]
@@ -143,7 +143,7 @@ async def test_http_steering_accepts_only_the_principal_of_the_run() -> None:
     app = create_agent_app(agents=(registration,), authorize=_authorize, store=InMemoryConversationStore())
     body = AgentRunRequest(prompt='Write.', conversation_id=ConversationId.new()).model_dump_json()
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         response = await client.post(
             '/agents/writer/events',
             headers={'Authorization': 'alice', 'Content-Type': 'application/json'},
@@ -181,10 +181,10 @@ async def test_late_content_is_bounded_per_conversation_and_by_the_record_of_end
         runs.steer(run_ids[0], request, caller)
 
     assert len({response.enqueue_id for response in accepted if response.queued}) == 32
-    assert _server_error_from_exception(full.value).code == 'steer_queue_full'
+    assert _build_server_error(full.value).code == 'steer_queue_full'
     async with runs.run('writer') as reader:
         runs.admit(reader, conversation_id)
-        assert runs.pending(reader, conversation_id).items == ('Note.',) * 32
+        assert runs.get_pending_content(reader, conversation_id).items == ('Note.',) * 32
 
 
 async def test_queued_content_stays_in_order_until_a_model_request_sends_it() -> None:
@@ -198,15 +198,15 @@ async def test_queued_content_stays_in_order_until_a_model_request_sends_it() ->
 
     async with runs.run('writer') as sender:
         runs.admit(sender, conversation_id)
-        runs.pending(sender, conversation_id).sent = True
+        runs.get_pending_content(sender, conversation_id).sent = True
         runs.steer(ended.run_id, RunSteerRequest(content='Second.', mode='follow_up'), caller)
     async with runs.run('writer') as failed:
         runs.admit(failed, conversation_id)
-        runs.pending(failed, conversation_id)
+        runs.get_pending_content(failed, conversation_id)
     async with runs.run('writer') as reader:
         runs.admit(reader, conversation_id)
 
-        assert runs.pending(reader, conversation_id).items == ('Second.',)
+        assert runs.get_pending_content(reader, conversation_id).items == ('Second.',)
 
 
 async def test_a_run_that_fails_before_its_first_model_request_leaves_late_content_for_the_next_run() -> None:
@@ -220,12 +220,12 @@ async def test_a_run_that_fails_before_its_first_model_request_leaves_late_conte
             raise failures.pop()
         return context
 
-    definition = text_definition()
-    hooks = pydantic_ai_capability(Hooks[AgentDependencies](before_model_request=fail))
-    agent = await agent_factory({'primary': FunctionModel(stream_function=model.stream)}).build(
+    definition = build_text_definition()
+    hooks = wrap_pydantic_ai_capability(Hooks[AgentDependencies](before_model_request=fail))
+    agent = await create_agent_factory({'primary': FunctionModel(stream_function=model.stream)}).build(
         replace(definition, capabilities=(*definition.capabilities, hooks))
     )
-    registration = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=dependencies)
+    registration = AgentRegistration(id='writer', description='Write.', agent=agent, dependencies=build_dependencies)
     runtime = _AgentServerRuntime(agents=(registration,), authorize=_authorize, config=ServerConfig(), store=None)
     conversation_id = ConversationId.new()
 
@@ -241,5 +241,5 @@ async def test_a_run_that_fails_before_its_first_model_request_leaves_late_conte
             next_run = AgentRunRequest(prompt=prompt, conversation_id=conversation_id)
             await client.send(StdioRunRequest(request_id=request_id, agent_id='writer', request=next_run))
 
-    assert client.replies('run-2')[-1]['type'] == 'error'
+    assert client.get_replies('run-2')[-1]['type'] == 'error'
     assert model.prompts == [['Write.'], ['Use the v2 API.', 'Next.']]

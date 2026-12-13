@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from ovid_core.relay._locking import locked
+from ovid_core.relay._locking import hold_lock
 from ovid_core.relay._state import Mailbox, Waiter
 from ovid_core.relay.connection import InMemoryRelayConnection
 from ovid_core.relay.contracts import RelayDeliveryHandler, RelayDisposition
@@ -25,7 +25,7 @@ class InMemoryRelay:
         self._lock = asyncio.Lock()
         self._delivery_tasks: set[asyncio.Task[None]] = set()
 
-    def connection(
+    def create_connection(
         self,
         identity: RelayIdentity,
         delivery_handler: RelayDeliveryHandler | None = None,
@@ -66,15 +66,15 @@ class InMemoryRelay:
 
         return RelayReceipt(message_id=message.id, recipient=recipient, accepted_at=datetime.now(UTC))
 
-    @locked
+    @hold_lock
     def _accept_message(
         self,
         connection: InMemoryRelayConnection,
         message: RelayMessage,
     ) -> tuple[Mailbox, Waiter | None]:
-        self._mailbox_for(connection)
-        mailbox = self._recipient_mailbox(message.recipient)
-        waiter = self._matching_waiter(mailbox=mailbox, message=message)
+        self._get_mailbox(connection)
+        mailbox = self._get_recipient_mailbox(message.recipient)
+        waiter = self._find_matching_waiter(mailbox=mailbox, message=message)
         if waiter is None:
             self._accept_pending(mailbox=mailbox, message=message)
 
@@ -104,27 +104,27 @@ class InMemoryRelay:
         finally:
             await self._remove_waiter(connection, waiter)
 
-    @locked
+    @hold_lock
     def _take_or_register_waiter(
         self,
         connection: InMemoryRelayConnection,
         waiter: Waiter,
         immediate: bool,
     ) -> RelayMessage | None:
-        mailbox = self._mailbox_for(connection)
+        mailbox = self._get_mailbox(connection)
         message = self._take_matching_message(mailbox=mailbox, waiter=waiter)
         if message is None and not immediate:
             mailbox.waiters.append(waiter)
 
         return message
 
-    @locked
-    def _pending(
+    @hold_lock
+    def _take_pending(
         self,
         connection: InMemoryRelayConnection,
         retain: bool,
     ) -> tuple[RelayMessage, ...]:
-        mailbox = self._mailbox_for(connection)
+        mailbox = self._get_mailbox(connection)
         messages = tuple(message for message in mailbox.messages if message.id not in mailbox.reserved)
         if not retain:
             consumed = {message.id for message in messages}
@@ -132,9 +132,9 @@ class InMemoryRelay:
 
         return messages
 
-    @locked
-    def _contacts(self, connection: InMemoryRelayConnection) -> tuple[RelayContact, ...]:
-        self._mailbox_for(connection)
+    @hold_lock
+    def _list_contacts(self, connection: InMemoryRelayConnection) -> tuple[RelayContact, ...]:
+        self._get_mailbox(connection)
 
         return tuple(
             RelayContact(address=mailbox.identity.address, display_name=mailbox.identity.display_name)
@@ -158,10 +158,10 @@ class InMemoryRelay:
         for waiter in mailbox.waiters:
             waiter.future.set_exception(error)
 
-    def _mailbox_for(self, connection: InMemoryRelayConnection) -> Mailbox:
+    def _get_mailbox(self, connection: InMemoryRelayConnection) -> Mailbox:
         return self._mailboxes[connection.identity.address]
 
-    def _recipient_mailbox(self, recipient: RelayAddress) -> Mailbox:
+    def _get_recipient_mailbox(self, recipient: RelayAddress) -> Mailbox:
         mailbox = self._mailboxes.get(recipient)
         if mailbox is None:
             raise UnknownRelayRecipientError(f'Unknown Relay recipient: {recipient}')
@@ -174,7 +174,7 @@ class InMemoryRelay:
 
         mailbox.messages.append(message)
 
-    def _matching_waiter(self, mailbox: Mailbox, message: RelayMessage) -> Waiter | None:
+    def _find_matching_waiter(self, mailbox: Mailbox, message: RelayMessage) -> Waiter | None:
         for waiter in mailbox.waiters:
             if waiter.matches(message):
                 mailbox.waiters.remove(waiter)
@@ -189,7 +189,7 @@ class InMemoryRelay:
 
         return None
 
-    @locked
+    @hold_lock
     def _remove_waiter(self, connection: InMemoryRelayConnection, waiter: Waiter) -> None:
         mailbox = self._mailboxes.get(connection.identity.address)
         if mailbox is not None and waiter in mailbox.waiters:
@@ -221,7 +221,7 @@ class InMemoryRelay:
 
             await self._finish_delivery(mailbox, message_id, disposition)
 
-    @locked
+    @hold_lock
     def _prepare_delivery(
         self,
         mailbox: Mailbox,
@@ -236,7 +236,7 @@ class InMemoryRelay:
         mailbox.reserved.add(message_id)
         return message, mailbox.delivery_handler
 
-    @locked
+    @hold_lock
     def _finish_delivery(
         self,
         mailbox: Mailbox,

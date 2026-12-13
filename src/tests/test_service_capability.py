@@ -27,17 +27,17 @@ class NotebookCapability(ServiceCapability[None, Notebook]):
     id: str = 'test.notes'
     notebook: str = 'default'
 
-    def _service_ref(self) -> AgentServiceRef[Notebook]:
+    def _get_service_ref(self) -> AgentServiceRef[Notebook]:
         return AgentServiceRef(key=NOTEBOOK_KEY, name=self.notebook)
 
-    def _required_features(self) -> frozenset[str]:
+    def _get_required_features(self) -> frozenset[str]:
         return frozenset({'read'})
 
     def _contribute(self, service: Notebook, /) -> CapabilityContributions[None]:
         return CapabilityContributions(instructions=(f'Use the {service.title} notebook.',))
 
 
-def _services(*features: str) -> AgentServices:
+def _build_services(*features: str) -> AgentServices:
     ref = AgentServiceRef(key=NOTEBOOK_KEY, name='work')
     return AgentServices(
         (AgentServiceBinding(ref=ref, value=Notebook(title='work'), provider='test', features=frozenset(features)),)
@@ -47,7 +47,7 @@ def _services(*features: str) -> AgentServices:
 def test_service_capability_requires_and_contributes_from_its_bound_service() -> None:
     capability = NotebookCapability(notebook='work')
 
-    bound = capability.bind(_services('read', 'write'))
+    bound = capability.bind(_build_services('read', 'write'))
 
     assert capability.requirements == (
         AgentServiceRequirement(
@@ -61,4 +61,4 @@ def test_service_capability_requires_and_contributes_from_its_bound_service() ->
 
 def test_service_capability_rejects_a_service_without_its_features() -> None:
     with pytest.raises(AgentServiceCompatibilityError, match=r"'test.notes' requires unavailable operations \[read\]"):
-        NotebookCapability(notebook='work').bind(_services('write'))
+        NotebookCapability(notebook='work').bind(_build_services('write'))

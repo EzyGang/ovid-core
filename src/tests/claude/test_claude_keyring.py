@@ -30,15 +30,15 @@ async def test_keyring_store_round_trips_tokens_with_revisions(keyring_values: d
     assert not await other.compare_and_swap(0, make_claude_tokens(suffix='late'))
     assert list(keyring_values) == [('ovid-core.claude', 'default')]
     await other.delete()
-    deleted = await store.snapshot()
+    deleted = await store.load_snapshot()
     assert (deleted.revision, deleted.tokens) == (2, None)
 
 
 async def test_persistent_auth_reads_the_claude_keyring_record(keyring_values: dict[tuple[str, str], str]) -> None:
     await KeyringClaudeTokenStore(service='test', account='user').save(make_claude_tokens())
 
-    async with ClaudeAuth.persistent(service='test', account='user') as auth:
+    async with ClaudeAuth.create_persistent(service='test', account='user') as auth:
         assert (await auth._request_tokens()).account_id == 'account-1'
-    async with ClaudeAuth.persistent() as auth:
+    async with ClaudeAuth.create_persistent() as auth:
         with pytest.raises(ClaudeAuthError, match='authentication is required'):
             await auth._request_tokens()

@@ -100,13 +100,13 @@ def find_phase(phases: tuple[TodoPhase, ...], name: str) -> int:
     raise TodoTargetNotFoundError(f'todo phase not found: {name!r}')
 
 
-def required(value: str | None) -> str:
+def require_value(value: str | None) -> str:
     if value is None:
         raise TodoOperationError('todo operation is missing its required target')
     return value
 
 
-def required_items(value: tuple[str, ...] | None) -> tuple[str, ...]:
+def require_items(value: tuple[str, ...] | None) -> tuple[str, ...]:
     if not value:
         raise TodoOperationError('todo operation requires non-empty items')
     return value

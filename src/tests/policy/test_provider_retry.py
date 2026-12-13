@@ -8,10 +8,12 @@ from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunPolicy, ProviderError, ProviderRetryPolicy
 from ovid_core.routing import ModelRef, ModelRouteRef
-from tests.support.agent_helpers import RETRY_SLEEP, agent_factory
+from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
 
 
-def _unavailable(name: str, calls: list[str]) -> Callable[[list[ModelMessage], AgentInfo], ModelResponse]:
+def _build_unavailable_response(
+    name: str, calls: list[str]
+) -> Callable[[list[ModelMessage], AgentInfo], ModelResponse]:
     def request(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
         calls.append(name)
@@ -20,7 +22,7 @@ def _unavailable(name: str, calls: list[str]) -> Callable[[list[ModelMessage], A
     return request
 
 
-def _answering(calls: list[str]) -> Callable[[list[ModelMessage], AgentInfo], ModelResponse]:
+def _build_answering_response(calls: list[str]) -> Callable[[list[ModelMessage], AgentInfo], ModelResponse]:
     def request(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
         calls.append('second')
@@ -30,8 +32,8 @@ def _answering(calls: list[str]) -> Callable[[list[ModelMessage], AgentInfo], Mo
 
 
 async def _route_run(first: FunctionModel, calls: list[str]) -> str:
-    factory = agent_factory(
-        {'first': first, 'second': FunctionModel(_answering(calls), model_name='second')},
+    factory = create_agent_factory(
+        {'first': first, 'second': FunctionModel(_build_answering_response(calls), model_name='second')},
         route=True,
     )
     agent = await factory.build(
@@ -53,7 +55,9 @@ async def test_policy_sets_attempts_and_backoff(mocker: MockerFixture) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     calls: list[str] = []
     policy = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=2, initial_delay_seconds=0.5))
-    factory = agent_factory({'primary': FunctionModel(_unavailable('primary', calls), model_name='primary')})
+    factory = create_agent_factory(
+        {'primary': FunctionModel(_build_unavailable_response('primary', calls), model_name='primary')}
+    )
     agent = await factory.build(
         AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str, policy=policy)
     )
@@ -70,7 +74,7 @@ async def test_route_retries_a_transient_failure_on_the_candidate_before_it_fall
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     calls: list[str] = []
 
-    output = await _route_run(FunctionModel(_unavailable('first', calls), model_name='first'), calls)
+    output = await _route_run(FunctionModel(_build_unavailable_response('first', calls), model_name='first'), calls)
 
     assert output == 'second answered'
     assert calls == ['first', 'first', 'first', 'first', 'second']
@@ -81,7 +85,7 @@ async def test_route_falls_back_from_an_eligible_non_transient_failure_without_r
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     calls: list[str] = []
 
-    def quota(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def raise_quota_error(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
         calls.append('first')
         raise ModelHTTPError.for_category(
@@ -91,7 +95,7 @@ async def test_route_falls_back_from_an_eligible_non_transient_failure_without_r
             provider_error_code='insufficient_quota',
         )
 
-    output = await _route_run(FunctionModel(quota, model_name='first'), calls)
+    output = await _route_run(FunctionModel(raise_quota_error, model_name='first'), calls)
 
     assert output == 'second answered'
     assert calls == ['first', 'second']

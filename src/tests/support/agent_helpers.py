@@ -41,12 +41,12 @@ class UnsupportedRuntime:
         return 'unsupported'
 
 
-def failing_request(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+def fail_request(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     del messages, info
     raise ModelAPIError('failing', 'provider-secret')
 
 
-def agent_factory(
+def create_agent_factory(
     runtimes: dict[str, ModelRuntime],
     *,
     route: bool = False,
@@ -63,7 +63,7 @@ def agent_factory(
     )
 
 
-def structured_test_model() -> TestModel:
+def create_structured_test_model() -> TestModel:
     return TestModel(
         call_tools=['add'],
         custom_output_args={'value': 'done'},

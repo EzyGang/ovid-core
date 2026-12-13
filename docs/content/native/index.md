@@ -44,7 +44,7 @@ from ovid_native.fff import FffCapability, FffEngine
 from ovid_native.files import WorkspaceFilesCapability
 from ovid_native.search import SearchCapability, SearchEngine, SearchLimits
 from ovid_native.workspace.builder import WorkspaceSessionBuilder
-from ovid_native.workspace.service import NativeWorkspaceSession, workspace_binding
+from ovid_native.workspace.service import NativeWorkspaceSession, create_workspace_binding
 ```
 
 The direct engine classes remain available for application calls.
@@ -62,7 +62,7 @@ from ovid_core.services import AgentServices
 from ovid_native.ast import AstCapability
 from ovid_native.fff import FffCapability
 from ovid_native.search import SearchCapability
-from ovid_native.workspace.service import NativeWorkspaceSession, workspace_binding
+from ovid_native.workspace.service import NativeWorkspaceSession, create_workspace_binding
 
 
 workspace = NativeWorkspaceSession(root=Path('/workspace/project'))
@@ -71,7 +71,7 @@ definition = AgentDefinition[AppDependencies, str](
     model=ModelRef(name='primary'),
     deps_type=AppDependencies,
     output_type=str,
-    services=AgentServices((workspace_binding(workspace),)),
+    services=AgentServices((create_workspace_binding(workspace),)),
     capabilities=(
         SearchCapability(),
         AstCapability(),
@@ -147,7 +147,7 @@ factory = AgentFactory(
 )
 ```
 
-The agent definition must still bind the workspace service with `workspace_binding(workspace)`.
+The agent definition must still bind the workspace service with `create_workspace_binding(workspace)`.
 The agent diagnostics show each of these capabilities with the source `configuration`.
 An argument that is not valid stops agent construction with `ConfigurationError`.
 The error message names the capability type.
@@ -207,7 +207,7 @@ Use `HASHLINE_EXAMPLES` from `ovid_native.files.hashline` to put the Hashline sy
 
 ## Build and override a workspace
 
-`WorkspaceSessionBuilder.native(root=..., ast_limits=AstLimits(...))` creates native defaults.
+`WorkspaceSessionBuilder.create_native(root=..., ast_limits=AstLimits(...))` creates native defaults.
 The AST limits control search and proposal retention.
 `with_native_ast(limits=...)` applies the same immutable limits to view-backed AST.
 Provider selectors cover files, observations, search, AST, FFF, and stable local views.
@@ -235,16 +235,16 @@ Applications can still construct `SearchEngine`, `AstEngine`, and `FffEngine` di
 ## Runtime compatibility
 
 ```python
-from ovid_native.runtime import runtime_info
+from ovid_native.runtime import get_runtime_info
 
-info = runtime_info()
+info = get_runtime_info()
 print(info.api_version)
 ```
 
 `api_version` protects the private Python and Rust boundary.
 The engine and workspace classes reject an extension with a different API version.
 The package version and declared `ovid-core` range protect public compatibility.
-Domain metadata remains available from `ovid_native.ast.ast_grep_version` and `ovid_native.fff.fff_version`.
+Domain metadata remains available from `ovid_native.ast.get_ast_grep_version` and `ovid_native.fff.get_fff_version`.
 
 The following guides contain direct API and agent-tool examples:
 

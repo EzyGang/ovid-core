@@ -8,7 +8,7 @@ from ovid_core.errors import DeferredToolAnswerError
 from ovid_core.runtime import ConversationId, RunId, RunResult
 from ovid_core.server import AgentRegistration, AgentRunRequest, StdioRunRequest
 from ovid_core.tools import DeferredToolAnswer, DeferredToolRequests, ToolCallApproved, ToolCallDenied, ToolCallReturned
-from tests.server.server_helpers import dependencies
+from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.deferred_consumer import (
     CheckTool,
@@ -16,11 +16,11 @@ from tests.support.deferred_consumer import (
     ExternalTool,
     RecordingTool,
     ScriptedModel,
-    deferred_agent,
-    tool_returns,
+    build_deferred_agent,
+    get_tool_returns,
 )
-from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, run_request
-from tests.support.partial_consumer import shape, stdio_session
+from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, build_run_request
+from tests.support.partial_consumer import get_shape, open_stdio_session
 
 
 _DEPS = AgentDependencies(prefix='answers')
@@ -43,24 +43,24 @@ class FixedAnswers:
         return self.answers
 
 
-def _capability(answerer: FixedAnswers) -> DeferredToolAnswerCapability[AgentDependencies]:
+def _build_capability(answerer: FixedAnswers) -> DeferredToolAnswerCapability[AgentDependencies]:
     return DeferredToolAnswerCapability[AgentDependencies](id='answers', answerer=answerer)
 
 
-async def _registration(
+async def _build_registration(
     tools: tuple[RecordingTool, ...],
     answers: Mapping[str, DeferredToolAnswer],
 ) -> AgentRegistration[AgentDependencies, str]:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'), ('external', {'value': 2}, 'e1'))
-    agent = await deferred_agent(model, tools, capabilities=(_capability(FixedAnswers(answers)),))
+    agent = await build_deferred_agent(model, tools, capabilities=(_build_capability(FixedAnswers(answers)),))
 
-    return AgentRegistration(id='writer', description='Write with tools.', agent=agent, dependencies=dependencies)
+    return AgentRegistration(id='writer', description='Write with tools.', agent=agent, dependencies=build_dependencies)
 
 
-def _run(request_id: str, *, prompt: str | None = None, **answers: DeferredToolAnswer) -> StdioRunRequest:
+def _build_run_request(request_id: str, *, prompt: str | None = None, **answers: DeferredToolAnswer) -> StdioRunRequest:
     request = AgentRunRequest(prompt=prompt, answers=answers or None, conversation_id=_CONVERSATION_ID)
 
-    return run_request(request_id, request)
+    return build_run_request(request_id, request)
 
 
 async def test_answers_for_every_call_complete_the_run() -> None:
@@ -68,7 +68,7 @@ async def test_answers_for_every_call_complete_the_run() -> None:
     danger = DangerTool()
     check = CheckTool()
     answerer = FixedAnswers({'c1': ToolCallApproved(), 'c2': ToolCallDenied(message='no')})
-    agent = await deferred_agent(model, (danger, check), capabilities=(_capability(answerer),))
+    agent = await build_deferred_agent(model, (danger, check), capabilities=(_build_capability(answerer),))
 
     result = await agent.run('Go.', deps=_DEPS)
 
@@ -76,7 +76,7 @@ async def test_answers_for_every_call_complete_the_run() -> None:
     assert result.output == 'done'
     assert danger.calls == [(1, True)]
     assert check.calls == [(2, False)]
-    assert sorted(tool_returns(result.messages)) == [
+    assert sorted(get_tool_returns(result.messages)) == [
         ('c1', 'success', 'danger 1'),
         ('c2', 'denied', 'no'),
     ]
@@ -91,14 +91,14 @@ async def test_answers_for_every_call_complete_the_run() -> None:
 async def test_partial_answers_defer_only_unanswered_calls_until_stdio_resume() -> None:
     danger = DangerTool()
     store = InMemoryConversationStore()
-    registration = await _registration((danger, ExternalTool()), {'c1': ToolCallApproved()})
+    registration = await _build_registration((danger, ExternalTool()), {'c1': ToolCallApproved()})
 
-    frames = await stdio_session(
+    frames = await open_stdio_session(
         registration,
         store,
-        _run('r1', prompt='Go.'),
+        _build_run_request('r1', prompt='Go.'),
         'r1',
-        _run('r2', e1=ToolCallReturned(value=5)),
+        _build_run_request('r2', e1=ToolCallReturned(value=5)),
         'r2',
     )
 
@@ -119,7 +119,7 @@ async def test_partial_answers_defer_only_unanswered_calls_until_stdio_resume() 
     assert isinstance(completed, dict)
     assert completed['output'] == 'done'
     assert danger.calls == [(1, True)]
-    assert tool_returns(await store.load(_CONVERSATION_ID)) == [
+    assert get_tool_returns(await store.load(_CONVERSATION_ID)) == [
         ('c1', 'success', 'danger 1'),
         ('e1', 'success', 5),
     ]
@@ -143,14 +143,14 @@ async def test_inline_answers_store_each_message_once_with_journal_and_pending_r
     plain = PlainHistoryStore()
 
     for target in (store, plain):
-        registration = await _registration((DangerTool(), ExternalTool()), answers)
-        await stdio_session(registration, target, _run('r1', prompt='Go.'), 'r1')
+        registration = await _build_registration((DangerTool(), ExternalTool()), answers)
+        await open_stdio_session(registration, target, _build_run_request('r1', prompt='Go.'), 'r1')
 
     stored = await store.load(_CONVERSATION_ID)
     record = await store.load_deferred_requests(_CONVERSATION_ID)
     recorded = record.calls if record is not None else ()
     assert store.transcript == stored
-    assert shape(stored) == shape(plain.messages)
+    assert get_shape(stored) == get_shape(plain.messages)
     assert [run.outcome for run in (await store.load_journal(_CONVERSATION_ID)).runs] == [outcome]
     assert tuple(call.tool_call_id for call in recorded) == pending
 
@@ -168,7 +168,7 @@ async def test_invalid_inline_answers_raise_typed_error(
 ) -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
-    agent = await deferred_agent(model, (danger,), capabilities=(_capability(FixedAnswers(answers)),))
+    agent = await build_deferred_agent(model, (danger,), capabilities=(_build_capability(FixedAnswers(answers)),))
 
     with pytest.raises(DeferredToolAnswerError, match=message):
         await agent.run('Go.', deps=_DEPS)

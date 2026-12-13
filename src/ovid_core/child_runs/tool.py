@@ -4,7 +4,7 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid5
 
-from ovid_core.child_runs.approvals import approval_required, stored_answers
+from ovid_core.child_runs.approvals import build_approval_required, load_stored_answers
 from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.child_runs.models import (
     BackgroundTaskArgs,
@@ -61,7 +61,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             raise ToolRetryError(f'Unknown profile {arguments.profile!r}. Use one of: {", ".join(self.profiles)}')
 
         store = self.store_for(context.run.conversation_id)
-        conversation_id = await _conversation_id(store, context, arguments.resume)
+        conversation_id = await _resolve_conversation_id(store, context, arguments.resume)
         background = self.background
         if background is not None and background.is_active(conversation_id):
             raise ToolExecutionError(f'Background task {conversation_id} is still active. Collect or cancel it first.')
@@ -78,7 +78,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             forward=lambda event: context.emit('child_run.event', event.model_dump(mode='json')),
             shutdown_grace_seconds=_SHUTDOWN_GRACE_SECONDS,
         )
-        return await self._foreground(context, child, arguments.prompt)
+        return await self._run_foreground(context, child, arguments.prompt)
 
     async def _start(
         self,
@@ -109,7 +109,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             metadata=metadata.model_dump(mode='json'),
         )
 
-    async def _foreground(
+    async def _run_foreground(
         self, context: ToolExecutionContext[Deps], child: ChildRun[Deps], prompt: str
     ) -> ChildRunResult:
         depth = child_depth.get() + 1
@@ -125,7 +125,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         began = monotonic()
         token = child_depth.set(depth)
         try:
-            outcome, output = await self._finished(child, prompt, approved=context.approved)
+            outcome, output = await self._run_to_finish(child, prompt, approved=context.approved)
         finally:
             child_depth.reset(token)
 
@@ -146,20 +146,24 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
 
         return ChildRunResult(content=output, metadata=metadata.model_dump(mode='json'))
 
-    async def _finished(self, child: ChildRun[Deps], prompt: str, *, approved: bool) -> tuple[ChildRunOutcome, str]:
-        ended = await child.ended(self._completed(child, prompt, approved=approved))
+    async def _run_to_finish(
+        self, child: ChildRun[Deps], prompt: str, *, approved: bool
+    ) -> tuple[ChildRunOutcome, str]:
+        ended = await child.resolve_outcome(self._run_to_completion(child, prompt, approved=approved))
         if isinstance(ended, DeferredToolRequests):
-            raise approval_required(ended, conversation_id=child.conversation_id, profile=child.profile.name)
+            raise build_approval_required(ended, conversation_id=child.conversation_id, profile=child.profile.name)
 
         return ended
 
-    async def _completed(self, child: ChildRun[Deps], prompt: str, *, approved: bool) -> DeferredToolRequests | str:
+    async def _run_to_completion(
+        self, child: ChildRun[Deps], prompt: str, *, approved: bool
+    ) -> DeferredToolRequests | str:
         async with self._running, asyncio.timeout(child.profile.timeout_seconds):
-            resume = await stored_answers(child.store, child.conversation_id, approved=approved)
-            return await child.until_approval(None if approved and resume is not None else prompt, resume)
+            resume = await load_stored_answers(child.store, child.conversation_id, approved=approved)
+            return await child.run_until_approval(None if approved and resume is not None else prompt, resume)
 
 
-async def _conversation_id(
+async def _resolve_conversation_id(
     store: ChildRunStore, context: ToolExecutionContext[Any], resume: str | None
 ) -> ConversationId:
     if resume is None:

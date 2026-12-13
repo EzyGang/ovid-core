@@ -11,7 +11,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from ovid_core.server.contracts import RequestContext
-from ovid_core.server.errors import _server_error_from_exception
+from ovid_core.server.errors import _build_server_error
 from ovid_core.server.models import ServerConfig, ServerErrorResponse
 
 
@@ -56,7 +56,7 @@ async def _read_json_body(request: Request, max_body_bytes: int) -> bytes:
         raise UnsupportedMediaTypeError
 
     content_length = request.headers.get('content-length')
-    if content_length is not None and _content_length(content_length) > max_body_bytes:
+    if content_length is not None and _parse_content_length(content_length) > max_body_bytes:
         raise BodyTooLargeError
 
     chunks: list[bytes] = []
@@ -84,7 +84,7 @@ def _apply_cors(app: Starlette, allowed_origins: Sequence[str]) -> None:
     )
 
 
-def request_context(request: Request) -> RequestContext:
+def build_request_context(request: Request) -> RequestContext:
     return RequestContext(
         method=request.method,
         path=request.url.path,
@@ -94,15 +94,15 @@ def request_context(request: Request) -> RequestContext:
     )
 
 
-def _content_length(value: str) -> int:
+def _parse_content_length(value: str) -> int:
     try:
         return int(value)
     except ValueError as error:
         raise InvalidRequestError from error
 
 
-def _error_response(error: Exception) -> Response:
-    payload, status = _error_payload(error)
+def _build_error_response(error: Exception) -> Response:
+    payload, status = _build_error_payload(error)
 
     return Response(
         content=payload.model_dump_json(),
@@ -111,7 +111,7 @@ def _error_response(error: Exception) -> Response:
     )
 
 
-def _error_payload(error: Exception) -> tuple[ServerErrorResponse, HTTPStatus]:
+def _build_error_payload(error: Exception) -> tuple[ServerErrorResponse, HTTPStatus]:
     if isinstance(error, BodyTooLargeError):
         return ServerErrorResponse(
             code='body_too_large',
@@ -136,13 +136,13 @@ def _error_payload(error: Exception) -> tuple[ServerErrorResponse, HTTPStatus]:
             message='Client-controlled run state is not accepted',
         ), HTTPStatus.UNPROCESSABLE_ENTITY
 
-    payload = _server_error_from_exception(error)
+    payload = _build_server_error(error)
     status = _SERVER_ERROR_STATUS.get(payload.code, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     return payload, status
 
 
-async def _request_payload[Payload: PydanticModel](
+async def _read_request_payload[Payload: PydanticModel](
     request: Request,
     config: ServerConfig,
     model: type[Payload],
@@ -156,5 +156,5 @@ async def _request_payload[Payload: PydanticModel](
     return model.model_validate_json(body)
 
 
-def _model_response(payload: PydanticModel, *, status: HTTPStatus = HTTPStatus.OK) -> Response:
+def _build_model_response(payload: PydanticModel, *, status: HTTPStatus = HTTPStatus.OK) -> Response:
     return Response(content=payload.model_dump_json(), status_code=status, media_type='application/json')

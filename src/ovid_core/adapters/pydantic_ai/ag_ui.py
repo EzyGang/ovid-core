@@ -22,9 +22,13 @@ from starlette.responses import StreamingResponse
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime, _raise_as
-from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability, usage_limits
-from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic, messages_to_pydantic
-from ovid_core.adapters.pydantic_ai.results import RunTranscript, partial_from_pydantic, result_from_pydantic
+from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability, build_usage_limits
+from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic, convert_messages_to_pydantic
+from ovid_core.adapters.pydantic_ai.results import (
+    RunTranscript,
+    convert_partial_from_pydantic,
+    convert_result_from_pydantic,
+)
 from ovid_core.agent_runtime import OvidAgent
 from ovid_core.errors import AgentRunError, ServerConstructionError
 from ovid_core.messages.models import AgentMessage
@@ -53,11 +57,11 @@ class PydanticAIAGUIRun[Deps, Output]:
         body: bytes,
         accept: str | None,
     ) -> None:
-        runtime = agent._runtime_for_adapter()
+        runtime = agent._get_runtime_for_adapter()
         if not isinstance(runtime, PydanticAIAgentRuntime):
             raise ServerConstructionError('AG-UI requires a Pydantic AI agent runtime')
 
-        run_input = _trusted_run_input(AGUIAdapter.build_run_input(body))
+        run_input = _validate_run_input(AGUIAdapter.build_run_input(body))
         self.conversation_id = ConversationId(root=uuid5(NAMESPACE_URL, f'ovid-ag-ui:{agent_id}:{run_input.thread_id}'))
         self._runtime: PydanticAIAgentRuntime[Deps, Output] = runtime
         self._adapter = AGUIAdapter[Deps, Output](
@@ -66,17 +70,17 @@ class PydanticAIAGUIRun[Deps, Output]:
             accept=accept,
             manage_system_prompt='server',
         )
-        self._messages = tuple(message_from_pydantic(message) for message in self._adapter.messages)
+        self._messages = tuple(convert_message_from_pydantic(message) for message in self._adapter.messages)
         self._recorder = RunUsageRecorder(tracker=None)
         self._partial: PartialRunResult | None = None
 
-    def partial(self) -> PartialRunResult | None:
+    def get_partial(self) -> PartialRunResult | None:
         return self._partial
 
-    def streaming_response(self, events: AsyncIterator[BaseEvent]) -> StreamingResponse:
+    def build_streaming_response(self, events: AsyncIterator[BaseEvent]) -> StreamingResponse:
         return self._adapter.streaming_response(events)
 
-    async def native_stream(
+    async def stream_native_events(
         self,
         *,
         deps: Deps,
@@ -86,11 +90,11 @@ class PydanticAIAGUIRun[Deps, Output]:
         capability = UsageTrackingCapability(tracker=None, recorder=self._recorder)
         run_id = RunId.new()
         events = self._adapter.run_stream_native(
-            message_history=messages_to_pydantic(messages),
+            message_history=convert_messages_to_pydantic(messages),
             conversation_id=str(conversation_id),
             run_id=str(run_id),
             deps=deps,
-            usage_limits=usage_limits(self._runtime.policy),
+            usage_limits=build_usage_limits(self._runtime.policy),
             capabilities=(capability,),
         )
 
@@ -101,8 +105,8 @@ class PydanticAIAGUIRun[Deps, Output]:
                     deferred = deferred or isinstance(event, DeferredToolRequestsEvent)
                     yield event
             except (Exception, asyncio.CancelledError) as error:
-                normalized = _normalized_bridge_error(error, deferred=deferred)
-                self._partial = partial_from_pydantic(
+                normalized = _normalize_bridge_error(error, deferred=deferred)
+                self._partial = convert_partial_from_pydantic(
                     captured,
                     error=normalized,
                     run_id=run_id,
@@ -130,7 +134,7 @@ class PydanticAIAGUIRun[Deps, Output]:
         on_complete: CompletionCallback[Output],
     ) -> None:
         try:
-            normalized = result_from_pydantic(result)
+            normalized = convert_result_from_pydantic(result)
             await self._recorder.record(normalized.usage)
             normalized = normalized.model_copy(update={'messages': (*self._messages, *normalized.messages)})
             await on_complete(normalized)
@@ -140,7 +144,7 @@ class PydanticAIAGUIRun[Deps, Output]:
             raise AgentRunError('Agent run failed') from error
 
 
-def _normalized_bridge_error(error: Exception | asyncio.CancelledError, *, deferred: bool) -> BaseException:
+def _normalize_bridge_error(error: Exception | asyncio.CancelledError, *, deferred: bool) -> BaseException:
     if isinstance(error, asyncio.CancelledError):
         return error
     if deferred and isinstance(error, UserError):
@@ -149,7 +153,7 @@ def _normalized_bridge_error(error: Exception | asyncio.CancelledError, *, defer
     return normalize_run_error(error)
 
 
-def _trusted_run_input(run_input: RunAgentInput) -> RunAgentInput:
+def _validate_run_input(run_input: RunAgentInput) -> RunAgentInput:
     if (
         run_input.tools
         or run_input.context

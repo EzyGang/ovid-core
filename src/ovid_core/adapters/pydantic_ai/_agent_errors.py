@@ -1,7 +1,7 @@
 from pydantic import ValidationError
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UsageLimitExceeded
 
-from ovid_core.adapters.pydantic_ai._provider_errors import is_context_window_error, provider_failure_kind
+from ovid_core.adapters.pydantic_ai._provider_errors import classify_provider_failure, is_context_window_error
 from ovid_core.errors import (
     AgentRunError,
     AgentTimeoutError,
@@ -25,7 +25,7 @@ def normalize_run_error(error: Exception) -> OvidCoreError:
         return CredentialError('Provider credentials are unavailable')
     if isinstance(error, OvidCoreError):
         return error
-    if provider_failure_kind(error) is ProviderFailureKind.AUTHENTICATION:
+    if classify_provider_failure(error) is ProviderFailureKind.AUTHENTICATION:
         return AuthenticationError('Provider authentication failed')
     if isinstance(error, TimeoutError):
         return AgentTimeoutError('Agent run timed out')
@@ -36,7 +36,7 @@ def normalize_run_error(error: Exception) -> OvidCoreError:
     if not isinstance(error, ModelAPIError):
         return AgentRunError('Agent run failed')
 
-    kind = provider_failure_kind(error)
+    kind = classify_provider_failure(error)
     status_code = error.status_code if isinstance(error, ModelHTTPError) else None
     message = f'Provider request failed ({kind})'
     if status_code is not None:

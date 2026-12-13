@@ -9,14 +9,14 @@ from pydantic_ai.models import Model, ModelSelectionContext
 from pydantic_ai.run import AgentRunResult
 
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime
-from ovid_core.adapters.pydantic_ai._instruction_sources import pydantic_instructions
+from ovid_core.adapters.pydantic_ai._instruction_sources import convert_instructions_to_pydantic
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryEvents
 from ovid_core.adapters.pydantic_ai._tool_collisions import OvidToolCollisionsCapability
 from ovid_core.adapters.pydantic_ai._tool_hooks import OvidToolHooksCapability
-from ovid_core.adapters.pydantic_ai.compaction import manual_compaction
+from ovid_core.adapters.pydantic_ai.compaction import find_manual_compaction
 from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
 from ovid_core.adapters.pydantic_ai.models import _resolve_model
-from ovid_core.adapters.pydantic_ai.routing import _Route, _route_primary, _RouteFallback
+from ovid_core.adapters.pydantic_ai.routing import _get_route_primary, _Route, _RouteFallback
 from ovid_core.agents import AgentDefinition, AgentRuntime
 from ovid_core.errors import AgentConstructionError, OvidCoreError
 from ovid_core.routing.models import ResolvedModel
@@ -77,13 +77,13 @@ class DefaultAgentCompiler:
             if resolved.handle.resolve is not None:
 
                 async def select_model(_ctx: ModelSelectionContext[Deps]) -> Model:
-                    return _route_primary(await _resolve_model(resolved.handle))
+                    return _get_route_primary(await _resolve_model(resolved.handle))
 
                 capabilities = (SelectModel(select_model), *capabilities)
             agent = Agent[Deps, Output](
-                _route_primary(runtime),
+                _get_route_primary(runtime),
                 output_type=definition.output_type,
-                instructions=pydantic_instructions(definition.instructions),
+                instructions=convert_instructions_to_pydantic(definition.instructions),
                 deps_type=definition.deps_type,
                 retries=AgentRetries(tools=policy.retries.tools, output=policy.retries.output),
                 toolsets=extensions.toolsets,
@@ -108,5 +108,5 @@ class DefaultAgentCompiler:
             agent=agent,
             policy=policy,
             stream_thinking=definition.observability.stream_thinking,
-            compaction=manual_compaction(extensions.capabilities, resolved.handle),
+            compaction=find_manual_compaction(extensions.capabilities, resolved.handle),
         )

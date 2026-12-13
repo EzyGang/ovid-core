@@ -7,7 +7,7 @@ from pydantic_ai.models.test import TestModel
 from ovid_core import AgentConstructionError, AgentDefinition
 from ovid_core.compaction import CompactionCapability
 from ovid_core.routing import ModelRef
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 @pytest.mark.parametrize(
@@ -32,7 +32,7 @@ def test_capability_rejects_invalid_settings(options: dict[str, Any], message: s
 
 
 async def test_agent_construction_rejects_two_compactions_and_an_unresolved_summarizer() -> None:
-    factory = agent_factory({'primary': TestModel(), 'summary': TestModel()})
+    factory = create_agent_factory({'primary': TestModel(), 'summary': TestModel()})
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
     first = CompactionCapability[None](id='first', trigger_tokens=100)
     second = CompactionCapability[None](id='second', trigger_tokens=100)

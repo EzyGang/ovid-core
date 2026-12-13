@@ -15,14 +15,14 @@ from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import AgentRegistration, AgentRunRequest, AgentRunResponse, create_ag_ui_app, create_agent_app
 from ovid_core.tools import ToolCallApproved
 from ovid_core.usage import Usage
-from tests.server.server_helpers import allow, build_registration, server_client
-from tests.support.deferred_consumer import DangerTool, ScriptedModel, deferred_registration
+from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.support.deferred_consumer import DangerTool, ScriptedModel, build_deferred_registration
 
 
 _HEADERS = {'Authorization': 'Bearer allowed'}
 
 
-def _sse(response: httpx2.Response) -> list[dict[str, Any]]:
+def _parse_sse(response: httpx2.Response) -> list[dict[str, Any]]:
     return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
 
 
@@ -32,17 +32,17 @@ async def _post(client: httpx2.AsyncClient, request: AgentRunRequest) -> list[di
         headers={**_HEADERS, 'Content-Type': 'application/json'},
         content=request.model_dump_json(exclude_none=True),
     )
-    return _sse(response)
+    return _parse_sse(response)
 
 
 async def test_native_http_resumes_deferred_run() -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
     store = InMemoryConversationStore()
-    app = create_agent_app(agents=(await deferred_registration(model, (danger,)),), authorize=allow, store=store)
+    app = create_agent_app(agents=(await build_deferred_registration(model, (danger,)),), authorize=allow, store=store)
     conversation_id = ConversationId.new()
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         deferred = await _post(client, AgentRunRequest(prompt='Delete.', conversation_id=conversation_id))
         completed = await _post(
             client,
@@ -77,7 +77,7 @@ async def test_conversation_admits_one_active_run() -> None:
     app = create_agent_app(agents=(registration,), authorize=allow, store=store)
     busy_id = ConversationId.new()
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         first = asyncio.create_task(_post(client, AgentRunRequest(prompt='Wait.', conversation_id=busy_id)))
         await entered.wait()
         busy_prompt = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=busy_id))
@@ -104,7 +104,7 @@ async def test_conversation_admits_one_active_run() -> None:
 async def test_ag_ui_deferral_fails_with_typed_error() -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
-    registration: AgentRegistration[Any, str] = await deferred_registration(model, (danger,))
+    registration: AgentRegistration[Any, str] = await build_deferred_registration(model, (danger,))
     app = cast(Starlette, create_ag_ui_app(agents=(registration,), authorize=allow))
     body = {
         'threadId': 'thread-1',
@@ -116,7 +116,7 @@ async def test_ag_ui_deferral_fails_with_typed_error() -> None:
         'forwardedProps': {},
     }
 
-    async with server_client(app) as client:
+    async with open_server_client(app) as client:
         response = await client.post('/agents/writer', headers=_HEADERS, json=body)
 
     assert '"type":"RUN_ERROR"' in response.text

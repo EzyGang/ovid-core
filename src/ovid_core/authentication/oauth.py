@@ -13,13 +13,13 @@ from ovid_core.oauth.errors import OAuthErrors
 from ovid_core.oauth.login import OAuthLogin
 
 
-def task_interaction(task: asyncio.Task[None] | None) -> AuthenticationInteraction | None:
+def get_task_interaction(task: asyncio.Task[None] | None) -> AuthenticationInteraction | None:
     if task is None or not task.done():
         return None
-    return finished_interaction(task)
+    return get_finished_interaction(task)
 
 
-def finished_interaction(task: asyncio.Task[None]) -> AuthenticationInteraction:
+def get_finished_interaction(task: asyncio.Task[None]) -> AuthenticationInteraction:
     if task.cancelled():
         return FailedAuthenticationInteraction(reason='cancelled')
     error = task.exception()

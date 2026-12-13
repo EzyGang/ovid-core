@@ -14,13 +14,19 @@ from ovid_core.messages import AgentMessage, TextPart, UserPromptPart
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, StdioCancelRequest, StdioRunRequest
 from ovid_core.usage import RequestUsage
-from tests.support.partial_consumer import boundary, failure, registration, shape, stdio_session
+from tests.support.partial_consumer import (
+    build_boundary,
+    build_registration,
+    get_failure,
+    get_shape,
+    open_stdio_session,
+)
 
 
 _CONVERSATION_ID = ConversationId.new()
 
 
-def _run(request_id: str, prompt: str) -> StdioRunRequest:
+def _build_run_request(request_id: str, prompt: str) -> StdioRunRequest:
     return StdioRunRequest(
         request_id=request_id,
         agent_id='writer',
@@ -28,7 +34,7 @@ def _run(request_id: str, prompt: str) -> StdioRunRequest:
     )
 
 
-async def _failing_stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+async def _stream_failure(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
     del messages, info
     raise ModelAPIError('partial', 'provider down')
     yield 'unreachable'
@@ -37,13 +43,13 @@ async def _failing_stream(messages: list[ModelMessage], info: AgentInfo) -> Asyn
 async def test_stdio_commit_failure_keeps_run_error_and_reports_not_persisted(mocker: MockerFixture) -> None:
     store = InMemoryConversationStore()
     mocker.patch.object(store, 'commit', side_effect=PersistenceError('private store failure'))
-    agent = await registration(_failing_stream)
+    agent = await build_registration(_stream_failure)
 
-    frames = await stdio_session(agent, store, _run('r1', 'Write.'), 'r1')
+    frames = await open_stdio_session(agent, store, _build_run_request('r1', 'Write.'), 'r1')
 
-    assert failure(frames, 'r1') == ([False], 'provider_error')
+    assert get_failure(frames, 'r1') == ([False], 'provider_error')
     assert 'private' not in str(frames)
-    assert shape(await store.load(_CONVERSATION_ID)) == [('request', 'complete', ('user_prompt:Write.',))]
+    assert get_shape(await store.load(_CONVERSATION_ID)) == [('request', 'complete', ('user_prompt:Write.',))]
     assert [run.outcome for run in (await store.load_journal(_CONVERSATION_ID)).runs] == [None]
 
 
@@ -70,14 +76,14 @@ async def test_stdio_failure_before_any_run_message_persists_nothing(
     )
     store = InMemoryConversationStore()
     await store.append(_CONVERSATION_ID, history)
-    agent = await registration(stream)
+    agent = await build_registration(stream)
     if cause == 'upstream-start':
-        runtime = agent.agent._runtime_for_adapter()
+        runtime = agent.agent._get_runtime_for_adapter()
         mocker.patch.object(runtime.upstream_agent, 'run_stream_events', side_effect=ValueError('private'))
 
-    frames = await stdio_session(agent, store, _run('r1', 'Next.'), 'r1')
+    frames = await open_stdio_session(agent, store, _build_run_request('r1', 'Next.'), 'r1')
 
-    assert failure(frames, 'r1') == (run_failed, 'agent_run_failed')
+    assert get_failure(frames, 'r1') == (run_failed, 'agent_run_failed')
     assert await store.load(_CONVERSATION_ID) == history
 
 
@@ -87,7 +93,7 @@ async def test_stdio_cancel_during_partial_commit_waits_for_the_commit(mocker: M
     store = InMemoryConversationStore()
     commit = store.commit
 
-    async def slow_commit(
+    async def commit_slowly(
         conversation_id: ConversationId,
         messages: tuple[AgentMessage, ...],
         history: tuple[AgentMessage, ...],
@@ -96,15 +102,19 @@ async def test_stdio_cancel_during_partial_commit_waits_for_the_commit(mocker: M
         await release.wait()
         await commit(conversation_id, messages, history)
 
-    mocker.patch.object(store, 'commit', side_effect=slow_commit)
-    agent = await registration(_failing_stream)
+    mocker.patch.object(store, 'commit', side_effect=commit_slowly)
+    agent = await build_registration(_stream_failure)
     cancel = StdioCancelRequest(request_id='cancel', target_request_id='r1')
     loop = asyncio.get_running_loop()
 
     def release_after_cancel() -> None:
         loop.call_soon(release.set)
 
-    frames = await stdio_session(agent, store, _run('r1', 'Write.'), entered, release_after_cancel, cancel, 'r1')
+    frames = await open_stdio_session(
+        agent, store, _build_run_request('r1', 'Write.'), entered, release_after_cancel, cancel, 'r1'
+    )
 
-    assert failure(frames, 'r1') == ([True], 'provider_error')
-    assert shape(await store.load(_CONVERSATION_ID))[-1] == boundary('failed: Provider request failed (unavailable)')
+    assert get_failure(frames, 'r1') == ([True], 'provider_error')
+    assert get_shape(await store.load(_CONVERSATION_ID))[-1] == build_boundary(
+        'failed: Provider request failed (unavailable)'
+    )

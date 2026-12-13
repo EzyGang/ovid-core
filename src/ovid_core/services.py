@@ -86,7 +86,7 @@ class AgentServiceRequirement(BaseModel):
 
         return value
 
-    def ref(self) -> AgentServiceRef[Any]:
+    def build_ref(self) -> AgentServiceRef[Any]:
         return AgentServiceRef(
             key=AgentServiceKey(id=self.service_id, api_version=self.api_version),
             name=self.name,
@@ -98,7 +98,7 @@ class AgentServices:
         indexed: dict[tuple[str, int, str], AgentServiceBinding[Any]] = {}
 
         for binding in bindings:
-            identity = _binding_identity(binding.ref)
+            identity = _get_binding_identity(binding.ref)
             if identity in indexed:
                 service_id, api_version, name = identity
                 raise AgentServiceCollisionError(
@@ -117,10 +117,10 @@ class AgentServices:
         self._indexed = indexed
 
     def resolve[T](self, ref: AgentServiceRef[T]) -> T:
-        return self.binding(ref).value
+        return self.get_binding(ref).value
 
-    def binding[T](self, ref: AgentServiceRef[T]) -> AgentServiceBinding[T]:
-        binding = self._indexed.get(_binding_identity(ref))
+    def get_binding[T](self, ref: AgentServiceRef[T]) -> AgentServiceBinding[T]:
+        binding = self._indexed.get(_get_binding_identity(ref))
         if binding is None:
             raise AgentServiceMissingError(
                 f'Service {ref.key.id!r} API {ref.key.api_version}, name {ref.name!r} is not bound'
@@ -129,11 +129,11 @@ class AgentServices:
         return cast(AgentServiceBinding[T], binding)
 
     def contains(self, ref: AgentServiceRef[Any]) -> bool:
-        return _binding_identity(ref) in self._indexed
+        return _get_binding_identity(ref) in self._indexed
 
     def validate(self, requirement: AgentServiceRequirement, *, consumer: str) -> AgentServiceBinding[Any]:
         try:
-            binding = self.binding(requirement.ref())
+            binding = self.get_binding(requirement.build_ref())
         except AgentServiceMissingError as error:
             raise AgentServiceMissingError(f'Capability {consumer!r} requires {error}') from error
 
@@ -153,7 +153,7 @@ class AgentServices:
         return self._bindings
 
 
-def _binding_identity(ref: AgentServiceRef[Any]) -> tuple[str, int, str]:
+def _get_binding_identity(ref: AgentServiceRef[Any]) -> tuple[str, int, str]:
     return ref.key.id, ref.key.api_version, ref.name
 
 

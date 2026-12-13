@@ -6,7 +6,13 @@ import pytest
 
 from ovid_core import CodexAuthError
 from ovid_core.codex import CodexAuth, CodexOAuthConfig
-from tests.support.helpers import MemoryTokenStore, codex_token_response, json_body, make_codex_tokens, oauth_client
+from tests.support.helpers import (
+    MemoryTokenStore,
+    build_codex_token_response,
+    create_oauth_client,
+    make_codex_tokens,
+    parse_json_body,
+)
 
 
 @pytest.mark.asyncio
@@ -14,7 +20,7 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
     requests: list[httpx2.Request] = []
     polls = 0
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
         nonlocal polls
         requests.append(request)
         if request.url.path.endswith('/deviceauth/usercode'):
@@ -30,11 +36,14 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
                 json={'authorization_code': 'code-secret', 'code_challenge': 'unused', 'code_verifier': 'verifier'},
             )
 
-        return codex_token_response()
+        return build_codex_token_response()
 
     store = MemoryTokenStore()
     config = CodexOAuthConfig(issuer='https://auth.example', login_timeout_seconds=1)
-    async with oauth_client(handler) as client, CodexAuth(store=store, http_client=client, config=config) as auth:
+    async with (
+        create_oauth_client(handle_request) as client,
+        CodexAuth(store=store, http_client=client, config=config) as auth,
+    ):
         login = await auth.start_device_login()
         assert login.verification_url == 'https://auth.example/codex/device'
         assert login.user_code == 'ABCD'
@@ -46,8 +55,8 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
         await auth.logout()
 
     assert store.value is None
-    assert json_body(requests[0]) == {'client_id': config.client_id}
-    assert json_body(requests[1]) == {'device_auth_id': 'device-secret', 'user_code': 'ABCD'}
+    assert parse_json_body(requests[0]) == {'client_id': config.client_id}
+    assert parse_json_body(requests[1]) == {'device_auth_id': 'device-secret', 'user_code': 'ABCD'}
     assert b'code-secret' in requests[-1].content
 
 
@@ -55,14 +64,17 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
 async def test_browser_login_validates_state_exchanges_and_persists_tokens() -> None:
     requests: list[httpx2.Request] = []
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
 
-        return codex_token_response()
+        return build_codex_token_response()
 
     store = MemoryTokenStore()
     config = CodexOAuthConfig(issuer='https://auth.example', callback_ports=(0,), login_timeout_seconds=1)
-    async with oauth_client(handler) as client, CodexAuth(store=store, http_client=client, config=config) as auth:
+    async with (
+        create_oauth_client(handle_request) as client,
+        CodexAuth(store=store, http_client=client, config=config) as auth,
+    ):
         login = await auth.start_browser_login()
         authorization = urlsplit(login.authorization_url)
         query = parse_qs(authorization.query)
@@ -94,13 +106,13 @@ async def test_browser_login_validates_state_exchanges_and_persists_tokens() -> 
 
 @pytest.mark.asyncio
 async def test_login_attempts_can_be_cancelled_and_do_not_overlap() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):
             return httpx2.Response(200, json={'device_auth_id': 'id', 'user_code': 'CODE', 'interval': 60})
 
         return httpx2.Response(403)
 
-    async with oauth_client(handler) as client, CodexAuth.ephemeral(http_client=client) as auth:
+    async with create_oauth_client(handle_request) as client, CodexAuth.create_ephemeral(http_client=client) as auth:
         login = await auth.start_device_login()
         with pytest.raises(CodexAuthError, match='already in progress'):
             await auth.start_browser_login()
@@ -125,7 +137,7 @@ async def test_login_attempts_can_be_cancelled_and_do_not_overlap() -> None:
 
 @pytest.mark.asyncio
 async def test_auth_context_owns_default_client_and_rejects_invalid_lifecycle() -> None:
-    auth = CodexAuth.ephemeral(config=CodexOAuthConfig(callback_ports=(0,)))
+    auth = CodexAuth.create_ephemeral(config=CodexOAuthConfig(callback_ports=(0,)))
     assert auth.config.callback_ports == (0,)
     with pytest.raises(CodexAuthError, match='not active'):
         await auth.logout()

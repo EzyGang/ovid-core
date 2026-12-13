@@ -12,29 +12,29 @@ from ovid_core import ProviderError, ProviderFailureKind
 from ovid_core.adapters.pydantic_ai._claude_http import _ClaudeTransport
 from ovid_core.config import ModelConfig
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import RETRY_SLEEP, agent_factory
-from tests.support.claude_api import claude_error, claude_factory
+from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
+from tests.support.claude_api import build_claude_error_response, open_claude_factory
 
 
 _CONFIG = ModelConfig(provider='claude-subscription', model='claude-sonnet-5', settings={'max_tokens': 1024})
 
 
-async def _ovid_run(responses: list[httpx2.Response]) -> tuple[ProviderError, Model]:
-    def backend(_request: httpx2.Request) -> httpx2.Response:
+async def _run_ovid(responses: list[httpx2.Response]) -> tuple[ProviderError, Model]:
+    def handle_backend_request(_request: httpx2.Request) -> httpx2.Response:
         return responses.pop(0)
 
-    async with claude_factory(backend) as (factory, _store):
+    async with open_claude_factory(handle_backend_request) as (factory, _store):
         handle = await factory.build(model_id='primary', config=_CONFIG)
         runtime = cast(Model, handle.runtime)
         async with runtime:
-            agent = await agent_factory({'primary': runtime}).build(consumer.text_definition())
+            agent = await create_agent_factory({'primary': runtime}).build(consumer.build_text_definition())
             with pytest.raises(ProviderError) as raised:
                 await agent.run('Hello.', deps=AgentDependencies(prefix='claude'))
 
     return raised.value, runtime
 
 
-async def _sanitized(response: httpx2.Response) -> httpx2.Response:
+async def _sanitize_response(response: httpx2.Response) -> httpx2.Response:
     transport = _ClaudeTransport(httpx2.MockTransport(lambda _request: response))
     sanitized = await transport.handle_async_request(httpx2.Request('POST', 'https://api.example/v1/messages'))
     await sanitized.aread()
@@ -47,7 +47,7 @@ async def test_subscription_limit_stops_the_run_with_the_reset_time(mocker: Mock
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     reset = int(time.time()) + 3600
     responses = [
-        claude_error(
+        build_claude_error_response(
             429,
             'rate limited',
             anthropic_ratelimit_unified_reset=str(reset),
@@ -56,7 +56,7 @@ async def test_subscription_limit_stops_the_run_with_the_reset_time(mocker: Mock
         )
     ]
 
-    error, _runtime = await _ovid_run(responses)
+    error, _runtime = await _run_ovid(responses)
 
     assert (error.failure_kind, error.provider_code) == (ProviderFailureKind.RATE_LIMIT, 'subscription_limit')
     assert error.retry_after_seconds is not None
@@ -68,7 +68,7 @@ async def test_subscription_limit_stops_the_run_with_the_reset_time(mocker: Mock
 async def test_subscription_limit_body_names_the_window_and_the_reset_in_utc() -> None:
     headers = {'anthropic-ratelimit-unified-reset': '1767225600', 'set-cookie': 'session=secret'}
 
-    sanitized = await _sanitized(httpx2.Response(429, json={'error': 'busy'}, headers=headers))
+    sanitized = await _sanitize_response(httpx2.Response(429, json={'error': 'busy'}, headers=headers))
 
     assert sanitized.json()['error'] == {
         'type': 'rate_limit_error',
@@ -82,7 +82,9 @@ async def test_subscription_limit_body_names_the_window_and_the_reset_in_utc() -
 
 
 async def test_rate_limit_without_a_reset_keeps_the_provider_body() -> None:
-    sanitized = await _sanitized(claude_error(429, 'slow down', retry_after='2', request_id='req_1'))
+    sanitized = await _sanitize_response(
+        build_claude_error_response(429, 'slow down', retry_after='2', request_id='req_1')
+    )
 
     assert sanitized.json()['error'] == {'type': 'invalid_request_error', 'message': 'slow down'}
     assert (sanitized.headers['retry-after'], sanitized.headers['request-id']) == ('2', 'req_1')
@@ -99,7 +101,7 @@ async def test_rate_limit_without_a_reset_keeps_the_provider_body() -> None:
     ],
 )
 async def test_error_bodies_keep_only_sanitized_fields(content: bytes, expected: dict[str, JsonValue]) -> None:
-    sanitized = await _sanitized(httpx2.Response(502, content=content))
+    sanitized = await _sanitize_response(httpx2.Response(502, content=content))
 
     assert sanitized.json() == {'type': 'error', 'error': expected}
 
@@ -108,7 +110,7 @@ async def test_secrets_are_absent_from_errors_and_the_model_repr(mocker: MockerF
     mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     message = 'Rejected Bearer sk-ant-oat01-old and sk-ant-ort01-old'
 
-    error, runtime = await _ovid_run([claude_error(400, message)])
+    error, runtime = await _run_ovid([build_claude_error_response(400, message)])
 
     chain: list[BaseException] = []
     current: BaseException | None = error

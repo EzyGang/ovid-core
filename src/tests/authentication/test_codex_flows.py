@@ -18,23 +18,26 @@ from ovid_core.authentication import (
     DeviceAuthorizationAuthenticationInteraction,
     FailedAuthenticationInteraction,
 )
-from ovid_core.authentication.oauth import task_interaction
+from ovid_core.authentication.oauth import get_task_interaction
 from ovid_core.codex import CodexAuth, CodexOAuthConfig, MemoryCodexTokenStore
 from ovid_core.errors import AuthenticationError, CodexAuthError
-from tests.support.helpers import codex_token_response, oauth_client
+from tests.support.helpers import build_codex_token_response, create_oauth_client
 
 
 async def test_device_flow_reports_generic_interactions_and_persists() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):
             return httpx2.Response(200, json={'device_auth_id': 'device', 'user_code': 'CODE', 'interval': 0.001})
         if request.url.path.endswith('/deviceauth/token'):
             return httpx2.Response(200, json={'authorization_code': 'authorization', 'code_verifier': 'verifier'})
-        return codex_token_response()
+        return build_codex_token_response()
 
     store = MemoryCodexTokenStore()
     config = CodexOAuthConfig(issuer='https://auth.example', login_timeout_seconds=1)
-    async with oauth_client(handler) as client, CodexAuth(store=store, http_client=client, config=config) as auth:
+    async with (
+        create_oauth_client(handle_request) as client,
+        CodexAuth(store=store, http_client=client, config=config) as auth,
+    ):
         binding = CodexCredentialBinding(auth=auth, store=store)
         flow = CodexDeviceAuthenticationFlow(auth=auth)
         assert flow.id == 'device'
@@ -54,9 +57,9 @@ async def test_device_flow_reports_generic_interactions_and_persists() -> None:
             await session.submit(SecretStr('callback'))
         completed = await wait_for_completion(session)
         assert completed == CompletedAuthenticationInteraction()
-        assert await binding.connected()
+        assert await binding.is_connected()
         await binding.disconnect()
-        assert not await binding.connected()
+        assert not await binding.is_connected()
 
 
 async def test_browser_flow_accepts_remote_callback_and_cancels() -> None:
@@ -67,7 +70,7 @@ async def test_browser_flow_accepts_remote_callback_and_cancels() -> None:
         login_timeout_seconds=1,
     )
     async with (
-        oauth_client(lambda _request: codex_token_response()) as auth_client,
+        create_oauth_client(lambda _request: build_codex_token_response()) as auth_client,
         httpx2.AsyncClient(trust_env=False) as callback_client,
         CodexAuth(store=store, http_client=auth_client, config=config) as auth,
     ):
@@ -91,7 +94,7 @@ async def test_browser_flow_rejects_invalid_callbacks_and_failed_logins() -> Non
     store = MemoryCodexTokenStore()
     config = CodexOAuthConfig(issuer='https://auth.example', callback_ports=(0,), login_timeout_seconds=5)
     async with (
-        oauth_client(lambda _request: httpx2.Response(500)) as auth_client,
+        create_oauth_client(lambda _request: httpx2.Response(500)) as auth_client,
         httpx2.AsyncClient(trust_env=False) as callback_client,
         CodexAuth(store=store, http_client=auth_client, config=config) as auth,
     ):
@@ -136,7 +139,7 @@ async def test_cancelled_task_maps_to_semantic_failure() -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert task_interaction(task) == FailedAuthenticationInteraction(reason='cancelled')
+    assert get_task_interaction(task) == FailedAuthenticationInteraction(reason='cancelled')
 
 
 async def wait_for_completion(session: AuthenticationFlowSession) -> AuthenticationInteraction:

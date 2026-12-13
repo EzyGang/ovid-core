@@ -56,7 +56,7 @@ class BaseCapability[Deps]:
     contributions: CapabilityContributions[Deps] = CapabilityContributions()
     requirements: tuple[AgentServiceRequirement, ...] = ()
 
-    def descriptor(self, *, source: AgentExtensionSource) -> AgentCapabilityDescriptor:
+    def build_descriptor(self, *, source: AgentExtensionSource) -> AgentCapabilityDescriptor:
         contributions = self.contributions
         instructions = contributions.instructions
         static = tuple(instruction for instruction in instructions if isinstance(instruction, str))
@@ -79,7 +79,7 @@ class BaseCapability[Deps]:
         return self
 
     @classmethod
-    def serialization_name(cls) -> str | None:
+    def get_serialization_name(cls) -> str | None:
         """Return the configuration type name, or `None` to keep the type out of configuration."""
         return None
 

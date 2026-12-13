@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from ovid_core.journal import ConversationJournal, JournalRun, RunEndOutcome
-from ovid_core.recovery import restart_count
+from ovid_core.recovery import count_restarts
 from ovid_core.runtime import RunId
 
 
@@ -28,4 +28,4 @@ def test_restart_count_counts_stops_after_the_last_normal_end_and_skips_cancels(
         runs=tuple(JournalRun(run_id=RunId.new(), started_at=now, outcome=outcome) for outcome in outcomes),
     )
 
-    assert restart_count(journal) == expected
+    assert count_restarts(journal) == expected

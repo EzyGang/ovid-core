@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
 
-from ovid_core.agent_build import build_agent_context, diagnostics
+from ovid_core.agent_build import build_agent_context, build_diagnostics
 from ovid_core.agent_definition import AgentDefinition as AgentDefinition
 from ovid_core.agent_definition import AgentModelSelector as AgentModelSelector
 from ovid_core.agent_definition import PreparedAgentDefinition as PreparedAgentDefinition
@@ -68,7 +68,7 @@ class AgentFactory:
         *,
         model: AgentModelSelector | None = None,
     ) -> PreparedAgentDefinition[Deps, Output]:
-        configured_capabilities = await self._configured_capabilities()
+        configured_capabilities = await self._build_configured_capabilities()
         sources: tuple[AgentExtensionSource, ...] = (
             *('configuration' for _ in configured_capabilities),
             *('caller' for _ in definition.capabilities),
@@ -84,7 +84,7 @@ class AgentFactory:
             model=definition.model if model is None else model,
             capabilities=(*configured_capabilities, *caller_capabilities),
         )
-        effective_definition = self._routed(_bind_definition(unbound_definition))
+        effective_definition = self._route_definition(_bind_definition(unbound_definition))
         resolved = await self._router.resolve(effective_definition.model)
         capability_sources = tuple(zip(effective_definition.capabilities, sources, strict=True))
         context = build_agent_context(
@@ -106,7 +106,7 @@ class AgentFactory:
             return prepared
 
         extended = replace(prepared.definition, capabilities=(*prepared.definition.capabilities, *capabilities))
-        definition = self._routed(_bind_definition(extended))
+        definition = self._route_definition(_bind_definition(extended))
         sources: tuple[AgentExtensionSource, ...] = (
             *(descriptor.source for descriptor in prepared.context.capabilities),
             *('caller' for _ in capabilities),
@@ -130,8 +130,8 @@ class AgentFactory:
 
         return OvidAgent(
             runtime=runtime,
-            diagnostics=diagnostics(definition, prepared._resolved, prepared.context),
-            runtime_resolver=lambda selector: self._runtime_for_model(definition, selector),
+            diagnostics=build_diagnostics(definition, prepared._resolved, prepared.context),
+            runtime_resolver=lambda selector: self._build_runtime_for_model(definition, selector),
         )
 
     async def build[Deps, Output](
@@ -143,7 +143,7 @@ class AgentFactory:
         prepared = await self.prepare(definition, model=model)
         return self.build_prepared(prepared)
 
-    async def _runtime_for_model[Deps, Output](
+    async def _build_runtime_for_model[Deps, Output](
         self,
         definition: AgentDefinition[Deps, Output],
         model: AgentModelSelector,
@@ -153,7 +153,9 @@ class AgentFactory:
 
         return self._compiler.compile(effective_definition, resolved)
 
-    def _routed[Deps, Output](self, definition: AgentDefinition[Deps, Output]) -> AgentDefinition[Deps, Output]:
+    def _route_definition[Deps, Output](
+        self, definition: AgentDefinition[Deps, Output]
+    ) -> AgentDefinition[Deps, Output]:
         """Build the resource router of one agent, and give it to each `ReadCapability`."""
         router = ResourceRouter(
             schemes=(*self._resource_schemes, *definition.resource_schemes),
@@ -168,7 +170,7 @@ class AgentFactory:
 
         return replace(definition, capabilities=capabilities)
 
-    async def _configured_capabilities[Deps](self) -> tuple[BaseCapability[Deps], ...]:
+    async def _build_configured_capabilities[Deps](self) -> tuple[BaseCapability[Deps], ...]:
         async with self._configured_lock:
             if self._configured is None:
                 mcp = (

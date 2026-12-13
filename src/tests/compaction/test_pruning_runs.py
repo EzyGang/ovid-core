@@ -11,8 +11,8 @@ from ovid_core.errors import AgentConstructionError
 from ovid_core.messages import AgentMessage, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from ovid_core.runtime import ConversationId
 from ovid_core.usage import RequestUsage
-from tests.support.agent_helpers import agent_factory
-from tests.support.pruning_consumer import TEXT, definition, payloads, reader, returns
+from tests.support.agent_helpers import create_agent_factory
+from tests.support.pruning_consumer import TEXT, build_definition, build_reader_model, get_payloads, get_returns
 
 
 NOW = datetime(2026, 12, 9, 12, tzinfo=UTC)
@@ -30,27 +30,29 @@ async def test_a_warm_re_read_prunes_the_first_read_keeps_the_prefix_and_reads_t
         stored.append(await store.get(conversation_id, 'c1') is not None)
 
     capability = ContextPruningCapability[None](id='pruning', originals=store)
-    agent = await agent_factory({'primary': reader([path, path, 'pruned://c1'], observe)}).build(definition(capability))
+    agent = await create_agent_factory({'primary': build_reader_model([path, path, 'pruned://c1'], observe)}).build(
+        build_definition(capability)
+    )
 
     async with agent.stream('Read a.py twice.', deps=None, conversation_id=conversation_id) as stream:
         events = [event async for event in stream]
-    placeholder = returns(received[2])['c1']
+    placeholder = get_returns(received[2])['c1']
 
     assert placeholder.startswith(f'[Pruned: read result for {path}, about ')
     assert placeholder.endswith('of the same resource. Read pruned://c1 to get the original output.]')
     assert stored == [False, False, True, True]
     assert received[3][:3] == received[2][:3]
-    assert TEXT in returns(received[1])['c1']
-    assert TEXT in returns(received[3])['c3']
-    assert [(payload['gate'], payload['superseded'], payload['aged']) for payload in payloads(events)] == [
+    assert TEXT in get_returns(received[1])['c1']
+    assert TEXT in get_returns(received[3])['c3']
+    assert [(payload['gate'], payload['superseded'], payload['aged']) for payload in get_payloads(events)] == [
         ('warm_tail', 1, 0)
     ]
-    assert payloads(events)[0]['first_changed_index'] == 2
+    assert get_payloads(events)[0]['first_changed_index'] == 2
     assert stream.result.output == 'done'
 
 
-def _history(at: datetime, model: str) -> tuple[AgentMessage, ...]:
-    def turn(call_id: str, tool: str, metadata: dict[str, Any] | None) -> tuple[AgentMessage, AgentMessage]:
+def _build_history(at: datetime, model: str) -> tuple[AgentMessage, ...]:
+    def build_turn(call_id: str, tool: str, metadata: dict[str, Any] | None) -> tuple[AgentMessage, AgentMessage]:
         call = ToolCallPart(tool_name=tool, arguments={'path': 'a.py'}, tool_call_id=call_id)
         value = ToolReturnPart(tool_name=tool, content='word ' * 8_000, tool_call_id=call_id, metadata=metadata)
         response = AgentMessage(
@@ -63,7 +65,13 @@ def _history(at: datetime, model: str) -> tuple[AgentMessage, ...]:
         role='response', parts=(TextPart(content='ok'),), request_usage=RequestUsage(), timestamp=at, model_name=model
     )
     start = AgentMessage(role='request', parts=(UserPromptPart(content='Start.'),))
-    return (start, *turn('r1', 'read', read), *turn('x1', 'bash', None), *turn('r2', 'read', read), answer)
+    return (
+        start,
+        *build_turn('r1', 'read', read),
+        *build_turn('x1', 'bash', None),
+        *build_turn('r2', 'read', read),
+        answer,
+    )
 
 
 @pytest.mark.parametrize(
@@ -78,12 +86,12 @@ async def test_a_cold_cache_or_a_new_model_prunes_a_deep_superseded_read_and_a_w
     clock.now.return_value = NOW
 
     capability = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
-    agent = await agent_factory({'primary': reader([])}).build(definition(capability))
+    agent = await create_agent_factory({'primary': build_reader_model([])}).build(build_definition(capability))
 
-    async with agent.stream('Next.', deps=None, messages=_history(NOW - age, model)) as stream:
+    async with agent.stream('Next.', deps=None, messages=_build_history(NOW - age, model)) as stream:
         events = [event async for event in stream]
 
-    assert [(payload['gate'], payload['superseded'], payload['aged']) for payload in payloads(events)] == expected
+    assert [(payload['gate'], payload['superseded'], payload['aged']) for payload in get_payloads(events)] == expected
 
 
 async def test_without_automatic_pruning_no_request_prunes_and_prune_now_prunes_outside_the_tail() -> None:
@@ -96,7 +104,9 @@ async def test_without_automatic_pruning_no_request_prunes_and_prune_now_prunes_
         received.append(messages)
 
     capability = ContextPruningCapability[None](id='pruning', originals=store, automatic=False)
-    agent = await agent_factory({'primary': reader([first, first, second], observe)}).build(definition(capability))
+    agent = await create_agent_factory({'primary': build_reader_model([first, first, second], observe)}).build(
+        build_definition(capability)
+    )
 
     async with agent.stream('Read.', deps=None, conversation_id=conversation_id) as stream:
         [event async for event in stream]
@@ -109,7 +119,7 @@ async def test_without_automatic_pruning_no_request_prunes_and_prune_now_prunes_
     )
     original = await store.get(conversation_id, 'c1')
 
-    assert all(TEXT in content for content in returns(received[-1]).values())
+    assert all(TEXT in content for content in get_returns(received[-1]).values())
     assert (outcome.gate, outcome.superseded, outcome.aged, outcome.first_changed_index) == ('manual', 1, 1, 2)
     assert outcome.tokens_after < outcome.tokens_before
     assert outcome.rewritten_tokens > 0
@@ -126,14 +136,14 @@ async def test_a_model_without_a_known_context_window_never_prunes_automatically
         received.append(messages)
 
     capability = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
-    model = reader(['mem://a.py', 'mem://a.py'], observe, context_window=None)
-    agent = await agent_factory({'primary': model}).build(definition(capability))
+    model = build_reader_model(['mem://a.py', 'mem://a.py'], observe, context_window=None)
+    agent = await create_agent_factory({'primary': model}).build(build_definition(capability))
 
     async with agent.stream('Read a.py twice.', deps=None) as stream:
         events = [event async for event in stream]
 
-    assert payloads(events) == []
-    assert [TEXT in content for content in returns(received[-1]).values()] == [True, True]
+    assert get_payloads(events) == []
+    assert [TEXT in content for content in get_returns(received[-1]).values()] == [True, True]
 
 
 async def test_an_agent_accepts_only_one_pruning_capability() -> None:
@@ -142,4 +152,4 @@ async def test_an_agent_accepts_only_one_pruning_capability() -> None:
     ]
 
     with pytest.raises(AgentConstructionError, match="Resource handler ID 'pruned' is registered more than once"):
-        await agent_factory({'primary': reader([])}).build(definition(*capabilities))
+        await create_agent_factory({'primary': build_reader_model([])}).build(build_definition(*capabilities))

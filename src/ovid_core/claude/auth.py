@@ -27,14 +27,14 @@ class ClaudeAuth(OAuthService[ClaudeTokens, ClaudeOAuthConfig]):
         return await self._start_login(create)
 
     @classmethod
-    def _default_config(cls) -> ClaudeOAuthConfig:
+    def _get_default_config(cls) -> ClaudeOAuthConfig:
         return ClaudeOAuthConfig()
 
     @classmethod
-    def _keyring_store(cls, *, service: str, account: str) -> KeyringClaudeTokenStore:
+    def _create_keyring_store(cls, *, service: str, account: str) -> KeyringClaudeTokenStore:
         return KeyringClaudeTokenStore(service=service, account=account)
 
-    def _authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str:
+    def _build_authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str:
         query = urlencode(
             {
                 'code': 'true',
@@ -56,8 +56,8 @@ class ClaudeAuth(OAuthService[ClaudeTokens, ClaudeOAuthConfig]):
     async def _refresh_tokens(self, tokens: ClaudeTokens) -> ClaudeTokens:
         return await refresh_tokens(self._client, self._config, tokens)
 
-    def _expires_soon(self, tokens: ClaudeTokens) -> bool:
-        return tokens.expires_soon(self._config.refresh_window_seconds)
+    def _is_expiring_soon(self, tokens: ClaudeTokens) -> bool:
+        return tokens.is_expiring_soon(self._config.refresh_window_seconds)
 
 
 class ClaudeBrowserLogin(BrowserLogin[ClaudeTokens]):
@@ -71,7 +71,7 @@ class ClaudeCodeLogin(CodeLogin[ClaudeTokens]):
         pkce = PkceSecrets()
         redirect_uri = auth._config.manual_redirect_uri
         self._submissions = CodeSubmissions(errors=CLAUDE_ERRORS)
-        self.authorization_url = auth._authorization_url(redirect_uri, pkce)
+        self.authorization_url = auth._build_authorization_url(redirect_uri, pkce)
         super().__init__(
             auth=auth,
             source=self._submissions,
@@ -85,30 +85,30 @@ class ClaudeCodeLogin(CodeLogin[ClaudeTokens]):
         """Accept a redirect URL, a `code#state` value, a `code=` query or a bare code."""
         if self._finished:
             raise CLAUDE_ERRORS('login is not pending')
-        code, state = _pasted_code(value)
+        code, state = _parse_pasted_code(value)
         if code is None:
             raise CLAUDE_ERRORS('code login needs an authorization code')
-        if state is not None and not self._pkce.state_matches(state):
-            self._submissions.fail(CLAUDE_ERRORS.rejected('code login was rejected'))
+        if state is not None and not self._pkce.matches_state(state):
+            self._submissions.fail(CLAUDE_ERRORS.build_rejected_error('code login was rejected'))
             return
 
         await self._submissions.submit(code)
 
 
-def _pasted_code(value: str) -> tuple[str | None, str | None]:
+def _parse_pasted_code(value: str) -> tuple[str | None, str | None]:
     text = value.strip()
     parsed = urlsplit(text)
     if parsed.scheme and parsed.netloc:
-        return _query_code(parsed.query)
+        return _parse_query_code(parsed.query)
     if '#' in text:
         code, _, state = text.partition('#')
         return code or None, state or None
     if 'code=' in text:
-        return _query_code(text)
+        return _parse_query_code(text)
     return text or None, None
 
 
-def _query_code(query: str) -> tuple[str | None, str | None]:
+def _parse_query_code(query: str) -> tuple[str | None, str | None]:
     values = parse_qs(query)
 
     return values.get('code', [None])[0], values.get('state', [None])[0]

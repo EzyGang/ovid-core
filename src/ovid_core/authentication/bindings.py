@@ -7,7 +7,7 @@ class StoredCredentialBinding[Credential]:
     def __init__(self, store: CredentialStore[Credential]) -> None:
         self._store = store
 
-    async def connected(self) -> bool:
+    async def is_connected(self) -> bool:
         return await self._store.load() is not None
 
     async def disconnect(self) -> None:

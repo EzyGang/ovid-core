@@ -7,7 +7,7 @@ from ovid_core.messages import AgentMessage, RetryPromptPart, TextPart, ToolCall
 from ovid_core.tools import InterruptedRunResume, ToolResult
 from ovid_core.usage import RequestUsage
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.deferred_consumer import ScriptedModel, deferred_agent
+from tests.support.deferred_consumer import ScriptedModel, build_deferred_agent
 from tests.support.hook_consumer import DecisionHook, RecoveryHook, ResultHook
 from tests.support.resume_consumer import UNKNOWN, LookTool, WriteTool
 
@@ -15,7 +15,7 @@ from tests.support.resume_consumer import UNKNOWN, LookTool, WriteTool
 _DEPS = AgentDependencies(prefix='resume')
 
 
-def _history(provider_name: str) -> tuple[AgentMessage, ...]:
+def _build_history(provider_name: str) -> tuple[AgentMessage, ...]:
     now = datetime.now(UTC)
     request = AgentMessage(role='request', parts=(UserPromptPart(content='Go.'),), timestamp=now)
     ending = AgentMessage(
@@ -33,9 +33,9 @@ def _history(provider_name: str) -> tuple[AgentMessage, ...]:
 
 async def test_resume_drops_boundary_and_sends_the_stored_request_without_a_new_prompt() -> None:
     model = ScriptedModel()
-    agent = await deferred_agent(model, ())
+    agent = await build_deferred_agent(model, ())
 
-    result = await agent.run(resume=InterruptedRunResume(), deps=_DEPS, messages=_history('ovid'))
+    result = await agent.run(resume=InterruptedRunResume(), deps=_DEPS, messages=_build_history('ovid'))
 
     assert result.output == 'done'
     assert '[Run ended' not in str(model.requests[-1])
@@ -43,14 +43,14 @@ async def test_resume_drops_boundary_and_sends_the_stored_request_without_a_new_
 
 
 async def test_resume_rejects_a_prompt_and_a_history_without_an_interrupted_run() -> None:
-    agent = await deferred_agent(ScriptedModel(), ())
+    agent = await build_deferred_agent(ScriptedModel(), ())
 
     with pytest.raises(AgentRunInputError, match='not both for an interrupted run'):
-        await agent.run('Go.', resume=InterruptedRunResume(), deps=_DEPS, messages=_history('ovid'))
+        await agent.run('Go.', resume=InterruptedRunResume(), deps=_DEPS, messages=_build_history('ovid'))
     with pytest.raises(NothingToResumeError, match='no interrupted run'):
         await agent.run(resume=InterruptedRunResume(), deps=_DEPS)
     with pytest.raises(NothingToResumeError, match='no interrupted run'):
-        await agent.run(resume=InterruptedRunResume(), deps=_DEPS, messages=_history('provider'))
+        await agent.run(resume=InterruptedRunResume(), deps=_DEPS, messages=_build_history('provider'))
 
 
 async def test_stored_answers_never_run_again_and_keep_their_kind_when_upstream_can_reproduce_it() -> None:
@@ -73,7 +73,7 @@ async def test_stored_answers_never_run_again_and_keep_their_kind_when_upstream_
         AgentMessage(role='request', parts=stored, timestamp=now),
     )
     look, write = LookTool(), WriteTool()
-    agent = await deferred_agent(ScriptedModel(), (look, write))
+    agent = await build_deferred_agent(ScriptedModel(), (look, write))
 
     result = await agent.run(resume=InterruptedRunResume(), deps=_DEPS, messages=history)
 
@@ -118,7 +118,7 @@ async def test_only_a_replayed_call_that_runs_reaches_the_agent_hooks() -> None:
     decisions = DecisionHook[AgentDependencies]()
     results = ResultHook(lambda result: None)
     recovery = RecoveryHook(lambda error: ToolResult(content='recovered'))
-    agent = await deferred_agent(ScriptedModel(), (look, write), hooks=(decisions, results, recovery))
+    agent = await build_deferred_agent(ScriptedModel(), (look, write), hooks=(decisions, results, recovery))
 
     result = await agent.run(resume=InterruptedRunResume(), deps=_DEPS, messages=history)
 

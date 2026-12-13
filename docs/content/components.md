@@ -127,7 +127,7 @@ The key remains outside `OvidConfig`. The default factory passes it directly to 
 Use `CodexSubscriptionModelFactory` only for explicit ChatGPT Codex subscription access:
 
 ```python
-async with CodexAuth.persistent() as auth:
+async with CodexAuth.create_persistent() as auth:
     model_factory = CodexSubscriptionModelFactory(
         auth=auth,
         fallback=DefaultModelFactory(),

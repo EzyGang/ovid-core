@@ -4,8 +4,8 @@ from ovid_core.todo._reducer_state import (
     map_tasks,
     normalize_active,
     replace_task,
-    required,
-    required_items,
+    require_items,
+    require_value,
     validate_todos,
     with_status,
 )
@@ -25,7 +25,7 @@ def reduce_todos(
         case TodoOperation.INIT:
             updated = _initialize(arguments)
         case TodoOperation.START:
-            updated = _start(phases, required(arguments.task))
+            updated = _start(phases, require_value(arguments.task))
         case TodoOperation.DONE:
             updated = _close(phases, arguments, TodoStatus.COMPLETED)
         case TodoOperation.DROP:
@@ -37,7 +37,7 @@ def reduce_todos(
         case TodoOperation.REMOVE:
             updated = _remove(phases, arguments)
         case TodoOperation.APPEND:
-            updated = _append(phases, required(arguments.phase), required_items(arguments.items))
+            updated = _append(phases, require_value(arguments.phase), require_items(arguments.items))
         case TodoOperation.VIEW:
             raise TodoOperationError('view does not mutate todo state')
         case _:
@@ -51,7 +51,7 @@ def reduce_todos(
 def _initialize(arguments: TodoArgs) -> tuple[TodoPhase, ...]:
     definitions = arguments.list
     if definitions is None:
-        definitions = (TodoInitPhase(phase=required(arguments.phase), items=required_items(arguments.items)),)
+        definitions = (TodoInitPhase(phase=require_value(arguments.phase), items=require_items(arguments.items)),)
 
     return tuple(
         TodoPhase(name=definition.phase, tasks=tuple(TodoItem(content=item) for item in definition.items))
@@ -107,7 +107,7 @@ def _block(phases: tuple[TodoPhase, ...], arguments: TodoArgs) -> tuple[TodoPhas
         blocked = with_status(target, TodoStatus.BLOCKED, blocker=arguments.reason)
         return replace_task(phases, phase_index, task_index, blocked)
 
-    phase_index = find_phase(phases, required(arguments.phase))
+    phase_index = find_phase(phases, require_value(arguments.phase))
 
     def transition(current_phase: int, _current_task: int, task: TodoItem) -> TodoItem:
         if current_phase != phase_index or task.status in {TodoStatus.COMPLETED, TodoStatus.ABANDONED}:
@@ -126,7 +126,7 @@ def _unblock(phases: tuple[TodoPhase, ...], arguments: TodoArgs) -> tuple[TodoPh
 
         return replace_task(phases, phase_index, task_index, with_status(target, TodoStatus.PENDING))
 
-    phase_index = find_phase(phases, required(arguments.phase))
+    phase_index = find_phase(phases, require_value(arguments.phase))
 
     def transition(current_phase: int, _current_task: int, task: TodoItem) -> TodoItem:
         if current_phase == phase_index and task.status == TodoStatus.BLOCKED:

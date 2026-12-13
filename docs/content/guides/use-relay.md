@@ -21,13 +21,13 @@ from ovid_core.relay import InMemoryRelay, RelayAddress, RelayIdentity
 
 relay = InMemoryRelay(capacity=100)
 
-orchestrator_connection = relay.connection(
+orchestrator_connection = relay.create_connection(
     RelayIdentity(
         address=RelayAddress('orchestrator'),
         display_name='Orchestrator',
     )
 )
-worker_connection = relay.connection(
+worker_connection = relay.create_connection(
     RelayIdentity(
         address=RelayAddress('worker'),
         display_name='Worker',

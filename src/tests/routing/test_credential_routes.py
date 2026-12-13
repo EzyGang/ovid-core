@@ -11,7 +11,7 @@ from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.errors import CredentialError
 from ovid_core.routing import ModelHandle, ModelRouteRef, ModelRuntime
 from ovid_core.tools import ToolExecutionContext, ToolResult
-from tests.routing.fixtures import model_reply
+from tests.routing.fixtures import build_model_reply
 from tests.support.agent_consumer import AddArguments, AddTool, AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import RuntimeFactory, UnsupportedRuntime
 
@@ -30,7 +30,7 @@ async def test_route_resolution_failure_never_uses_stale_or_other_candidate(
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return model_reply()
+        return build_model_reply()
 
     mocker.patch(
         'pydantic_ai.providers._openai_compatible.create_async_httpx2_client',
@@ -67,7 +67,7 @@ async def test_dynamic_fallback_preserves_order_and_settings_between_tool_steps(
         requests.append(request)
         if request.headers['authorization'].startswith('Bearer primary-'):
             return httpx2.Response(503, headers={'x-should-retry': 'false'}, json={'error': {'message': 'unavailable'}})
-        return model_reply(tool_value=1 if version == 'old' else None)
+        return build_model_reply(tool_value=1 if version == 'old' else None)
 
     mocker.patch(
         'pydantic_ai.providers._openai_compatible.create_async_httpx2_client',

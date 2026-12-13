@@ -12,8 +12,8 @@ from ovid_core.server.active_runs import _ActiveRun, _ConnectionOwner
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, RequestContext
 from ovid_core.server.errors import (
     _AuthorizationDeniedError,
+    _build_server_error,
     _CommandExecutionError,
-    _server_error_from_exception,
     _UnknownCommandError,
 )
 from ovid_core.server.models import AgentRunResponse, ServerConfig, ServerErrorResponse
@@ -93,7 +93,7 @@ class _StdioConnection:
             await self._runtime.cancel_owned(run_id, self._owner)
         except Exception as error:
             await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
+                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
             )
 
     async def _steer(self, request: StdioSteerRequest) -> None:
@@ -101,7 +101,7 @@ class _StdioConnection:
             result = self._runtime.runs.steer(request.run_id, request, self._owner)
             response: StdioResponse = StdioSteerResultResponse(request_id=request.request_id, result=result)
         except Exception as error:
-            response = StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
+            response = StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
         await self._write_response(response)
 
     async def _schedule(self, request: StdioRunRequest | StdioCommandRequest) -> None:
@@ -124,7 +124,7 @@ class _StdioConnection:
             self._pending.pop(done)
             done.set_result(None)
             await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
+                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
             )
 
     async def _dispatch_after(
@@ -144,7 +144,7 @@ class _StdioConnection:
             await self.write_error(request.request_id, 'run_cancelled', 'Run cancelled')
         except Exception as error:
             await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
+                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
             )
         finally:
             if operation is not None:
@@ -163,12 +163,12 @@ class _StdioConnection:
             elif isinstance(request, StdioRunRequest):
                 await self._run(request, cast(_ActiveRun, operation))
             else:
-                await self._command(request)
+                await self._run_command(request)
         except asyncio.CancelledError:
             raise
         except Exception as error:
             await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_server_error_from_exception(error))
+                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
             )
 
     async def _initialize(self, request: StdioInitializeRequest) -> None:
@@ -183,8 +183,8 @@ class _StdioConnection:
         await self._write_response(response)
 
     async def _run(self, request: StdioRunRequest, operation: _ActiveRun) -> None:
-        context = _request_context(request.request_id, f'/agents/{request.agent_id}')
-        await self._runtime.events(
+        context = _build_request_context(request.request_id, f'/agents/{request.agent_id}')
+        await self._runtime.send_run_events(
             request.agent_id,
             request.request,
             context,
@@ -205,15 +205,15 @@ class _StdioConnection:
             response = StdioEventResponse(request_id=request_id, event=event)
         await self._write_response(response)
 
-    async def _command(self, request: StdioCommandRequest) -> None:
-        context = _request_context(request.request_id, f'/commands/{request.command_id}')
-        handler = self._runtime.trees.command if request.command_id in self._builtins else self._application_command
+    async def _run_command(self, request: StdioCommandRequest) -> None:
+        context = _build_request_context(request.request_id, f'/commands/{request.command_id}')
+        handler = self._runtime.trees.run_command if request.command_id in self._builtins else self._run_app_command
         async with asyncio.timeout(self._config.request_timeout_seconds):
             result = await handler(request.command_id, request.arguments, context)
 
         await self._write_response(StdioCommandResultResponse(request_id=request.request_id, result=result))
 
-    async def _application_command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
+    async def _run_app_command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
         try:
             command = self._commands[command_id]
         except KeyError as error:
@@ -246,5 +246,5 @@ class _StdioConnection:
                 raise
 
 
-def _request_context(request_id: str, path: str) -> RequestContext:
+def _build_request_context(request_id: str, path: str) -> RequestContext:
     return RequestContext(method='STDIO', path=path, request_id=request_id)

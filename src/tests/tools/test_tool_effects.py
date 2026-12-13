@@ -19,11 +19,11 @@ from pydantic_ai.usage import RunUsage
 
 import ovid_core
 from ovid_core import AgentDefinition
-from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter, pydantic_ai_capability, resolve_effect
+from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter, resolve_effect, wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.routing import ModelRef
 from ovid_core.tools import AgentToolDescriptor, BaseTool, ToolEffect
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 from tests.tools.tool_consumer import AddArguments, AddTool, Dependencies, FastAddTool, TrackingToolset
 
 
@@ -55,7 +55,7 @@ class EffectRecorder(AbstractCapability[Dependencies]):
         return args
 
 
-def upstream_context(*, approved: bool) -> PydanticRunContext[Dependencies]:
+def build_upstream_context(*, approved: bool) -> PydanticRunContext[Dependencies]:
     return PydanticRunContext(
         deps=Dependencies(prefix='sum'),
         model=TestModel(),
@@ -68,19 +68,19 @@ def upstream_context(*, approved: bool) -> PydanticRunContext[Dependencies]:
     )
 
 
-def mcp_definition(annotations: JsonValue) -> ToolDefinition:
+def build_mcp_definition(annotations: JsonValue) -> ToolDefinition:
     return ToolDefinition(name='remote', metadata={'meta': None, 'annotations': annotations, 'task': False})
 
 
-def plain_function(value: int) -> int:
+def echo_value(value: int) -> int:
     return value
 
 
 def test_every_ovid_tool_descriptor_carries_its_effect() -> None:
     assert AgentToolDescriptor.model_fields['effect'].is_required()
-    assert AddTool().descriptor(source='arithmetic').effect == ToolEffect(kind='external', replay='unsafe')
-    assert ReadAddTool().descriptor(source='arithmetic').effect == READ_SAFE
-    assert AddTool().idempotency_key(AddArguments(left=1, right=2)) is None
+    assert AddTool().build_descriptor(source='arithmetic').effect == ToolEffect(kind='external', replay='unsafe')
+    assert ReadAddTool().build_descriptor(source='arithmetic').effect == READ_SAFE
+    assert AddTool().get_idempotency_key(AddArguments(left=1, right=2)) is None
 
 
 async def test_capability_before_tool_execute_sees_ovid_effect() -> None:
@@ -98,9 +98,9 @@ async def test_capability_before_tool_execute_sees_ovid_effect() -> None:
         model=ModelRef(name='primary'),
         deps_type=Dependencies,
         output_type=str,
-        capabilities=(tools, pydantic_ai_capability(recorder)),
+        capabilities=(tools, wrap_pydantic_ai_capability(recorder)),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     await agent.run('Add values', deps=Dependencies(prefix='agent'))
 
     [tool_def] = recorder.tool_defs
@@ -112,19 +112,21 @@ async def test_capability_before_tool_execute_sees_ovid_effect() -> None:
 @pytest.mark.parametrize(
     ('tool_def', 'expected'),
     (
-        pytest.param(Tool(plain_function).tool_def, ToolEffect(), id='plain-function-tool'),
+        pytest.param(Tool(echo_value).tool_def, ToolEffect(), id='plain-function-tool'),
         pytest.param(
-            mcp_definition(ToolAnnotations(readOnlyHint=True, idempotentHint=True).model_dump(by_alias=True)),
+            build_mcp_definition(ToolAnnotations(readOnlyHint=True, idempotentHint=True).model_dump(by_alias=True)),
             READ_SAFE,
             id='mcp-read-only-idempotent',
         ),
         pytest.param(
-            mcp_definition(ToolAnnotations(readOnlyHint=True).model_dump(by_alias=True)),
+            build_mcp_definition(ToolAnnotations(readOnlyHint=True).model_dump(by_alias=True)),
             ToolEffect(kind='read', replay='unsafe'),
             id='mcp-read-only',
         ),
-        pytest.param(mcp_definition(ToolAnnotations().model_dump(by_alias=True)), ToolEffect(), id='mcp-no-hints'),
-        pytest.param(mcp_definition(None), ToolEffect(), id='mcp-no-annotations'),
+        pytest.param(
+            build_mcp_definition(ToolAnnotations().model_dump(by_alias=True)), ToolEffect(), id='mcp-no-hints'
+        ),
+        pytest.param(build_mcp_definition(None), ToolEffect(), id='mcp-no-annotations'),
         pytest.param(
             ToolDefinition(
                 name='declared',
@@ -168,14 +170,14 @@ def test_resolve_effect_ignores_invalid_ovid_effect(declared: JsonValue) -> None
     ),
 )
 def test_resolve_effect_ignores_wrongly_typed_annotations(annotations: JsonValue) -> None:
-    assert resolve_effect(mcp_definition(annotations)) == ToolEffect()
+    assert resolve_effect(build_mcp_definition(annotations)) == ToolEffect()
 
 
 async def test_effect_does_not_change_approval_or_execution() -> None:
     plain = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),)))
     annotated = PydanticAIToolsetAdapter(source=TrackingToolset((AnnotatedAddTool(),)))
-    plain_tool = (await plain.get_tools(upstream_context(approved=False)))['add']
-    annotated_tool = (await annotated.get_tools(upstream_context(approved=False)))['add']
+    plain_tool = (await plain.get_tools(build_upstream_context(approved=False)))['add']
+    annotated_tool = (await annotated.get_tools(build_upstream_context(approved=False)))['add']
     assert annotated_tool.tool_def.metadata is not None
     assert plain_tool.tool_def.metadata is not None
     annotated_metadata = dict(annotated_tool.tool_def.metadata)
@@ -188,17 +190,17 @@ async def test_effect_does_not_change_approval_or_execution() -> None:
     )
     assert annotated_tool.tool_def.kind == 'unapproved'
 
-    context = upstream_context(approved=True)
+    context = build_upstream_context(approved=True)
     arguments = {'left': 2, 'right': 3}
     assert await annotated.call_tool('add', arguments, context, annotated_tool) == await plain.call_tool(
         'add', arguments, context, plain_tool
     )
 
 
-def concrete_ovid_tools(tool_type: type[BaseTool[Any, Any, Any]]) -> dict[str, ToolEffect]:
+def collect_concrete_ovid_tools(tool_type: type[BaseTool[Any, Any, Any]]) -> dict[str, ToolEffect]:
     found: dict[str, ToolEffect] = {}
     for subclass in tool_type.__subclasses__():
-        found |= concrete_ovid_tools(subclass)
+        found |= collect_concrete_ovid_tools(subclass)
         if subclass.__module__.startswith('ovid_core.') and not inspect.isabstract(subclass):
             found[subclass.id] = subclass.effect
 
@@ -209,7 +211,7 @@ def test_every_concrete_ovid_core_tool_declares_its_effect() -> None:
     for module in pkgutil.walk_packages(ovid_core.__path__, 'ovid_core.'):
         importlib.import_module(module.name)
 
-    assert concrete_ovid_tools(BaseTool) == {
+    assert collect_concrete_ovid_tools(BaseTool) == {
         'read': READ_SAFE,
         'relay_send': ToolEffect(kind='external', replay='unsafe'),
         'relay_wait': ToolEffect(kind='external', replay='unsafe'),

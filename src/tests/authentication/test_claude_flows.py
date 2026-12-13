@@ -14,17 +14,20 @@ from ovid_core.authentication import (
     CompletedAuthenticationInteraction,
     ConfirmationRequestedAuthenticationInteraction,
     FailedAuthenticationInteraction,
-    claude_browser_authentication_flow,
-    claude_code_authentication_flow,
+    create_claude_browser_authentication_flow,
+    create_claude_code_authentication_flow,
 )
 from ovid_core.claude import CLAUDE_LOGIN_WARNING, ClaudeAuth, MemoryClaudeTokenStore
 from ovid_core.errors import AuthenticationError, ClaudeAuthError
-from tests.support.claude_oauth import FakeClaudeServer, claude_config
+from tests.support.claude_oauth import FakeClaudeServer, build_claude_config
 
 
 @asynccontextmanager
-async def claude_auth(server: FakeClaudeServer, store: MemoryClaudeTokenStore) -> AsyncGenerator[ClaudeAuth]:
-    async with server.client() as client, ClaudeAuth(store=store, http_client=client, config=claude_config()) as auth:
+async def open_claude_auth(server: FakeClaudeServer, store: MemoryClaudeTokenStore) -> AsyncGenerator[ClaudeAuth]:
+    async with (
+        server.create_client() as client,
+        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
+    ):
         yield auth
 
 
@@ -36,8 +39,8 @@ def test_warning_names_the_claude_code_identity_and_the_risks() -> None:
 
 async def test_browser_flow_shows_the_warning_then_accepts_a_pasted_redirect_url() -> None:
     store = MemoryClaudeTokenStore()
-    async with claude_auth(FakeClaudeServer(), store) as auth, httpx2.AsyncClient(trust_env=False) as callbacks:
-        flow = claude_browser_authentication_flow(auth=auth, http_client=callbacks)
+    async with open_claude_auth(FakeClaudeServer(), store) as auth, httpx2.AsyncClient(trust_env=False) as callbacks:
+        flow = create_claude_browser_authentication_flow(auth=auth, http_client=callbacks)
         session = await flow.create_session()
         warning = await session.start()
         with pytest.raises(AuthenticationError, match='already started'):
@@ -60,8 +63,8 @@ async def test_browser_flow_shows_the_warning_then_accepts_a_pasted_redirect_url
 
 async def test_browser_flow_reports_a_pasted_redirect_with_a_wrong_state_as_rejected() -> None:
     store = MemoryClaudeTokenStore()
-    async with claude_auth(FakeClaudeServer(), store) as auth, httpx2.AsyncClient(trust_env=False) as callbacks:
-        session = await claude_browser_authentication_flow(auth=auth, http_client=callbacks).create_session()
+    async with open_claude_auth(FakeClaudeServer(), store) as auth, httpx2.AsyncClient(trust_env=False) as callbacks:
+        session = await create_claude_browser_authentication_flow(auth=auth, http_client=callbacks).create_session()
         await session.start()
         interaction = await session.submit(SecretStr('accept'))
         redirect_uri = parse_qs(urlsplit(interaction.url).query)['redirect_uri'][0]
@@ -78,8 +81,8 @@ async def test_browser_flow_reports_a_pasted_redirect_with_a_wrong_state_as_reje
 
 async def test_code_flow_shows_the_warning_then_exchanges_the_pasted_code() -> None:
     store = MemoryClaudeTokenStore()
-    async with claude_auth(FakeClaudeServer(), store) as auth:
-        flow = claude_code_authentication_flow(auth=auth)
+    async with open_claude_auth(FakeClaudeServer(), store) as auth:
+        flow = create_claude_code_authentication_flow(auth=auth)
         session = await flow.create_session()
         with pytest.raises(AuthenticationError, match='not waiting'):
             await session.submit(SecretStr('code'))
@@ -89,7 +92,7 @@ async def test_code_flow_shows_the_warning_then_exchanges_the_pasted_code() -> N
         state = parse_qs(urlsplit(interaction.url).query)['state'][0]
         completed = await session.submit(SecretStr(f'code#{state}'))
         binding = ClaudeCredentialBinding(auth=auth, store=store)
-        connected = await binding.connected()
+        connected = await binding.is_connected()
         await binding.disconnect()
 
     assert (flow.id, flow.label) == ('code', 'Paste code')
@@ -101,8 +104,8 @@ async def test_code_flow_shows_the_warning_then_exchanges_the_pasted_code() -> N
 
 async def test_code_flow_rejects_a_pasted_code_with_another_state() -> None:
     store = MemoryClaudeTokenStore()
-    async with claude_auth(FakeClaudeServer(), store) as auth:
-        session = await claude_code_authentication_flow(auth=auth).create_session()
+    async with open_claude_auth(FakeClaudeServer(), store) as auth:
+        session = await create_claude_code_authentication_flow(auth=auth).create_session()
         await session.start()
         await session.submit(SecretStr('accept'))
         rejected = await session.submit(SecretStr('code#other-state'))
@@ -116,8 +119,8 @@ async def test_cancel_at_the_warning_opens_no_login_and_stores_nothing(mocker: M
     auth.start_browser_login = mocker.AsyncMock()
     auth.start_code_login = mocker.AsyncMock()
     for flow in (
-        claude_browser_authentication_flow(auth=auth, http_client=mocker.Mock()),
-        claude_code_authentication_flow(auth=auth),
+        create_claude_browser_authentication_flow(auth=auth, http_client=mocker.Mock()),
+        create_claude_code_authentication_flow(auth=auth),
     ):
         session = await flow.create_session()
         await session.start()
@@ -132,8 +135,8 @@ async def test_cancel_at_the_warning_opens_no_login_and_stores_nothing(mocker: M
 
 async def test_cancel_during_the_login_ends_it_as_cancelled() -> None:
     store = MemoryClaudeTokenStore()
-    async with claude_auth(FakeClaudeServer(), store) as auth:
-        session = await claude_code_authentication_flow(auth=auth).create_session()
+    async with open_claude_auth(FakeClaudeServer(), store) as auth:
+        session = await create_claude_code_authentication_flow(auth=auth).create_session()
         await session.start()
         await session.submit(SecretStr('accept'))
         await session.cancel()

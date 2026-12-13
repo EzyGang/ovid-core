@@ -22,7 +22,7 @@ class TokenStore[Tokens: BaseModel](Protocol):
     async def delete(self) -> None: ...
 
     @abstractmethod
-    async def snapshot(self) -> TokenSnapshot[Tokens]: ...
+    async def load_snapshot(self) -> TokenSnapshot[Tokens]: ...
 
     @abstractmethod
     async def compare_and_swap(self, expected_revision: int, tokens: Tokens) -> bool: ...
@@ -44,7 +44,7 @@ class MemoryTokenStore[Tokens: BaseModel]:
         self._tokens = None
         self._revision += 1
 
-    async def snapshot(self) -> TokenSnapshot[Tokens]:
+    async def load_snapshot(self) -> TokenSnapshot[Tokens]:
         return TokenSnapshot[Tokens](revision=self._revision, tokens=self._tokens)
 
     async def compare_and_swap(self, expected_revision: int, tokens: Tokens) -> bool:

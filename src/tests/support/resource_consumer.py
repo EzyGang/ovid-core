@@ -47,7 +47,7 @@ class FakeScheme:
 
         return self.resource
 
-    def prompt_doc(self) -> str | None:
+    def get_prompt_doc(self) -> str | None:
         return self.doc
 
 
@@ -58,7 +58,7 @@ class CountingStream:
         self.data = data
         self.bytes_read = 0
 
-    async def head(self, size: int) -> bytes:
+    async def read_head(self, size: int) -> bytes:
         self.bytes_read += min(size, len(self.data))
         return self.data[:size]
 
@@ -90,7 +90,7 @@ class FakeFiles:
         stream = self.streams[url] = CountingStream(self.files[url])
         return ResourceSource(name=url, size=len(stream.data), data=stream)
 
-    def prompt_doc(self) -> str | None:
+    def get_prompt_doc(self) -> str | None:
         return None
 
 
@@ -219,7 +219,7 @@ def read_definition(
     )
 
 
-def mounted_read(prepared: PreparedAgentDefinition[None, str]) -> ReadCapability[None]:
+def get_mounted_read(prepared: PreparedAgentDefinition[None, str]) -> ReadCapability[None]:
     return next(capability for capability in prepared.definition.capabilities if isinstance(capability, ReadCapability))
 
 
@@ -234,4 +234,4 @@ async def read_tool(
         *capabilities, limits=limits, resource_schemes=resource_schemes, resource_prefer=resource_prefer
     )
     prepared = await (factory or read_factory()).prepare(definition)
-    return mounted_read(prepared).contributions.tools[0]
+    return get_mounted_read(prepared).contributions.tools[0]

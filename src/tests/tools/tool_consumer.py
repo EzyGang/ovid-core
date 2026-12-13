@@ -89,7 +89,7 @@ class TrackingToolset(BaseToolset[Dependencies]):
         self.exited = 0
         self.steps = 0
 
-    async def for_step(self, context: RunContext[Dependencies]) -> Self:
+    async def prepare_for_step(self, context: RunContext[Dependencies]) -> Self:
         del context
         self.steps += 1
         return type(self)(self.tools) if self.replace_on_step else self
@@ -120,11 +120,11 @@ class RecordingHook(BaseToolHook[Dependencies]):
     def __init__(self) -> None:
         self.events: list[str] = []
 
-    async def before_tool(self, context: ToolExecutionContext[Dependencies], call: ToolCall) -> None:
+    async def handle_before_tool(self, context: ToolExecutionContext[Dependencies], call: ToolCall) -> None:
         del context
         self.events.append(f'before:{call.tool_id}')
 
-    async def after_tool(
+    async def handle_after_tool(
         self,
         context: ToolExecutionContext[Dependencies],
         call: ToolCall,
@@ -133,7 +133,7 @@ class RecordingHook(BaseToolHook[Dependencies]):
         del context, result
         self.events.append(f'after:{call.tool_id}')
 
-    async def on_tool_error(
+    async def handle_tool_error(
         self,
         context: ToolExecutionContext[Dependencies],
         call: ToolCall,
@@ -143,7 +143,9 @@ class RecordingHook(BaseToolHook[Dependencies]):
         self.events.append(f'error:{call.tool_id}')
 
 
-def arithmetic_capability(tool: AddTool, toolset: TrackingToolset, hook: RecordingHook) -> BaseCapability[Dependencies]:
+def build_arithmetic_capability(
+    tool: AddTool, toolset: TrackingToolset, hook: RecordingHook
+) -> BaseCapability[Dependencies]:
     return BaseCapability(
         id='arithmetic',
         contributions=CapabilityContributions(

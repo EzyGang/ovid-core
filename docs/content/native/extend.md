@@ -9,23 +9,23 @@ Import only from these modules. A module or a name with a leading underscore is 
 | Module | Contents |
 | --- | --- |
 | `ovid_native.workspace.capability` | `WorkspaceCapability`, the base class for a capability that uses a workspace session, and `WorkspaceToolCapability`, the base class that adds `wire_names`, `descriptions`, and `instructions` |
-| `ovid_native.workspace.toolsets` | `WorkspaceTool`, `WorkspaceResultTool`, `WorkspaceSourceTool`, `WorkspaceSourceToolset`, `WorkspaceStepToolset`, `BoundWorkspaceToolset`, `ToolText` and `file_page_notices` |
+| `ovid_native.workspace.toolsets` | `WorkspaceTool`, `WorkspaceResultTool`, `WorkspaceSourceTool`, `WorkspaceSourceToolset`, `WorkspaceStepToolset`, `BoundWorkspaceToolset`, `ToolText` and `build_file_page_notices` |
 | `ovid_native.execution` | `run_native`, `run_native_translated`, `NativeErrorTranslator` and `NativeCancellation` |
 | `ovid_native.workspace.models` | The `WorkspaceSession` protocol and the provider protocols |
-| `ovid_native.workspace.operations` | `WorkspaceOperation`, `WORKSPACE_SERVICE_KEY` and `workspace_ref` |
+| `ovid_native.workspace.operations` | `WorkspaceOperation`, `WORKSPACE_SERVICE_KEY` and `create_workspace_ref` |
 | `ovid_native.workspace.extensions` | `WorkspaceExtension`, the protocol for a domain that shares the workspace session, `WorkspaceExtensionFactory`, and `ExtensionWorkspace` and `WorkspaceChangePublisher` for Rust extensions |
 | `ovid_native.workspace.evidence` | Source presentation and observation metadata |
-| `ovid_native.workspace.service` | `NativeWorkspaceSession`, its `extension_workspace_v1()` accessor, and `workspace_binding` |
+| `ovid_native.workspace.service` | `NativeWorkspaceSession`, its `get_extension_workspace_v1()` accessor, and `create_workspace_binding` |
 | `ovid_native.workspace.builder` | `WorkspaceSessionBuilder` |
 
 ## Write a capability
 
 Subclass `WorkspaceCapability`. It is a [`ServiceCapability`](../api/plugins.md#service-capabilities) for the workspace service key. `bind` resolves the session that the `workspace` field names. Implement two methods:
 
-- `_required_operations` returns the workspace operations that your tools use. Agent construction fails when the session does not have one of them.
+- `_get_required_operations` returns the workspace operations that your tools use. Agent construction fails when the session does not have one of them.
 - `_contribute` receives the bound session and returns the tools and the instructions.
 
-Override `_required_features` to also require extension IDs. The default returns the values of `_required_operations`.
+Override `_get_required_features` to also require extension IDs. The default returns the values of `_get_required_operations`.
 
 `session.root` is the canonical workspace root. It is `None` for a rootless session.
 
@@ -57,7 +57,7 @@ class LineCountTool(WorkspaceResultTool[None, WorkspaceSession, LineCountArgs, T
     args_type = LineCountArgs
     result_type = ToolResult
 
-    async def _content(self, arguments: LineCountArgs) -> BaseModel:
+    async def _build_content(self, arguments: LineCountArgs) -> BaseModel:
         read = await self._provider.files.read_file(WorkspaceFileReadRequest(path=arguments.path))
         return LineCount(root=str(self._provider.root), lines=read.total_lines)
 
@@ -67,14 +67,14 @@ class LineCountCapability(WorkspaceCapability[None]):
     id: str = field(default='line_count', init=False)
     description: str = field(default='Workspace line counts', init=False)
 
-    def _required_operations(self) -> frozenset[WorkspaceOperation]:
+    def _get_required_operations(self) -> frozenset[WorkspaceOperation]:
         return frozenset((WorkspaceOperation.FILES,))
 
     def _contribute(self, session: WorkspaceSession) -> CapabilityContributions[None]:
         return CapabilityContributions(tools=(LineCountTool(provider=session),))
 ```
 
-Add `LineCountCapability()` to `AgentDefinition.capabilities`, next to the binding from `workspace_binding(workspace)`.
+Add `LineCountCapability()` to `AgentDefinition.capabilities`, next to the binding from `create_workspace_binding(workspace)`.
 
 ## Add a workspace extension
 
@@ -109,8 +109,8 @@ class GitService:
         pass
 
 
-workspace = WorkspaceSessionBuilder.native(root=Path('/workspace/project')).with_extension(GitService).build()
-git = workspace.extension('acme.git', GitService)
+workspace = WorkspaceSessionBuilder.create_native(root=Path('/workspace/project')).with_extension(GitService).build()
+git = workspace.get_extension('acme.git', GitService)
 ```
 
 The session creates the extensions after the native services, in registration order. Session construction fails when:
@@ -122,9 +122,9 @@ The session creates the extensions after the native services, in registration or
 
 When construction fails, the session closes all extensions that it created, in reverse order. This includes the rejected extension. Then it closes the native services and the native handle, and raises the original error. A failure during this cleanup is added to the original error as a note. This cleanup runs `close()` in a separate event loop on a worker thread, because the constructor is synchronous.
 
-`session.features` contains the operation values and the extension IDs. `workspace_binding` publishes these features. A capability that requires `acme.git` binds only when the session has that extension. Otherwise, agent construction fails with `AgentServiceCompatibilityError`.
+`session.features` contains the operation values and the extension IDs. `create_workspace_binding` publishes these features. A capability that requires `acme.git` binds only when the session has that extension. Otherwise, agent construction fails with `AgentServiceCompatibilityError`.
 
-`session.extension(id, type_)` returns the extension with that ID:
+`session.get_extension(id, type_)` returns the extension with that ID:
 
 - An unknown ID raises `WorkspaceOperationUnavailableError`.
 - An extension that is not an instance of `type_` raises `WorkspaceConfigurationError`.
@@ -154,7 +154,7 @@ A `Workspace` that you open with `ovid-native-core` has its own state. To share 
 
 ### Get the workspace
 
-`NativeWorkspaceSession.extension_workspace_v1()` returns an `ExtensionWorkspace` with two fields:
+`NativeWorkspaceSession.get_extension_workspace_v1()` returns an `ExtensionWorkspace` with two fields:
 
 - `workspace` is the native workspace value. Give it to your Rust function.
 - `changes` is a `WorkspaceChangePublisher` for the change events of the session.
@@ -228,7 +228,7 @@ class TextWriter:
     def __init__(self, session: WorkspaceSession) -> None:
         if not isinstance(session, NativeWorkspaceSession):
             raise WorkspaceConfigurationError('acme.text_writer requires a native workspace session')
-        self._workspace = session.extension_workspace_v1()
+        self._workspace = session.get_extension_workspace_v1()
 
     async def write_text(self, path: str, text: str) -> None:
         written, generation, revision = await run_native(

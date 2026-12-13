@@ -12,7 +12,7 @@ from pydantic_ai.messages import ToolReturnPart as PydanticToolReturnPart
 from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
 
 from ovid_core import MessageCodec
-from ovid_core.adapters.pydantic_ai import message_from_pydantic, message_to_pydantic
+from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, convert_message_to_pydantic
 from ovid_core.messages import (
     BinaryContent,
     DocumentUrl,
@@ -37,8 +37,8 @@ def test_user_content_keeps_explicit_values_and_stores_no_computed_value() -> No
         ]
     )
 
-    normalized = message_from_pydantic(ModelRequest(parts=(upstream,)))
-    (restored,) = message_to_pydantic(normalized).parts
+    normalized = convert_message_from_pydantic(ModelRequest(parts=(upstream,)))
+    (restored,) = convert_message_to_pydantic(normalized).parts
 
     assert normalized.parts == (
         UserPromptPart(
@@ -73,8 +73,8 @@ def test_user_content_without_an_exact_typed_form_stays_opaque(content: list[Use
     upstream = PydanticUserPromptPart(content)
     codec = MessageCodec()
 
-    normalized = message_from_pydantic(ModelRequest(parts=(upstream,)))
-    (restored,) = message_to_pydantic(codec.decode(codec.encode(normalized))).parts
+    normalized = convert_message_from_pydantic(ModelRequest(parts=(upstream,)))
+    (restored,) = convert_message_to_pydantic(codec.decode(codec.encode(normalized))).parts
 
     assert [type(part) for part in normalized.parts] == [OpaqueRequestPart]
     assert isinstance(restored, PydanticUserPromptPart)
@@ -87,9 +87,9 @@ def test_tool_return_with_files_keeps_json_content_and_restores_the_files() -> N
     upstream = PydanticToolReturnPart('render', [image, {'chart': chart}, 'caption'], 'call-1')
     codec = MessageCodec()
 
-    normalized = message_from_pydantic(ModelRequest(parts=(upstream,)))
+    normalized = convert_message_from_pydantic(ModelRequest(parts=(upstream,)))
     (part,) = normalized.parts
-    (restored,) = message_to_pydantic(codec.decode(codec.encode(normalized))).parts
+    (restored,) = convert_message_to_pydantic(codec.decode(codec.encode(normalized))).parts
 
     assert isinstance(part, ToolReturnPart)
     assert part.content == [
@@ -128,8 +128,8 @@ def test_tool_return_with_files_keeps_json_content_and_restores_the_files() -> N
 def test_tool_return_without_files_stays_plain_data(content: object, restored_content: object) -> None:
     upstream = PydanticToolReturnPart('lookup', content, 'call-1')
 
-    normalized = message_from_pydantic(ModelRequest(parts=(upstream,)))
-    (restored,) = message_to_pydantic(normalized).parts
+    normalized = convert_message_from_pydantic(ModelRequest(parts=(upstream,)))
+    (restored,) = convert_message_to_pydantic(normalized).parts
 
     assert isinstance(restored, PydanticToolReturnPart)
     assert restored.content == (content if restored_content is None else restored_content)

@@ -12,7 +12,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from ovid_core.adapters.pydantic_ai._usage_tracking import UsageTrackingCapability
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect
-from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic
+from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic
 from ovid_core.adapters.pydantic_ai.tools import PydanticAIToolsetAdapter
 from ovid_core.journal import (
     JournalEntry,
@@ -23,7 +23,7 @@ from ovid_core.journal import (
     ToolSettledOutcome,
     ToolSettledStatus,
 )
-from ovid_core.messages.models import AgentMessage, same_committed_message
+from ovid_core.messages.models import AgentMessage, is_same_committed_message
 from ovid_core.persistence import RunJournal
 from ovid_core.runtime.identifiers import RunId
 
@@ -92,7 +92,9 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
             arguments=call.args_as_dict(),
             effect=resolve_effect(tool_def),
             idempotency_key=(
-                toolset.idempotency_key(call.tool_name, args) if isinstance(toolset, PydanticAIToolsetAdapter) else None
+                toolset.get_idempotency_key(call.tool_name, args)
+                if isinstance(toolset, PydanticAIToolsetAdapter)
+                else None
             ),
             started_at=datetime.now(UTC),
         )
@@ -100,9 +102,9 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
         try:
             result = await handler(args)
         except BaseException as error:
-            await self._append(self._settled(call, error))
+            await self._append(self._build_settled_entry(call, error))
             raise
-        await self._append(self._settled(call, None))
+        await self._append(self._build_settled_entry(call, None))
 
         return result
 
@@ -118,8 +120,8 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
         for upstream in reversed([message for message in messages if message.run_id == str(self._run_id)]):
             if id(upstream) in self._held:
                 break
-            message = message_from_pydantic(upstream)
-            if last is not None and same_committed_message(message, last):
+            message = convert_message_from_pydantic(upstream)
+            if last is not None and is_same_committed_message(message, last):
                 break
             pending.append((upstream, message))
         if not pending:
@@ -139,7 +141,7 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
         await self._journal.append(self._start, entry)
         self._start = None
 
-    def _settled(self, call: ToolCallPart, error: BaseException | None) -> ToolSettledEntry:
+    def _build_settled_entry(self, call: ToolCallPart, error: BaseException | None) -> ToolSettledEntry:
         """Classify how a tool call ended. A deferral is not a result, and a skipped call has a result."""
         status: ToolSettledStatus = 'failed'
         outcome: ToolSettledOutcome | None = 'failed'

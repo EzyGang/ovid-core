@@ -62,7 +62,7 @@ class RequestContext:
     def request_id(self) -> str:
         return self._request_id
 
-    def header(self, name: str) -> str | None:
+    def get_header(self, name: str) -> str | None:
         return self._headers.get(name.casefold())
 
     def __repr__(self) -> str:

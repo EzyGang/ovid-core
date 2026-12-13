@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 
-from ovid_core.child_runs.approvals import answered
+from ovid_core.child_runs.approvals import answer_requests
 from ovid_core.child_runs.models import ChildProfile, ChildRunStore
 from ovid_core.errors import ContextWindowError, UsageLimitError
 from ovid_core.journal import RunEndOutcome
@@ -78,16 +78,18 @@ class ChildRun[Deps]:
 
         return result.requests if isinstance(result, DeferredRunResult) else result.output
 
-    async def until_approval(self, prompt: str | None, resume: DeferredToolResume | None) -> DeferredToolRequests | str:
+    async def run_until_approval(
+        self, prompt: str | None, resume: DeferredToolResume | None
+    ) -> DeferredToolRequests | str:
         """A child pending call that only the application could answer gets a failed answer at once."""
         ended = await self.stream(prompt, resume)
         while isinstance(ended, DeferredToolRequests) and all(call.kind != 'approval' for call in ended.calls):
             self.run_id = RunId.new()
-            ended = await self.stream(None, answered(ended, approved=False))
+            ended = await self.stream(None, answer_requests(ended, approved=False))
 
         return ended
 
-    async def ended(
+    async def resolve_outcome(
         self, segment: Awaitable[DeferredToolRequests | str]
     ) -> tuple[RunEndOutcome, str] | DeferredToolRequests:
         """Return the outcome and the output, or the pending calls that wait for an approval."""

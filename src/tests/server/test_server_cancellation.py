@@ -15,10 +15,10 @@ from ovid_core.runtime import AgentEvent, ConversationId, RunCompletedEvent, Run
 from ovid_core.server import AgentRunRequest, AuthorizationResult, RequestContext, ServerConfig, create_agent_app
 from ovid_core.server.active_runs import _ActiveRun
 from ovid_core.server.contracts import ASGIMessage, ASGIReceive, ASGIScope, ASGISend
-from ovid_core.server.errors import _server_error_from_exception
+from ovid_core.server.errors import _build_server_error
 from ovid_core.server.models import AgentRunResponse, ServerErrorResponse
 from ovid_core.server.runtime import _AgentServerRuntime
-from tests.server.server_helpers import allow, build_registration, server_client
+from tests.server.server_helpers import allow, build_registration, open_server_client
 
 
 @pytest.mark.parametrize('phase', ['stream', 'persistence', 'anonymous'])
@@ -55,13 +55,13 @@ async def test_http_cancellation_is_owned_idempotent_and_releases_capacity(
             await block()
 
     async def authorize(context: RequestContext, _: str) -> AuthorizationResult:
-        principal = context.header('authorization')
+        principal = context.get_header('authorization')
         return AuthorizationResult(
             allowed=principal in ('owner', 'other', 'anonymous'),
             principal=None if principal == 'anonymous' else principal,
         )
 
-    mocker.patch('tests.server.server_helpers.text_stream', new=stream)
+    mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
     store = mocker.Mock()
     store.load = mocker.AsyncMock(return_value=())
@@ -73,7 +73,7 @@ async def test_http_cancellation_is_owned_idempotent_and_releases_capacity(
         store=store,
     )
 
-    async def observed(scope: ASGIScope, receive: ASGIReceive, send: ASGISend) -> None:
+    async def observe_app(scope: ASGIScope, receive: ASGIReceive, send: ASGISend) -> None:
         async def capture(message: ASGIMessage) -> None:
             body = message.get('body', b'')
             if body.startswith(b'event: run_started\n'):
@@ -83,7 +83,7 @@ async def test_http_cancellation_is_owned_idempotent_and_releases_capacity(
 
         await app(scope, receive, capture)
 
-    async with server_client(observed) as client:
+    async with open_server_client(observe_app) as client:
         request = AgentRunRequest(prompt='Wait.')
         running = asyncio.create_task(
             client.post(
@@ -162,7 +162,7 @@ async def test_external_task_cancellation_propagates_and_releases_capacity(mocke
         finally:
             cleaned.set()
 
-    mocker.patch('tests.server.server_helpers.text_stream', new=stream)
+    mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
     runtime = _AgentServerRuntime(
         agents=(registration,),
@@ -183,7 +183,9 @@ async def test_external_task_cancellation_propagates_and_releases_capacity(mocke
     async def execute(operation: _ActiveRun) -> None:
         if not execution.done():
             execution.set_result(cast(asyncio.Task[Any], asyncio.current_task()))
-        await runtime.events('writer', AgentRunRequest(prompt='Wait.'), context, send=send, operation=operation)
+        await runtime.send_run_events(
+            'writer', AgentRunRequest(prompt='Wait.'), context, send=send, operation=operation
+        )
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
         runtime.runs.start('writer', None, tasks, execute)
@@ -227,7 +229,7 @@ async def test_cancellation_after_persistence_preserves_terminal_delivery() -> N
         sent.append(event)
 
     async def execute(operation: _ActiveRun) -> None:
-        await runtime.events(
+        await runtime.send_run_events(
             'writer',
             AgentRunRequest(prompt='Write.', conversation_id=conversation_id),
             context,
@@ -241,8 +243,8 @@ async def test_cancellation_after_persistence_preserves_terminal_delivery() -> N
             await terminal.wait()
             persisted = await store.load(conversation_id)
             assert [message.role for message in persisted] == ['request', 'response']
-            runtime.runs.cancel(operation.run_id, 'writer', await runtime.principal('writer', context))
-            runtime.runs.cancel(operation.run_id, 'writer', await runtime.principal('writer', context))
+            runtime.runs.cancel(operation.run_id, 'writer', await runtime.resolve_principal('writer', context))
+            runtime.runs.cancel(operation.run_id, 'writer', await runtime.resolve_principal('writer', context))
         finally:
             release.set()
     assert isinstance(sent[-2], RunCompletedEvent)
@@ -267,7 +269,7 @@ async def test_http_disconnect_waits_for_cleanup_persists_partial_and_suppresses
         finally:
             cleaned.set()
 
-    mocker.patch('tests.server.server_helpers.text_stream', new=stream)
+    mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
     store = InMemoryConversationStore()
     app = create_agent_app(
@@ -313,7 +315,7 @@ async def test_http_disconnect_waits_for_cleanup_persists_partial_and_suppresses
         await running
     assert cleaned.is_set()
     stored = await store.load(conversation_id)
-    suppressed = _server_error_from_exception(asyncio.CancelledError())
+    suppressed = _build_server_error(asyncio.CancelledError())
     assert suppressed.code == 'run_cancelled'
     assert [(message.role, message.state, message.parts[0]) for message in stored[1:]] == [
         ('response', 'interrupted', TextPart(content='Hello')),

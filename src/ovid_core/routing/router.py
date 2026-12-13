@@ -17,7 +17,7 @@ class ModelRouter:
         model_ids = self._select_model_ids(selector)
         selected_config = self._config.models[model_ids[0]]
         handles = [await self._construct_model(model_id) for model_id in model_ids]
-        handle = compile_fallback_model(model_id=_selector_name(selector), handles=handles)
+        handle = compile_fallback_model(model_id=_get_selector_name(selector), handles=handles)
 
         return ResolvedModel(
             handle=handle,
@@ -73,19 +73,19 @@ def _build_aliases(config: OvidConfig) -> dict[str, str]:
     return aliases
 
 
-def _requested_names(selector: ModelSelector) -> tuple[str, ...]:
+def _get_requested_names(selector: ModelSelector) -> tuple[str, ...]:
     if isinstance(selector, (ModelRef, ModelRouteRef)):
         return (selector.name,)
 
     return tuple(item.name for item in selector.models)
 
 
-def _selector_name(selector: ModelSelector) -> str:
-    return f'{selector.kind}:{",".join(_requested_names(selector))}'
+def _get_selector_name(selector: ModelSelector) -> str:
+    return f'{selector.kind}:{",".join(_get_requested_names(selector))}'
 
 
 def _explain(selector: ModelSelector, *, resolved_names: tuple[str, ...]) -> str:
-    requested = ' -> '.join(repr(name) for name in _requested_names(selector))
+    requested = ' -> '.join(repr(name) for name in _get_requested_names(selector))
     resolved = ' -> '.join(repr(name) for name in resolved_names)
 
     return (

@@ -9,7 +9,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from pydantic_ai.toolsets import FunctionToolset
 
 from ovid_core import ToolExecutionError, ToolRetryError
-from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter, pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter, wrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai._deferred_tools import StaticApprovalRecorder
 from ovid_core.adapters.pydantic_ai._journal import TranscriptJournalCapability
 from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability
@@ -19,9 +19,9 @@ from ovid_core.persistence import RunJournal
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.tools import ToolEffect, ToolExecutionContext
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import agent_factory
-from tests.support.deferred_consumer import RecordingTool, SafeTool, ScriptedModel, ValueArguments, deferred_agent
-from tests.support.integration_consumer import integration_definition
+from tests.support.agent_helpers import create_agent_factory
+from tests.support.deferred_consumer import RecordingTool, SafeTool, ScriptedModel, ValueArguments, build_deferred_agent
+from tests.support.integration_consumer import build_integration_definition
 from tests.support.journal_consumer import TranscriptStore
 
 
@@ -34,7 +34,7 @@ class KeyedTool(SafeTool):
         super().__init__()
         self.store = store
 
-    def idempotency_key(self, arguments: ValueArguments) -> str | None:
+    def get_idempotency_key(self, arguments: ValueArguments) -> str | None:
         return f'value-{arguments.value}'
 
     def defer(self, context: ToolExecutionContext[AgentDependencies]) -> None:
@@ -72,7 +72,7 @@ def echo(text: str) -> str:
 
 async def test_intent_append_returns_before_the_tool_starts() -> None:
     store = TranscriptStore()
-    agent = await deferred_agent(ScriptedModel(('safe', {'value': 3}, 'c1')), (KeyedTool(store),))
+    agent = await build_deferred_agent(ScriptedModel(('safe', {'value': 3}, 'c1')), (KeyedTool(store),))
     journal = RunJournal(store=store, conversation_id=_CONVERSATION_ID)
 
     async with agent.stream(
@@ -110,7 +110,7 @@ async def test_tool_failure_retry_and_deferral_produce_settle_entries() -> None:
         ('safe', {'value': 'not a number'}, 'c3'),
         ('check', {'value': 1}, 'c4'),
     )
-    agent = await deferred_agent(model, (FailingTool(), RetryingTool(), SafeTool(), CheckTool()))
+    agent = await build_deferred_agent(model, (FailingTool(), RetryingTool(), SafeTool(), CheckTool()))
     journal = RunJournal(store=store, conversation_id=_CONVERSATION_ID)
 
     async with agent.stream(
@@ -150,9 +150,9 @@ async def test_passthrough_and_mcp_tool_calls_get_intent_entries() -> None:
             namespace='server',
         )
     )
-    passthrough = pydantic_ai_capability(Toolset(FunctionToolset([echo]), id='echo'))
-    definition = integration_definition((passthrough, mcp))
-    agent = await agent_factory({'primary': FunctionModel(stream_function=stream)}).build(definition)
+    passthrough = wrap_pydantic_ai_capability(Toolset(FunctionToolset([echo]), id='echo'))
+    definition = build_integration_definition((passthrough, mcp))
+    agent = await create_agent_factory({'primary': FunctionModel(stream_function=stream)}).build(definition)
     store = TranscriptStore()
 
     async with agent.stream(
@@ -175,7 +175,7 @@ async def test_passthrough_and_mcp_tool_calls_get_intent_entries() -> None:
 def test_toolset_adapter_has_no_idempotency_key_for_an_unlisted_tool() -> None:
     adapter = PydanticAIToolsetAdapter[AgentDependencies](source=ConsumerToolset(()))
 
-    assert adapter.idempotency_key('missing', {'value': 1}) is None
+    assert adapter.get_idempotency_key('missing', {'value': 1}) is None
 
 
 def test_journal_capability_runs_inside_usage_tracking_and_outside_other_capabilities() -> None:

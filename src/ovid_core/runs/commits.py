@@ -1,7 +1,7 @@
 import asyncio
 from typing import Any, cast
 
-from ovid_core.messages.models import same_committed_message
+from ovid_core.messages.models import is_same_committed_message
 from ovid_core.persistence import ConversationHistoryStore, ConversationStore, DeferredToolRequestStore, RunJournal
 from ovid_core.runtime.results import DeferredRunResult, PartialRunResult, RunResult
 
@@ -70,7 +70,7 @@ async def _commit_messages(
 ) -> None:
     held = journal.messages if journal is not None else ()
     messages = tuple(
-        message for message in record.messages if not any(same_committed_message(message, kept) for kept in held)
+        message for message in record.messages if not any(is_same_committed_message(message, kept) for kept in held)
     )
     if isinstance(store, ConversationHistoryStore) and record.history:
         await store.commit(record.conversation_id, messages, record.history)

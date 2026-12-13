@@ -79,7 +79,7 @@ async def authorize(
     context: RequestContext,
     resource_id: str,
 ) -> AuthorizationResult:
-    principal = await auth_service.authenticate(context.header('authorization'))
+    principal = await auth_service.authenticate(context.get_header('authorization'))
 
     return AuthorizationResult(
         allowed=principal is not None and await principal.can_run(resource_id),

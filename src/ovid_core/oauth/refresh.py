@@ -17,7 +17,7 @@ class RefreshPolicy[Tokens: BaseModel](Protocol):
     async def _refresh_tokens(self, tokens: Tokens) -> Tokens: ...
 
     @abstractmethod
-    def _expires_soon(self, tokens: Tokens) -> bool: ...
+    def _is_expiring_soon(self, tokens: Tokens) -> bool: ...
 
 
 class TokenManager[Tokens: BaseModel]:
@@ -26,11 +26,11 @@ class TokenManager[Tokens: BaseModel]:
         self._policy = policy
         self._lock = asyncio.Lock()
 
-    async def tokens(self, *, force_refresh: bool = False) -> Tokens:
+    async def get_tokens(self, *, force_refresh: bool = False) -> Tokens:
         async with self._lock:
-            snapshot = await self._store.snapshot()
-            tokens = self._required(snapshot)
-            if not force_refresh and not self._policy._expires_soon(tokens):
+            snapshot = await self._store.load_snapshot()
+            tokens = self._require_tokens(snapshot)
+            if not force_refresh and not self._policy._is_expiring_soon(tokens):
                 return tokens
             try:
                 updated = await self._policy._refresh_tokens(tokens)
@@ -38,10 +38,10 @@ class TokenManager[Tokens: BaseModel]:
                 return await self._end_login(snapshot.revision, ended.error)
             if await self._store.compare_and_swap(snapshot.revision, updated):
                 return updated
-            return self._unexpired(await self._store.snapshot())
+            return self._require_unexpired(await self._store.load_snapshot())
 
-    async def snapshot(self) -> TokenSnapshot[Tokens]:
-        return await self._store.snapshot()
+    async def load_snapshot(self) -> TokenSnapshot[Tokens]:
+        return await self._store.load_snapshot()
 
     async def save(self, *, expected_revision: int, tokens: Tokens) -> None:
         commit = asyncio.create_task(self._store.compare_and_swap(expected_revision, tokens))
@@ -57,20 +57,20 @@ class TokenManager[Tokens: BaseModel]:
         await self._store.delete()
 
     async def _end_login(self, revision: int, error: AuthenticationError) -> Tokens:
-        current = await self._store.snapshot()
+        current = await self._store.load_snapshot()
         if current.revision != revision:
-            return self._unexpired(current)
+            return self._require_unexpired(current)
 
         await self._store.delete()
         raise error
 
-    def _unexpired(self, snapshot: TokenSnapshot[Tokens]) -> Tokens:
-        tokens = self._required(snapshot)
-        if self._policy._expires_soon(tokens):
+    def _require_unexpired(self, snapshot: TokenSnapshot[Tokens]) -> Tokens:
+        tokens = self._require_tokens(snapshot)
+        if self._policy._is_expiring_soon(tokens):
             raise self._policy._errors('credentials changed during refresh')
         return tokens
 
-    def _required(self, snapshot: TokenSnapshot[Tokens]) -> Tokens:
+    def _require_tokens(self, snapshot: TokenSnapshot[Tokens]) -> Tokens:
         if snapshot.tokens is None:
             raise self._policy._errors('subscription authentication is required')
         return snapshot.tokens

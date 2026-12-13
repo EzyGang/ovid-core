@@ -25,7 +25,7 @@ from ovid_core.adapters.pydantic_ai._events import (
     OvidToolEvent,
     OvidToolProgress,
 )
-from ovid_core.adapters.pydantic_ai._response_parts import native_tool_return_from_pydantic
+from ovid_core.adapters.pydantic_ai._response_parts import convert_native_tool_return_from_pydantic
 from ovid_core.runtime.events import (
     AgentEvent,
     CapabilityEvent,
@@ -50,56 +50,56 @@ class StreamEventTranslator:
         self._sequence = 1
         self._native: set[tuple[str, str]] = set()
 
-    def next_sequence(self) -> int:
+    def allocate_sequence(self) -> int:
         sequence = self._sequence
         self._sequence += 1
 
         return sequence
 
-    def part_start(self, part: ModelResponsePart) -> tuple[AgentEvent, ...]:
+    def translate_part_start(self, part: ModelResponsePart) -> tuple[AgentEvent, ...]:
         if isinstance(part, TextPart):
-            return self._text(part.content)
+            return self._build_text_events(part.content)
         if isinstance(part, ThinkingPart):
-            return self._thinking(part.content)
+            return self._build_thinking_events(part.content)
         if isinstance(part, NativeToolReturnPart):
-            return self._native_result(part)
+            return self._translate_native_result(part)
 
         return ()
 
     def translate(self, event: AgentStreamEvent) -> tuple[AgentEvent, ...]:
         if isinstance(event, PartDeltaEvent):
-            return self._delta(event.delta)
+            return self._translate_delta(event.delta)
         if isinstance(event, PartEndEvent) and isinstance(event.part, NativeToolCallPart):
-            return self._native_call(event.part)
+            return self._translate_native_call(event.part)
         if isinstance(event, OvidToolProgress | OvidCapabilityToolProgress):
-            return self._progress(event)
+            return self._translate_progress(event)
         if isinstance(event, OvidToolEvent | OvidCapabilityToolEvent):
-            return (self._tool_event(event),)
+            return (self._translate_tool_event(event),)
         if isinstance(event, OvidProviderRetry):
-            return (self._provider_retry(event),)
+            return (self._translate_provider_retry(event),)
         if isinstance(event, PydanticCapabilityEvent):
-            return (self._capability_event(event),)
+            return (self._translate_capability_event(event),)
         if isinstance(event, EnqueuedMessagesEvent):
             return (
                 MessagesEnqueuedEvent(
                     run_id=self._run_id,
                     conversation_id=self._conversation_id,
-                    sequence=self.next_sequence(),
+                    sequence=self.allocate_sequence(),
                     enqueue_id=event.enqueue_id,
                 ),
             )
 
         return ()
 
-    def _delta(self, delta: ModelResponsePartDelta) -> tuple[AgentEvent, ...]:
+    def _translate_delta(self, delta: ModelResponsePartDelta) -> tuple[AgentEvent, ...]:
         if isinstance(delta, TextPartDelta):
-            return self._text(delta.content_delta)
+            return self._build_text_events(delta.content_delta)
         if isinstance(delta, ThinkingPartDelta):
-            return self._thinking(delta.content_delta)
+            return self._build_thinking_events(delta.content_delta)
 
         return ()
 
-    def _text(self, content: str) -> tuple[AgentEvent, ...]:
+    def _build_text_events(self, content: str) -> tuple[AgentEvent, ...]:
         if not content:
             return ()
 
@@ -107,12 +107,12 @@ class StreamEventTranslator:
             TextDeltaEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self.next_sequence(),
+                sequence=self.allocate_sequence(),
                 content=content,
             ),
         )
 
-    def _thinking(self, content: str | None) -> tuple[AgentEvent, ...]:
+    def _build_thinking_events(self, content: str | None) -> tuple[AgentEvent, ...]:
         if not (content and self._stream_thinking):
             return ()
 
@@ -120,20 +120,20 @@ class StreamEventTranslator:
             ThinkingDeltaEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self.next_sequence(),
+                sequence=self.allocate_sequence(),
                 content=content,
             ),
         )
 
-    def _native_call(self, part: NativeToolCallPart) -> tuple[AgentEvent, ...]:
-        if not self._first_native(part):
+    def _translate_native_call(self, part: NativeToolCallPart) -> tuple[AgentEvent, ...]:
+        if not self._is_first_native(part):
             return ()
 
         return (
             ToolCallEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self.next_sequence(),
+                sequence=self.allocate_sequence(),
                 tool_name=part.tool_name,
                 arguments=part.args,
                 tool_call_id=part.tool_call_id,
@@ -141,16 +141,16 @@ class StreamEventTranslator:
             ),
         )
 
-    def _native_result(self, part: NativeToolReturnPart) -> tuple[AgentEvent, ...]:
-        if not self._first_native(part):
+    def _translate_native_result(self, part: NativeToolReturnPart) -> tuple[AgentEvent, ...]:
+        if not self._is_first_native(part):
             return ()
 
-        value = native_tool_return_from_pydantic(part)
+        value = convert_native_tool_return_from_pydantic(part)
         return (
             ToolResultEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self.next_sequence(),
+                sequence=self.allocate_sequence(),
                 tool_name=value.tool_name,
                 content=value.content,
                 tool_call_id=value.tool_call_id,
@@ -160,7 +160,7 @@ class StreamEventTranslator:
             ),
         )
 
-    def _first_native(self, part: NativeToolCallPart | NativeToolReturnPart) -> bool:
+    def _is_first_native(self, part: NativeToolCallPart | NativeToolReturnPart) -> bool:
         """Return `False` for a part without a name or call ID, and for a part that the stream already sent.
 
         A provider can send a part again at the same index to replace it, and then the part ends twice.
@@ -172,7 +172,7 @@ class StreamEventTranslator:
         self._native.add(key)
         return True
 
-    def _progress(self, event: OvidToolProgress | OvidCapabilityToolProgress) -> tuple[AgentEvent, ...]:
+    def _translate_progress(self, event: OvidToolProgress | OvidCapabilityToolProgress) -> tuple[AgentEvent, ...]:
         if not (event.tool_call_id and event.tool_name):
             return ()
 
@@ -180,7 +180,7 @@ class StreamEventTranslator:
             ToolProgressEvent(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
-                sequence=self.next_sequence(),
+                sequence=self.allocate_sequence(),
                 tool_call_id=event.tool_call_id,
                 tool_name=event.tool_name,
                 message=event.message,
@@ -189,11 +189,11 @@ class StreamEventTranslator:
             ),
         )
 
-    def _tool_event(self, event: OvidToolEvent | OvidCapabilityToolEvent) -> CapabilityEvent:
+    def _translate_tool_event(self, event: OvidToolEvent | OvidCapabilityToolEvent) -> CapabilityEvent:
         return CapabilityEvent(
             run_id=self._run_id,
             conversation_id=self._conversation_id,
-            sequence=self.next_sequence(),
+            sequence=self.allocate_sequence(),
             capability_id=event.owner_capability_id,
             event=event.event,
             payload=event.payload,
@@ -201,17 +201,17 @@ class StreamEventTranslator:
             tool_name=event.tool_name,
         )
 
-    def _provider_retry(self, event: OvidProviderRetry) -> ProviderRetryEvent:
+    def _translate_provider_retry(self, event: OvidProviderRetry) -> ProviderRetryEvent:
         return ProviderRetryEvent(
             run_id=self._run_id,
             conversation_id=self._conversation_id,
-            sequence=self.next_sequence(),
+            sequence=self.allocate_sequence(),
             attempt=event.attempt,
             delay_seconds=event.delay_seconds,
             failure_kind=event.failure_kind,
         )
 
-    def _capability_event(self, event: PydanticCapabilityEvent) -> CapabilityEvent:
+    def _translate_capability_event(self, event: PydanticCapabilityEvent) -> CapabilityEvent:
         attribution = {'kind', 'capability_id', 'tool_call_id', 'tool_name', 'event_kind'}
         value = (
             event.data
@@ -222,7 +222,7 @@ class StreamEventTranslator:
         return CapabilityEvent(
             run_id=self._run_id,
             conversation_id=self._conversation_id,
-            sequence=self.next_sequence(),
+            sequence=self.allocate_sequence(),
             capability_id=event.capability_id,
             event=event.kind,
             payload=to_jsonable_python(value, bytes_mode='base64', fallback=lambda _: None),

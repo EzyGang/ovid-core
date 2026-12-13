@@ -22,7 +22,7 @@ async def inspect(
     }
 
 
-async def main() -> None:
+async def run_server() -> None:
     registration = await build_registration()
     server = create_stdio_server(
         agents=(registration,),
@@ -33,4 +33,4 @@ async def main() -> None:
 
 
 if __name__ == '__main__':
-    asyncio.run(main())
+    asyncio.run(run_server())

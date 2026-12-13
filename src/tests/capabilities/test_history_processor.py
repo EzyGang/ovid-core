@@ -6,7 +6,7 @@ from ovid_core.capabilities import HistoryProcessorCapability
 from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunContext, RunId
-from tests.support.agent_helpers import agent_factory
+from tests.support.agent_helpers import create_agent_factory
 
 
 async def test_history_processor_replaces_active_history_between_model_requests() -> None:
@@ -29,7 +29,7 @@ async def test_history_processor_replaces_active_history_between_model_requests(
         output_type=str,
         capabilities=(HistoryProcessorCapability(id='history', processor=compact),),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     first = await agent.run('First.', deps=None)
     second = await agent.run('Second.', deps=None, messages=first.history)
 
@@ -57,7 +57,7 @@ async def test_history_processor_replacement_keeps_app_entries_after_the_replace
         output_type=str,
         capabilities=(HistoryProcessorCapability(id='history', processor=keep_last),),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     entry = AppEntryPart(entry_type='bookmark')
     history = (
         AgentMessage(role='request', parts=(UserPromptPart(content='Old.'),)),
@@ -89,7 +89,7 @@ async def test_history_processor_receives_the_run_identifiers_through_the_contex
         output_type=str,
         capabilities=(HistoryProcessorCapability(id='history', processor=record),),
     )
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     await agent.run('Go.', deps=None, run_id=run_id, conversation_id=conversation_id)
 

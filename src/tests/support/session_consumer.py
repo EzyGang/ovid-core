@@ -12,11 +12,11 @@ from ovid_core.sessions import (
 )
 
 
-def prompt(content: str) -> AgentMessage:
+def build_prompt(content: str) -> AgentMessage:
     return AgentMessage(role='request', parts=(UserPromptPart(content=content),))
 
 
-def session_context(*messages: AgentMessage) -> SessionContext:
+def build_session_context(*messages: AgentMessage) -> SessionContext:
     return SessionContext(
         agent_id='writer',
         conversation_id=ConversationId.new(),
@@ -44,25 +44,29 @@ class RecordingSessionHook(BaseSessionHook):
         self.failing = failing
         self.contexts: list[SessionContext] = []
 
-    async def on_session_start(self, context: SessionContext) -> None:
+    async def handle_session_start(self, context: SessionContext) -> None:
         self.contexts.append(context)
         self._record('start', str(len(context.messages)))
 
-    async def on_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
+    async def handle_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
         self._record('shutdown', reason)
 
-    async def before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
+    async def handle_before_fork(self, context: SessionContext, request: ForkRequest) -> ForkDecision | None:
         self._record('before_fork', f'{request.mode}:{request.entry_id}')
         return self.fork
 
-    async def before_compact(self, context: SessionContext, request: CompactionRequest) -> CompactionDecision | None:
+    async def handle_before_compact(
+        self, context: SessionContext, request: CompactionRequest
+    ) -> CompactionDecision | None:
         self._record('before_compact', _describe(request))
         return self.compaction
 
-    async def after_compact(self, context: SessionContext, request: CompactionRequest) -> None:
+    async def handle_after_compact(self, context: SessionContext, request: CompactionRequest) -> None:
         self._record('after_compact', _describe(request))
 
-    async def on_compact_failed(self, context: SessionContext, request: CompactionRequest, error: Exception) -> None:
+    async def handle_compact_failed(
+        self, context: SessionContext, request: CompactionRequest, error: Exception
+    ) -> None:
         self._record('compact_failed', str(error))
 
     def _record(self, phase: str, detail: str) -> None:

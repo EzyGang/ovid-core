@@ -66,12 +66,12 @@ def plan_prune(
     """
     sizes = [estimate(message) for message in messages]
     totals = [*list(accumulate(reversed(sizes)))[::-1], 0]
-    candidates = _candidates(messages, rules.min_result_tokens, estimate)
-    superseded = [candidate for candidate in candidates if _superseded(candidate, messages)]
+    candidates = _find_candidates(messages, rules.min_result_tokens, estimate)
+    superseded = [candidate for candidate in candidates if _is_superseded(candidate, messages)]
     keep_recent = int(rules.keep_recent_ratio * context_window)
     tail = next(index for index, total in enumerate(totals) if total <= keep_recent)
     aged = [candidate for candidate in candidates if candidate[0] < tail and candidate not in superseded]
-    gate, above, tokens = _gate(
+    gate, above, tokens = _select_gate(
         messages,
         totals,
         now=now,
@@ -84,8 +84,8 @@ def plan_prune(
     chosen = [*superseded, *aged] if manual or above else superseded
     if gate == 'warm_tail':
         chosen = [candidate for candidate in superseded if totals[candidate[0] + 1] <= rules.warm_tail_tokens]
-    edits = tuple(_edit(candidate, candidate in superseded, messages, stubs) for candidate in sorted(chosen))
-    reclaimed = sum(edit.tokens - estimate(_pruned(messages[edit.message_index], (edit,))) for edit in edits)
+    edits = tuple(_build_edit(candidate, candidate in superseded, messages, stubs) for candidate in sorted(chosen))
+    reclaimed = sum(edit.tokens - estimate(_prune_message(messages[edit.message_index], (edit,))) for edit in edits)
     if not edits or (gate == 'pressure' and reclaimed < rules.min_reclaim_tokens):
         return PrunePlan(tokens_before=tokens)
 
@@ -99,7 +99,7 @@ def plan_prune(
     )
 
 
-def _gate(
+def _select_gate(
     messages: Sequence[AgentMessage],
     totals: Sequence[int],
     *,
@@ -126,12 +126,14 @@ def apply_prune(messages: Sequence[AgentMessage], plan: PrunePlan) -> tuple[Agen
     changed = {edit.message_index for edit in plan.edits}
 
     return tuple(
-        _pruned(message, [edit for edit in plan.edits if edit.message_index == index]) if index in changed else message
+        _prune_message(message, [edit for edit in plan.edits if edit.message_index == index])
+        if index in changed
+        else message
         for index, message in enumerate(messages)
     )
 
 
-def _pruned(message: AgentMessage, edits: Sequence[PruneEdit]) -> AgentMessage:
+def _prune_message(message: AgentMessage, edits: Sequence[PruneEdit]) -> AgentMessage:
     replaced = {edit.part_index: edit for edit in edits}
     parts = tuple(
         part.model_copy(update={'content': replaced[index].placeholder, 'metadata': replaced[index].metadata})
@@ -143,7 +145,7 @@ def _pruned(message: AgentMessage, edits: Sequence[PruneEdit]) -> AgentMessage:
     return message.model_copy(update={'parts': parts})
 
 
-def _candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate: TokenEstimate) -> list[_Candidate]:
+def _find_candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate: TokenEstimate) -> list[_Candidate]:
     start = next(
         (
             index
@@ -168,7 +170,7 @@ def _candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate: Tok
     return [candidate for candidate in sized if candidate[3] >= min_tokens]
 
 
-def _superseded(candidate: _Candidate, messages: Sequence[AgentMessage]) -> bool:
+def _is_superseded(candidate: _Candidate, messages: Sequence[AgentMessage]) -> bool:
     """Return whether a later successful `read` result reads the same resource window or all of the resource."""
     index, position, part, _ = candidate
     metadata = part.metadata
@@ -196,7 +198,7 @@ def _superseded(candidate: _Candidate, messages: Sequence[AgentMessage]) -> bool
     )
 
 
-def _edit(
+def _build_edit(
     candidate: _Candidate, superseded: bool, messages: Sequence[AgentMessage], stubs: Mapping[str, PruneStub]
 ) -> PruneEdit:
     """Build a placeholder from the call, the result metadata and the estimate, so it has the same bytes every time."""

@@ -3,8 +3,12 @@ from ovid_core.authentication.bindings import StoredAPIKeyBinding as StoredAPIKe
 from ovid_core.authentication.bindings import StoredCredentialBinding as StoredCredentialBinding
 from ovid_core.authentication.claude import ClaudeAuthenticationFlow as ClaudeAuthenticationFlow
 from ovid_core.authentication.claude import ClaudeCredentialBinding as ClaudeCredentialBinding
-from ovid_core.authentication.claude import claude_browser_authentication_flow as claude_browser_authentication_flow
-from ovid_core.authentication.claude import claude_code_authentication_flow as claude_code_authentication_flow
+from ovid_core.authentication.claude import (
+    create_claude_browser_authentication_flow as create_claude_browser_authentication_flow,
+)
+from ovid_core.authentication.claude import (
+    create_claude_code_authentication_flow as create_claude_code_authentication_flow,
+)
 from ovid_core.authentication.codex import CodexBrowserAuthenticationFlow as CodexBrowserAuthenticationFlow
 from ovid_core.authentication.codex import CodexCredentialBinding as CodexCredentialBinding
 from ovid_core.authentication.codex import CodexDeviceAuthenticationFlow as CodexDeviceAuthenticationFlow
@@ -41,13 +45,13 @@ from ovid_core.authentication.models import ProgressAuthenticationInteraction as
 from ovid_core.authentication.models import ProviderAuthentication as ProviderAuthentication
 from ovid_core.authentication.providers import APIKeyStoreFactory as APIKeyStoreFactory
 from ovid_core.authentication.providers import ClaudeProviderParts as ClaudeProviderParts
-from ovid_core.authentication.providers import api_key_provider_definition as api_key_provider_definition
+from ovid_core.authentication.providers import create_api_key_provider_definition as create_api_key_provider_definition
 from ovid_core.authentication.providers import (
-    claude_subscription_provider_definition as claude_subscription_provider_definition,
+    create_claude_subscription_provider_definition as create_claude_subscription_provider_definition,
 )
 from ovid_core.authentication.providers import (
-    codex_subscription_provider_definition as codex_subscription_provider_definition,
+    create_codex_subscription_provider_definition as create_codex_subscription_provider_definition,
 )
-from ovid_core.authentication.providers import default_provider_registry as default_provider_registry
+from ovid_core.authentication.providers import create_default_provider_registry as create_default_provider_registry
 from ovid_core.authentication.registry import ProviderDefinition as ProviderDefinition
 from ovid_core.authentication.registry import ProviderRegistry as ProviderRegistry

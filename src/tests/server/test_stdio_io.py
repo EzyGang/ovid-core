@@ -21,7 +21,7 @@ from ovid_core.server import (
 )
 from ovid_core.server.stdio_connection import _StdioConnection
 from tests.server.server_helpers import build_registration
-from tests.server.test_stdio_server import _frame
+from tests.server.test_stdio_server import _encode_frame
 
 
 async def test_stdio_launcher_uses_bounded_binary_streams(mocker: MockerFixture) -> None:
@@ -69,8 +69,8 @@ async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_movi
             writer=write,
             tasks=tasks,
         )
-        await connection.receive(_frame(StdioCommandRequest(request_id='failed', command_id='missing')))
-        await connection.receive(_frame(StdioCommandRequest(request_id='later', command_id='missing')))
+        await connection.receive(_encode_frame(StdioCommandRequest(request_id='failed', command_id='missing')))
+        await connection.receive(_encode_frame(StdioCommandRequest(request_id='later', command_id='missing')))
 
     assert [frame['request_id'] for frame in frames] == ['failed', 'later']
     assert [frame['error']['code'] for frame in frames] == ['internal_error', 'command_not_found']
@@ -114,7 +114,7 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
             tasks=tasks,
         )
         await connection.receive(
-            _frame(
+            _encode_frame(
                 StdioRunRequest(
                     request_id='run',
                     agent_id='writer',
@@ -125,7 +125,7 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
         await blocked.wait()
         cancellation = tasks.create_task(
             connection.receive(
-                _frame(
+                _encode_frame(
                     StdioCancelRequest(
                         request_id='cancel',
                         target_request_id='run',
@@ -135,7 +135,7 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
             eager_start=True,
         )
         probe = tasks.create_task(
-            connection.receive(_frame(StdioInitializeRequest(request_id='probe'))),
+            connection.receive(_encode_frame(StdioInitializeRequest(request_id='probe'))),
             eager_start=True,
         )
         await asyncio.sleep(0)

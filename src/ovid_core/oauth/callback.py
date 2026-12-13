@@ -36,7 +36,7 @@ class CodeSubmissions:
         self._submissions: asyncio.Queue[CodeSubmission | AuthenticationError] = asyncio.Queue()
         self._pending: set[asyncio.Future[tuple[int, str]]] = set()
 
-    async def next_submission(self) -> CodeSubmission:
+    async def wait_for_submission(self) -> CodeSubmission:
         result = await self._submissions.get()
 
         if isinstance(result, AuthenticationError):
@@ -120,7 +120,7 @@ class LoopbackCallbackServer(CodeSubmissions):
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            target = await _request_target(reader)
+            target = await _read_request_target(reader)
             status, message = await self._process_target(target)
         except ValueError:
             status, message = 400, 'Invalid login callback.'
@@ -133,19 +133,19 @@ class LoopbackCallbackServer(CodeSubmissions):
             return 404, 'Not found.'
 
         query = parse_qs(parsed.query)
-        state_matches = self.pkce.state_matches(_single_value(query, 'state'))
+        state_matches = self.pkce.matches_state(_get_single_value(query, 'state'))
         if (
             state_matches
-            and _single_value(query, 'error') is not None
+            and _get_single_value(query, 'error') is not None
             or not state_matches
             and self._reject_state_mismatch
         ):
-            self.fail(self._errors.rejected('browser login was rejected'))
+            self.fail(self._errors.build_rejected_error('browser login was rejected'))
             return 400, 'Login was rejected. Return to the application.'
         if not state_matches:
             return 400, 'Invalid login state.'
 
-        code = _single_value(query, 'code')
+        code = _get_single_value(query, 'code')
         if code is None:
             self.fail(self._errors('browser login did not return an authorization code'))
             return 400, 'Missing authorization code.'
@@ -168,7 +168,7 @@ async def _bind_server(
     raise errors('browser login could not start its local callback server')
 
 
-async def _request_target(reader: asyncio.StreamReader) -> str:
+async def _read_request_target(reader: asyncio.StreamReader) -> str:
     request_line = (await reader.readline()).decode('ascii')
     method, target, version = request_line.rstrip('\r\n').split(' ')
     if method != 'GET' or version not in {'HTTP/1.0', 'HTTP/1.1'}:
@@ -197,7 +197,7 @@ async def _write_response(writer: asyncio.StreamWriter, *, status: int, message:
     await writer.wait_closed()
 
 
-def _single_value(query: dict[str, list[str]], key: str) -> str | None:
+def _get_single_value(query: dict[str, list[str]], key: str) -> str | None:
     values = query.get(key)
 
     return values[0] if values and values[0] else None

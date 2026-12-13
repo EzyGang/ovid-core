@@ -16,7 +16,7 @@ class ToolCall(BaseModel):
     capability_id: str | None = None
     source: ToolCallSource
 
-    def typed[Args: BaseModel](self, args_type: type[Args]) -> Args:
+    def parse_arguments[Args: BaseModel](self, args_type: type[Args]) -> Args:
         return args_type.model_validate(self.arguments)
 
 

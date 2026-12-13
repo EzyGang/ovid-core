@@ -1,6 +1,6 @@
 from ovid_core.adapters.pydantic_ai.agents import DefaultAgentCompiler as DefaultAgentCompiler
 from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory as DefaultModelFactory
-from ovid_core.adapters.pydantic_ai.models import available_model_options as available_model_options
+from ovid_core.adapters.pydantic_ai.models import get_available_model_options as get_available_model_options
 from ovid_core.agent_build import AgentBuildContext as AgentBuildContext
 from ovid_core.agent_build import AgentConstructionDiagnostics as AgentConstructionDiagnostics
 from ovid_core.agent_build import AgentExtensionProvenance as AgentExtensionProvenance
@@ -62,7 +62,7 @@ from ovid_core.persistence import ForkOrigin as ForkOrigin
 from ovid_core.persistence import InMemoryConversationStore as InMemoryConversationStore
 from ovid_core.persistence import MessageCodec as MessageCodec
 from ovid_core.persistence import MessageEntry as MessageEntry
-from ovid_core.persistence import linear_tree as linear_tree
+from ovid_core.persistence import build_linear_tree as build_linear_tree
 from ovid_core.persistence import resolve_branch_target as resolve_branch_target
 from ovid_core.plugins import AgentServiceConfiguratorFactory as AgentServiceConfiguratorFactory
 from ovid_core.plugins import AgentServiceProviderFactory as AgentServiceProviderFactory

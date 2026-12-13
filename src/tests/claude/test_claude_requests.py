@@ -11,7 +11,14 @@ from pydantic_ai.models import Model, ModelRequestParameters
 
 from ovid_core.claude import ClaudeCodeIdentity
 from ovid_core.config import ModelConfig
-from tests.support.claude_api import claude_error, claude_factory, message_json, message_stream, text_block, tool_block
+from tests.support.claude_api import (
+    build_claude_error_response,
+    build_message_response,
+    build_message_stream_response,
+    build_text_block,
+    build_tool_block,
+    open_claude_factory,
+)
 
 
 _SETTINGS = {
@@ -23,7 +30,7 @@ _SETTINGS = {
 _CONFIG = ModelConfig(provider='claude-subscription', model='claude-sonnet-5', settings=_SETTINGS)
 
 
-async def _tool_run(
+async def _run_tool(
     responses: list[httpx2.Response],
     *,
     stream: bool,
@@ -33,7 +40,7 @@ async def _tool_run(
     requests: list[httpx2.Request] = []
     read_paths: list[str] = []
 
-    def backend(request: httpx2.Request) -> httpx2.Response:
+    def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return responses.pop(0)
 
@@ -41,7 +48,7 @@ async def _tool_run(
         async for _event in events:
             pass
 
-    async with claude_factory(backend, identity=identity) as (factory, _store):
+    async with open_claude_factory(handle_backend_request, identity=identity) as (factory, _store):
         handle = await factory.build(model_id='claude', config=_CONFIG)
         agent = Agent(cast(Model, handle.runtime), instructions='Ovid system prompt.')
 
@@ -60,19 +67,19 @@ async def _tool_run(
     return read_paths, requests
 
 
-def _body(request: httpx2.Request) -> dict[str, Any]:
+def _parse_body(request: httpx2.Request) -> dict[str, Any]:
     return json.loads(request.content)
 
 
 async def test_streamed_request_carries_the_claude_code_identity_and_restores_tool_names() -> None:
     responses = [
-        message_stream(tool_block('_read', {'path': 'a.md'}), stop_reason='tool_use'),
-        message_stream(text_block('done')),
+        build_message_stream_response(build_tool_block('_read', {'path': 'a.md'}), stop_reason='tool_use'),
+        build_message_stream_response(build_text_block('done')),
     ]
 
-    read_paths, requests = await _tool_run(responses, stream=True, conversation_id='conversation-1')
+    read_paths, requests = await _run_tool(responses, stream=True, conversation_id='conversation-1')
 
-    headers, body = requests[0].headers, _body(requests[0])
+    headers, body = requests[0].headers, _parse_body(requests[0])
     assert read_paths == ['a.md']
     assert headers['authorization'] == 'Bearer sk-ant-oat01-old'
     assert 'x-api-key' not in headers
@@ -88,27 +95,27 @@ async def test_streamed_request_carries_the_claude_code_identity_and_restores_to
     ]
     assert [tool['name'] for tool in body['tools']] == ['_read']
     assert json.loads(body['metadata']['user_id'])['session_id'] == 'conversation-1'
-    assert _body(requests[1])['messages'][1]['content'][0]['name'] == '_read'
+    assert _parse_body(requests[1])['messages'][1]['content'][0]['name'] == '_read'
 
 
 async def test_plain_request_restores_tool_names_and_uses_the_identity_session() -> None:
     identity = ClaudeCodeIdentity(install_id='install-1')
     responses = [
-        message_json(tool_block('_read', {'path': 'b.md'}), stop_reason='tool_use'),
-        message_json(text_block('done')),
+        build_message_response(build_tool_block('_read', {'path': 'b.md'}), stop_reason='tool_use'),
+        build_message_response(build_text_block('done')),
     ]
 
-    read_paths, requests = await _tool_run(responses, stream=False, identity=identity)
+    read_paths, requests = await _run_tool(responses, stream=False, identity=identity)
 
     assert read_paths == ['b.md']
     assert requests[0].headers['x-claude-code-session-id'] == identity.session_id
-    assert json.loads(_body(requests[0])['metadata']['user_id'])['account_uuid'] == 'account-1'
+    assert json.loads(_parse_body(requests[0])['metadata']['user_id'])['account_uuid'] == 'account-1'
 
 
 async def test_unauthorized_request_refreshes_once_and_retries() -> None:
-    responses = [claude_error(401, 'expired'), message_stream(text_block('done'))]
+    responses = [build_claude_error_response(401, 'expired'), build_message_stream_response(build_text_block('done'))]
 
-    _paths, requests = await _tool_run(responses, stream=True)
+    _paths, requests = await _run_tool(responses, stream=True)
 
     assert [request.headers['authorization'] for request in requests] == [
         'Bearer sk-ant-oat01-old',
@@ -119,24 +126,24 @@ async def test_unauthorized_request_refreshes_once_and_retries() -> None:
 async def test_too_old_version_retries_once_with_the_required_version() -> None:
     rejection = 'claude_code_version_too_old: version 2.2.0 or newer is required'
     identity = ClaudeCodeIdentity()
-    responses = [claude_error(400, rejection), message_stream(text_block('done'))]
+    responses = [build_claude_error_response(400, rejection), build_message_stream_response(build_text_block('done'))]
 
-    _paths, requests = await _tool_run(responses, stream=True, identity=identity)
+    _paths, requests = await _run_tool(responses, stream=True, identity=identity)
 
     assert [request.headers['user-agent'] for request in requests] == [
         'claude-cli/2.1.326 (external, cli)',
         'claude-cli/2.2.0 (external, cli)',
     ]
-    assert 'cc_version=2.2.0.' in _body(requests[1])['system'][0]['text']
+    assert 'cc_version=2.2.0.' in _parse_body(requests[1])['system'][0]['text']
     assert identity.version == '2.2.0'
 
 
 async def test_second_too_old_rejection_at_the_same_version_fails() -> None:
     rejection = 'claude_code_version_too_old: version 2.2.0 or newer is required'
-    responses = [claude_error(400, rejection), claude_error(400, rejection)]
+    responses = [build_claude_error_response(400, rejection), build_claude_error_response(400, rejection)]
 
     with pytest.raises(ModelHTTPError, match='status_code: 400'):
-        await _tool_run(responses, stream=True)
+        await _run_tool(responses, stream=True)
 
     assert responses == []
 
@@ -145,11 +152,11 @@ async def test_stream_without_a_run_context_uses_the_identity_session() -> None:
     identity = ClaudeCodeIdentity()
     requests: list[httpx2.Request] = []
 
-    def backend(request: httpx2.Request) -> httpx2.Response:
+    def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return message_stream(text_block('done'))
+        return build_message_stream_response(build_text_block('done'))
 
-    async with claude_factory(backend, identity=identity) as (factory, _store):
+    async with open_claude_factory(handle_backend_request, identity=identity) as (factory, _store):
         runtime = cast(Model, (await factory.build(model_id='claude', config=_CONFIG)).runtime)
         async with (
             runtime,

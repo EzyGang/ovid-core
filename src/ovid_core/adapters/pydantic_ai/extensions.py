@@ -38,7 +38,7 @@ def adapt_agent_extensions[Deps](
             retries=retries,
         )
         for capability in capabilities
-        for source in _capability_toolsets(capability)
+        for source in _get_capability_toolsets(capability)
     ]
     adapted_toolsets.extend(
         PydanticAIToolsetAdapter(source=source, tool_approval=tool_approval, retries=retries) for source in toolsets
@@ -59,7 +59,7 @@ def _adapt_capability[Deps](capability: BaseCapability[Deps]) -> AbstractCapabil
     return PydanticAICapabilityAdapter(capability)
 
 
-def _capability_toolsets[Deps](capability: BaseCapability[Deps]) -> tuple[BaseToolset[Deps], ...]:
+def _get_capability_toolsets[Deps](capability: BaseCapability[Deps]) -> tuple[BaseToolset[Deps], ...]:
     contributions = capability.contributions
     if not contributions.tools:
         return contributions.toolsets

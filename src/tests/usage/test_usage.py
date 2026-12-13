@@ -4,7 +4,7 @@ from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 from pydantic_ai.usage import RunUsage as PydanticRunUsage
 
 from ovid_core import ProviderError
-from ovid_core.adapters.pydantic_ai import request_usage_from_pydantic, usage_from_pydantic
+from ovid_core.adapters.pydantic_ai import convert_request_usage_from_pydantic, convert_usage_from_pydantic
 from ovid_core.usage import RequestUsage, Usage
 from tests.support.helpers import make_request_usage
 
@@ -53,13 +53,13 @@ def test_usage_aggregates_and_merges_without_request_snapshots() -> None:
     assert merged.tool_calls == 3
     assert merged.provider_details == {'openai': {'reasoning_tokens': 3}}
     assert first.request_count == 1
-    assert merged.delta_since(first) == second
+    assert merged.compute_delta_since(first) == second
     with pytest.raises(ValueError, match='usage values cannot decrease'):
-        Usage(input_tokens=1).delta_since(Usage(input_tokens=2))
+        Usage(input_tokens=1).compute_delta_since(Usage(input_tokens=2))
     with pytest.raises(ValueError, match='provider usage values cannot decrease'):
-        Usage(provider_details={}).delta_since(Usage(provider_details={'openai': {'reasoning_tokens': 1}}))
+        Usage(provider_details={}).compute_delta_since(Usage(provider_details={'openai': {'reasoning_tokens': 1}}))
     assert (
-        Usage(provider_details={'openai': {'reasoning_tokens': 1}}).delta_since(
+        Usage(provider_details={'openai': {'reasoning_tokens': 1}}).compute_delta_since(
             Usage(provider_details={'openai': {'reasoning_tokens': 1}})
         )
         == Usage()
@@ -85,7 +85,7 @@ def test_pydantic_request_usage_adapter_maps_upstream_fields_directly() -> None:
         details={'reasoning_tokens': 4, 'missing': None},
     )
 
-    request = request_usage_from_pydantic(upstream, provider_namespace='openai')
+    request = convert_request_usage_from_pydantic(upstream, provider_namespace='openai')
 
     assert request.model_dump(exclude={'provider_details'}) == {
         'input_tokens': 20,
@@ -100,29 +100,29 @@ def test_pydantic_request_usage_adapter_maps_upstream_fields_directly() -> None:
 
 
 def test_pydantic_request_usage_adapter_handles_missing_details() -> None:
-    assert request_usage_from_pydantic(PydanticRequestUsage(), provider_namespace='provider') == RequestUsage()
+    assert convert_request_usage_from_pydantic(PydanticRequestUsage(), provider_namespace='provider') == RequestUsage()
 
 
 def test_pydantic_usage_adapter_rejects_invalid_or_inconsistent_values() -> None:
     with pytest.raises(ProviderError, match='invalid usage data') as request_error:
-        request_usage_from_pydantic(PydanticRequestUsage(input_tokens=-1), provider_namespace='provider')
+        convert_request_usage_from_pydantic(PydanticRequestUsage(input_tokens=-1), provider_namespace='provider')
     assert isinstance(request_error.value.__cause__, ValidationError)
 
     request = make_request_usage(input_tokens=10, output_tokens=5)
 
     with pytest.raises(ProviderError, match='inconsistent'):
-        usage_from_pydantic(PydanticRunUsage(requests=1, input_tokens=9, output_tokens=5), (request,))
+        convert_usage_from_pydantic(PydanticRunUsage(requests=1, input_tokens=9, output_tokens=5), (request,))
     with pytest.raises(ProviderError, match='invalid aggregate') as run_error:
-        usage_from_pydantic(PydanticRunUsage(tool_calls=-1), ())
+        convert_usage_from_pydantic(PydanticRunUsage(tool_calls=-1), ())
     assert isinstance(run_error.value.__cause__, ValidationError)
 
 
 def test_pydantic_usage_adapter_aggregates_request_usage() -> None:
     first = make_request_usage(input_tokens=2, output_tokens=1)
     upstream_request = PydanticRequestUsage(input_tokens=3, output_tokens=4)
-    second = request_usage_from_pydantic(upstream_request, provider_namespace='test')
+    second = convert_request_usage_from_pydantic(upstream_request, provider_namespace='test')
     upstream_run = PydanticRunUsage(requests=2, input_tokens=5, output_tokens=5, tool_calls=1)
 
-    usage = usage_from_pydantic(upstream_run, (first, second))
+    usage = convert_usage_from_pydantic(upstream_run, (first, second))
 
     assert usage == Usage.from_requests((first, second), tool_calls=1)

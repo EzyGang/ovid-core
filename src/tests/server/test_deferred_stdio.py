@@ -33,8 +33,8 @@ from tests.support.deferred_consumer import (
     ExternalTool,
     RecordingTool,
     ScriptedModel,
-    deferred_registration,
-    tool_returns,
+    build_deferred_registration,
+    get_tool_returns,
 )
 
 
@@ -59,7 +59,7 @@ async def _authorize(_: RequestContext, __: str) -> AuthorizationResult:
     return AuthorizationResult(allowed=True, principal='stdio-user')
 
 
-def _run(request_id: str, *, prompt: str | None = None, **answers: DeferredToolAnswer) -> StdioRunRequest:
+def _build_run_request(request_id: str, *, prompt: str | None = None, **answers: DeferredToolAnswer) -> StdioRunRequest:
     return StdioRunRequest(
         request_id=request_id,
         agent_id='writer',
@@ -67,13 +67,15 @@ def _run(request_id: str, *, prompt: str | None = None, **answers: DeferredToolA
     )
 
 
-async def _session(
+async def _run_session(
     model: ScriptedModel,
     tools: tuple[RecordingTool, ...],
     store: ConversationStore | None,
     *requests: StdioRunRequest,
 ) -> dict[str, list[dict[str, JsonValue]]]:
-    server = create_stdio_server(agents=(await deferred_registration(model, tools),), authorize=_authorize, store=store)
+    server = create_stdio_server(
+        agents=(await build_deferred_registration(model, tools),), authorize=_authorize, store=store
+    )
     incoming = iter(requests)
     frames: dict[str, list[dict[str, JsonValue]]] = {request.request_id: [] for request in requests}
     finished = asyncio.Event()
@@ -96,11 +98,11 @@ async def _session(
     return frames
 
 
-def _event_kinds(frames: list[dict[str, JsonValue]]) -> list[str]:
+def _get_event_kinds(frames: list[dict[str, JsonValue]]) -> list[str]:
     return [StdioEventResponse.model_validate(frame).event.kind for frame in frames if frame['type'] == 'event']
 
 
-def _error_code(frames: list[dict[str, JsonValue]]) -> str:
+def _get_error_code(frames: list[dict[str, JsonValue]]) -> str:
     return StdioErrorResponse.model_validate(frames[-1]).error.code
 
 
@@ -109,11 +111,17 @@ async def test_stdio_resumes_deferred_run_on_same_conversation() -> None:
     danger = DangerTool()
     store = InMemoryConversationStore()
 
-    frames = await _session(model, (danger,), store, _run('r1', prompt='Delete.'), _run('r2', c1=ToolCallApproved()))
+    frames = await _run_session(
+        model,
+        (danger,),
+        store,
+        _build_run_request('r1', prompt='Delete.'),
+        _build_run_request('r2', c1=ToolCallApproved()),
+    )
 
     deferred = frames['r1'][-1]['result']
     completed = frames['r2'][-1]['result']
-    assert _event_kinds(frames['r1'])[-3:] == ['tool_deferred', 'usage_update', 'run_deferred']
+    assert _get_event_kinds(frames['r1'])[-3:] == ['tool_deferred', 'usage_update', 'run_deferred']
     assert isinstance(deferred, dict)
     assert deferred['output'] is None
     assert deferred['requests'] == {
@@ -131,9 +139,9 @@ async def test_stdio_resumes_deferred_run_on_same_conversation() -> None:
     assert isinstance(completed, dict)
     assert completed['output'] == 'done'
     assert 'requests' not in completed
-    assert _event_kinds(frames['r2'])[-2:] == ['usage_update', 'run_completed']
+    assert _get_event_kinds(frames['r2'])[-2:] == ['usage_update', 'run_completed']
     assert danger.calls == [(1, True)]
-    assert tool_returns(await store.load(_CONVERSATION_ID))[0][:2] == ('c1', 'success')
+    assert get_tool_returns(await store.load(_CONVERSATION_ID))[0][:2] == ('c1', 'success')
     assert await store.load_deferred_requests(_CONVERSATION_ID) is None
 
 
@@ -152,10 +160,16 @@ async def test_stdio_rejects_invalid_answers_before_model_call(answers: dict[str
     danger = DangerTool()
     store = InMemoryConversationStore()
 
-    frames = await _session(model, (danger, ExternalTool()), store, _run('r1', prompt='Go.'), _run('r2', **answers))
+    frames = await _run_session(
+        model,
+        (danger, ExternalTool()),
+        store,
+        _build_run_request('r1', prompt='Go.'),
+        _build_run_request('r2', **answers),
+    )
 
     assert [frame['type'] for frame in frames['r2']] == ['error']
-    assert _error_code(frames['r2']) == 'invalid_tool_answers'
+    assert _get_error_code(frames['r2']) == 'invalid_tool_answers'
     assert len(model.requests) == 1
     assert danger.calls == []
     assert await store.load_deferred_requests(_CONVERSATION_ID) is not None
@@ -173,9 +187,9 @@ async def test_stdio_rejects_invalid_answers_before_model_call(answers: dict[str
 async def test_stdio_resume_fails_closed_without_stored_record(store: ConversationStore | None, code: str) -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
 
-    frames = await _session(model, (DangerTool(),), store, _run('r1', c1=ToolCallApproved()))
+    frames = await _run_session(model, (DangerTool(),), store, _build_run_request('r1', c1=ToolCallApproved()))
 
-    assert _error_code(frames['r1']) == code
+    assert _get_error_code(frames['r1']) == code
     assert model.requests == []
 
 
@@ -184,10 +198,12 @@ async def test_stdio_new_prompt_interrupts_pending_calls_and_clears_record() -> 
     danger = DangerTool()
     store = InMemoryConversationStore()
 
-    frames = await _session(model, (danger,), store, _run('r1', prompt='Delete.'), _run('r2', prompt='Stop.'))
+    frames = await _run_session(
+        model, (danger,), store, _build_run_request('r1', prompt='Delete.'), _build_run_request('r2', prompt='Stop.')
+    )
 
     assert frames['r2'][-1]['type'] == 'run_result'
-    assert tool_returns(await store.load(_CONVERSATION_ID))[0][:2] == ('c1', 'interrupted')
+    assert get_tool_returns(await store.load(_CONVERSATION_ID))[0][:2] == ('c1', 'interrupted')
     assert await store.load_deferred_requests(_CONVERSATION_ID) is None
     assert danger.calls == []
 
@@ -198,17 +214,17 @@ async def test_stdio_lost_record_write_rejects_resume_and_accepts_new_prompt(moc
     store = InMemoryConversationStore()
     mocker.patch.object(store, 'save_deferred_requests', side_effect=PersistenceError('disk full'))
 
-    frames = await _session(
+    frames = await _run_session(
         model,
         (danger,),
         store,
-        _run('r1', prompt='Delete.'),
-        _run('r2', c1=ToolCallApproved()),
-        _run('r3', prompt='Stop.'),
+        _build_run_request('r1', prompt='Delete.'),
+        _build_run_request('r2', c1=ToolCallApproved()),
+        _build_run_request('r3', prompt='Stop.'),
     )
 
     assert frames['r1'][-1]['type'] == 'error'
-    assert _error_code(frames['r2']) == 'invalid_tool_answers'
+    assert _get_error_code(frames['r2']) == 'invalid_tool_answers'
     assert frames['r3'][-1]['type'] == 'run_result'
     assert danger.calls == []
 
@@ -221,15 +237,21 @@ async def test_stdio_record_without_messages_rejects_resume_and_new_prompt_clear
     )
     await store.save_deferred_requests(_CONVERSATION_ID, stale)
 
-    frames = await _session(model, (DangerTool(),), store, _run('r1', c1=ToolCallApproved()), _run('r2', prompt='Hi.'))
+    frames = await _run_session(
+        model,
+        (DangerTool(),),
+        store,
+        _build_run_request('r1', c1=ToolCallApproved()),
+        _build_run_request('r2', prompt='Hi.'),
+    )
 
-    assert _error_code(frames['r1']) == 'invalid_tool_answers'
+    assert _get_error_code(frames['r1']) == 'invalid_tool_answers'
     assert frames['r2'][-1]['type'] == 'run_result'
     assert len(model.requests) == 1
     assert await store.load_deferred_requests(_CONVERSATION_ID) is None
 
 
-def _unanswered_model_calls(messages: list[ModelMessage]) -> list[str]:
+def _find_unanswered_model_calls(messages: list[ModelMessage]) -> list[str]:
     return [
         call.tool_call_id
         for index, message in enumerate(messages)
@@ -245,7 +267,7 @@ def _unanswered_model_calls(messages: list[ModelMessage]) -> list[str]:
     ]
 
 
-def _unanswered_stored_calls(messages: tuple[AgentMessage, ...]) -> list[str]:
+def _find_unanswered_stored_calls(messages: tuple[AgentMessage, ...]) -> list[str]:
     return [
         call.tool_call_id
         for index, message in enumerate(messages)
@@ -270,18 +292,18 @@ async def test_stdio_interrupted_calls_persist_for_every_store(
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
 
-    frames = await _session(
+    frames = await _run_session(
         model,
         (danger,),
         store,
-        _run('r1', prompt='Delete.'),
-        _run('r2', prompt='Stop.'),
-        _run('r3', prompt='Continue.'),
+        _build_run_request('r1', prompt='Delete.'),
+        _build_run_request('r2', prompt='Stop.'),
+        _build_run_request('r3', prompt='Continue.'),
     )
     stored = await store.load(_CONVERSATION_ID)
 
     assert [frames[request_id][-1]['type'] for request_id in ('r1', 'r2', 'r3')] == ['run_result'] * 3
-    assert _unanswered_model_calls(model.requests[-1]) == []
-    assert _unanswered_stored_calls(stored) == []
-    assert [(call_id, outcome) for call_id, outcome, _ in tool_returns(stored)] == [('c1', 'interrupted')]
+    assert _find_unanswered_model_calls(model.requests[-1]) == []
+    assert _find_unanswered_stored_calls(stored) == []
+    assert [(call_id, outcome) for call_id, outcome, _ in get_tool_returns(stored)] == [('c1', 'interrupted')]
     assert danger.calls == []

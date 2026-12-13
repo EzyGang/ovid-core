@@ -1,23 +1,29 @@
 from ovid_core.adapters.pydantic_ai.agents import DefaultAgentCompiler as DefaultAgentCompiler
-from ovid_core.adapters.pydantic_ai.capabilities import pydantic_ai_capability as pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai.capabilities import wrap_pydantic_ai_capability as wrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai.claude import ClaudeSubscriptionModelFactory as ClaudeSubscriptionModelFactory
 from ovid_core.adapters.pydantic_ai.codex import CodexSubscriptionModelFactory as CodexSubscriptionModelFactory
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect as resolve_effect
 from ovid_core.adapters.pydantic_ai.integrations import adapt_integration_capability as adapt_integration_capability
 from ovid_core.adapters.pydantic_ai.integrations import inspect_mcp_server as inspect_mcp_server
-from ovid_core.adapters.pydantic_ai.messages import message_from_pydantic as message_from_pydantic
-from ovid_core.adapters.pydantic_ai.messages import message_to_pydantic as message_to_pydantic
+from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic as convert_message_from_pydantic
+from ovid_core.adapters.pydantic_ai.messages import convert_message_to_pydantic as convert_message_to_pydantic
 from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory as DefaultModelFactory
-from ovid_core.adapters.pydantic_ai.models import available_api_key_model_options as available_api_key_model_options
-from ovid_core.adapters.pydantic_ai.models import available_api_key_models as available_api_key_models
-from ovid_core.adapters.pydantic_ai.models import available_model_options as available_model_options
-from ovid_core.adapters.pydantic_ai.models import known_models as known_models
+from ovid_core.adapters.pydantic_ai.models import (
+    get_available_api_key_model_options as get_available_api_key_model_options,
+)
+from ovid_core.adapters.pydantic_ai.models import get_available_api_key_models as get_available_api_key_models
+from ovid_core.adapters.pydantic_ai.models import get_available_model_options as get_available_model_options
+from ovid_core.adapters.pydantic_ai.models import get_known_models as get_known_models
 from ovid_core.adapters.pydantic_ai.pruning import ContextPrunedEvent as ContextPrunedEvent
 from ovid_core.adapters.pydantic_ai.pruning import ContextPruningAdapter as ContextPruningAdapter
 from ovid_core.adapters.pydantic_ai.pruning import prune_now as prune_now
-from ovid_core.adapters.pydantic_ai.results import result_from_pydantic as result_from_pydantic
+from ovid_core.adapters.pydantic_ai.results import convert_result_from_pydantic as convert_result_from_pydantic
 from ovid_core.adapters.pydantic_ai.tools import PydanticAICapabilityAdapter as PydanticAICapabilityAdapter
 from ovid_core.adapters.pydantic_ai.tools import PydanticAIToolsetAdapter as PydanticAIToolsetAdapter
-from ovid_core.adapters.pydantic_ai.usage import aggregate_usage_from_pydantic as aggregate_usage_from_pydantic
-from ovid_core.adapters.pydantic_ai.usage import request_usage_from_pydantic as request_usage_from_pydantic
-from ovid_core.adapters.pydantic_ai.usage import usage_from_pydantic as usage_from_pydantic
+from ovid_core.adapters.pydantic_ai.usage import (
+    convert_aggregate_usage_from_pydantic as convert_aggregate_usage_from_pydantic,
+)
+from ovid_core.adapters.pydantic_ai.usage import (
+    convert_request_usage_from_pydantic as convert_request_usage_from_pydantic,
+)
+from ovid_core.adapters.pydantic_ai.usage import convert_usage_from_pydantic as convert_usage_from_pydantic

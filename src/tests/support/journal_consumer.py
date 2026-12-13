@@ -115,11 +115,11 @@ class ApprovedSnapshotTool(DangerTool):
             self.snapshot = copy.deepcopy(self.store)
 
 
-def run_request(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
+def build_run_request(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
     return StdioRunRequest(request_id=request_id, agent_id='writer', request=request)
 
 
-def recovery_returns(messages: Sequence[AgentMessage]) -> list[tuple[str, str]]:
+def get_recovery_returns(messages: Sequence[AgentMessage]) -> list[tuple[str, str]]:
     return [
         (part.tool_call_id, str(part.content))
         for message in messages

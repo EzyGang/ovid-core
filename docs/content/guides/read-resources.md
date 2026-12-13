@@ -35,7 +35,7 @@ The router contains the handlers of the factory, of the definition, and of the c
 - The `read` tool, with `ToolEffect(kind='read', replay='safe')` and no static approval.
 - One dynamic instruction that lists the active schemes and the registered content formats.
 
-The instruction lists a scheme only when its `prompt_doc()` returns text.
+The instruction lists a scheme only when its `get_prompt_doc()` returns text.
 The tool description names no scheme. It tells the model that the instruction lists the schemes and formats of the agent.
 The instruction is absent when there is no scheme or format to list.
 
@@ -99,7 +99,7 @@ class TicketSchemeHandler:
         ticket = await load_ticket(url.split('://', 1)[1])
         return Resource(text=ticket.body, content_type='text/markdown')
 
-    def prompt_doc(self) -> str | None:
+    def get_prompt_doc(self) -> str | None:
         return '`ticket://<id>` reads the text of one ticket.'
 ```
 
@@ -209,9 +209,9 @@ A ZIP-based format, such as DOCX or XLSX, must look inside the container, not on
 `ResourceSource` gives the bytes of one local file or of one scheme resource.
 It has a `name`, a `size`, and an optional `media_type`.
 It holds bytes or a `ResourceStream`.
-`await source.head(size)` returns at most `size` bytes from the start, and does not read the rest of a stream.
-`await source.read()` returns all bytes, also after a call to `head`.
-A `ResourceStream` implements `head(size)` and `read()`, and creating it must not read the source.
+`await source.read_head(size)` returns at most `size` bytes from the start, and does not read the rest of a stream.
+`await source.read()` returns all bytes, also after a call to `read_head`.
+A `ResourceStream` implements `read_head(size)` and `read()`, and creating it must not read the source.
 
 The router selects a format handler in this sequence:
 
@@ -249,7 +249,7 @@ Register handlers in one of these places:
 - A capability adds them to `CapabilityContributions.resource_schemes` and `CapabilityContributions.content_formats`.
 - An application gives them to `AgentDefinition.resource_schemes` and `AgentDefinition.content_formats`.
 - An application gives them to the `resource_schemes` and `content_formats` arguments of `AgentFactory`. The factory uses them for every agent that it prepares.
-- A plugin registers them with `ScopedPluginRegistrar.resource_scheme()` and `ScopedPluginRegistrar.content_format()`. For the plugin rules, see [Plugins](../api/plugins.md#register-contributions).
+- A plugin registers them with `ScopedPluginRegistrar.register_resource_scheme()` and `ScopedPluginRegistrar.register_content_format()`. For the plugin rules, see [Plugins](../api/plugins.md#register-contributions).
 
 `AgentCapabilityDescriptor.resource_schemes` contains the scheme names of a capability.
 `AgentCapabilityDescriptor.content_formats` contains its format handler IDs.

@@ -44,7 +44,7 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         http_client: httpx2.AsyncClient | None = None,
         config: Config | None = None,
     ) -> None:
-        self._config = config or self._default_config()
+        self._config = config or self._get_default_config()
         self._client = http_client or httpx2.AsyncClient()
         self._owns_client = http_client is None
         self._tokens = TokenManager(store=store, policy=self)
@@ -54,7 +54,7 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         self._closed = False
 
     @classmethod
-    def persistent(
+    def create_persistent(
         cls,
         *,
         http_client: httpx2.AsyncClient | None = None,
@@ -62,12 +62,12 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         service: str | None = None,
         account: str = 'default',
     ) -> Self:
-        store = cls._keyring_store(service=service or cls._keyring_service, account=account)
+        store = cls._create_keyring_store(service=service or cls._keyring_service, account=account)
 
         return cls(store=store, http_client=http_client, config=config)
 
     @classmethod
-    def ephemeral(cls, *, http_client: httpx2.AsyncClient | None = None, config: Config | None = None) -> Self:
+    def create_ephemeral(cls, *, http_client: httpx2.AsyncClient | None = None, config: Config | None = None) -> Self:
         return cls(store=MemoryTokenStore[Tokens](), http_client=http_client, config=config)
 
     @property
@@ -107,18 +107,18 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
     async def _request_tokens(self, *, force_refresh: bool = False) -> Tokens:
         self._ensure_active()
 
-        return await self._tokens.tokens(force_refresh=force_refresh)
+        return await self._tokens.get_tokens(force_refresh=force_refresh)
 
-    async def _credential_revision(self) -> int:
+    async def _get_credential_revision(self) -> int:
         self._ensure_active()
-        return (await self._tokens.snapshot()).revision
+        return (await self._tokens.load_snapshot()).revision
 
     async def _start_login[Login: OAuthLogin](self, create: Callable[[int], Awaitable[Login]]) -> Login:
         async with self._login_lock:
             self._ensure_active()
             if self._login is not None:
                 raise self._errors.error_type(f'A {self._errors.label} login is already in progress')
-            revision = (await self._tokens.snapshot()).revision
+            revision = (await self._tokens.load_snapshot()).revision
             login = await create(revision)
             self._login = login
 
@@ -131,7 +131,7 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
             callback = await LoopbackCallbackServer.start(
                 ports=self._config.callback_ports,
                 callback_path=callback_path,
-                authorization_url=self._authorization_url,
+                authorization_url=self._build_authorization_url,
                 errors=self._errors,
                 reject_state_mismatch=reject_state_mismatch,
             )
@@ -155,14 +155,14 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
 
     @classmethod
     @abstractmethod
-    def _default_config(cls) -> Config: ...
+    def _get_default_config(cls) -> Config: ...
 
     @classmethod
     @abstractmethod
-    def _keyring_store(cls, *, service: str, account: str) -> TokenStore[Tokens]: ...
+    def _create_keyring_store(cls, *, service: str, account: str) -> TokenStore[Tokens]: ...
 
     @abstractmethod
-    def _authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str: ...
+    def _build_authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str: ...
 
     @abstractmethod
     async def _exchange_code(self, *, code: str, redirect_uri: str, pkce: PkceSecrets) -> Tokens: ...
@@ -171,4 +171,4 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
     async def _refresh_tokens(self, tokens: Tokens) -> Tokens: ...
 
     @abstractmethod
-    def _expires_soon(self, tokens: Tokens) -> bool: ...
+    def _is_expiring_soon(self, tokens: Tokens) -> bool: ...

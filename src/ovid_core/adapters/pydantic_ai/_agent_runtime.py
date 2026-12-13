@@ -10,9 +10,9 @@ from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolReques
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
 from ovid_core.adapters.pydantic_ai._run_input import RunInput, RunRequest
-from ovid_core.adapters.pydantic_ai._usage_tracking import usage_limits
+from ovid_core.adapters.pydantic_ai._usage_tracking import build_usage_limits
 from ovid_core.adapters.pydantic_ai.compaction import ManualCompaction
-from ovid_core.adapters.pydantic_ai.results import result_from_pydantic
+from ovid_core.adapters.pydantic_ai.results import convert_result_from_pydantic
 from ovid_core.agent_runtime import AgentRuntime, AgentStream, PendingContent
 from ovid_core.compaction.models import CompactionResult
 from ovid_core.errors import CompactionUnavailableError, CredentialError
@@ -70,7 +70,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
             entries=entries,
         )
         run = RunInput[Deps].create(request, journal=None)
-        with _logged_run(run.run_id, run.conversation_id):
+        with _log_run(run.run_id, run.conversation_id):
             try:
                 async with asyncio.timeout(self._policy.timeout_seconds):
                     result = await self._agent.run(
@@ -81,10 +81,12 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         deferred_tool_results=run.results,
                         run_id=str(run.run_id),
                         conversation_id=str(run.conversation_id),
-                        usage_limits=usage_limits(self._policy),
+                        usage_limits=build_usage_limits(self._policy),
                         capabilities=run.capabilities,
                     )
-                normalized = result_from_pydantic(result, approvals=run.approvals.approvals, transcript=run.transcript)
+                normalized = convert_result_from_pydantic(
+                    result, approvals=run.approvals.approvals, transcript=run.transcript
+                )
                 await run.recorder.record(normalized.usage)
             except Exception as error:
                 _raise_normalized(error)
@@ -136,7 +138,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
     ) -> AsyncGenerator[AgentStream[Output]]:
         run = RunInput[Deps].create(request, journal)
         stream: PydanticAIStream[Output] | None = None
-        with capture_run_messages() as captured, _logged_run(run.run_id, run.conversation_id):
+        with capture_run_messages() as captured, _log_run(run.run_id, run.conversation_id):
             try:
                 async with (
                     asyncio.timeout(self._policy.timeout_seconds),
@@ -148,7 +150,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         deferred_tool_results=run.results,
                         run_id=str(run.run_id),
                         conversation_id=str(run.conversation_id),
-                        usage_limits=usage_limits(self._policy),
+                        usage_limits=build_usage_limits(self._policy),
                         capabilities=run.capabilities,
                     ) as events,
                 ):
@@ -175,7 +177,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
 
 
 @contextmanager
-def _logged_run(run_id: RunId, conversation_id: ConversationId) -> Generator[None]:
+def _log_run(run_id: RunId, conversation_id: ConversationId) -> Generator[None]:
     logger = logging.getLogger('ovid_core')
     logger.info('Agent run started: run_id=%s conversation_id=%s', run_id, conversation_id)
     try:

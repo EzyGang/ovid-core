@@ -5,12 +5,12 @@ from tests.child_runs.child_helpers import (
     EVENTS,
     Call,
     ChildModel,
-    child_agent,
-    child_conversation,
-    last_metadata,
-    last_return,
+    build_child_agent,
+    build_task_call,
+    get_child_conversation_id,
+    get_last_metadata,
+    get_last_return,
     run_parent,
-    task,
 )
 from tests.support.deferred_consumer import SafeTool, ScriptedModel
 from tests.support.journal_consumer import TranscriptStore
@@ -21,18 +21,18 @@ _SAFE: Call = ('safe', {'value': 1}, 'c1')
 
 async def test_child_runs_on_its_own_model_tools_and_history() -> None:
     store, tool = TranscriptStore(), SafeTool()
-    parent, child = ScriptedModel(task()), ChildModel(_SAFE)
-    agent = await child_agent(parent, child, store, child_tools=(tool,))
+    parent, child = ScriptedModel(build_task_call()), ChildModel(_SAFE)
+    agent = await build_child_agent(parent, child, store, child_tools=(tool,))
     conversation_id = ConversationId.new()
 
     run = await run_parent(agent, store, conversation_id)
 
-    child_id = child_conversation(conversation_id)
-    metadata = last_metadata(parent)
+    child_id = get_child_conversation_id(conversation_id)
+    metadata = get_last_metadata(parent)
     assert isinstance(run.result, RunResult)
     assert tool.calls == [(1, False)]
     assert child.tools[0] == ['safe']
-    assert last_return(parent).content == 'child answer'
+    assert get_last_return(parent).content == 'child answer'
     assert (metadata.child_conversation_id, metadata.profile, metadata.outcome) == (child_id, 'explore', 'completed')
     assert metadata.usage.request_count == 2
     assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['completed']
@@ -43,7 +43,9 @@ async def test_child_runs_on_its_own_model_tools_and_history() -> None:
 
 async def test_parent_stream_shows_child_lifecycle_and_tool_events_without_text() -> None:
     store = InMemoryConversationStore()
-    agent = await child_agent(ScriptedModel(task()), ChildModel(_SAFE), store, child_tools=(SafeTool(),))
+    agent = await build_child_agent(
+        ScriptedModel(build_task_call()), ChildModel(_SAFE), store, child_tools=(SafeTool(),)
+    )
 
     run = await run_parent(agent, store, ConversationId.new())
 
@@ -61,29 +63,29 @@ async def test_parent_stream_shows_child_lifecycle_and_tool_events_without_text(
 
 
 async def test_task_call_outlasts_the_default_tool_timeout() -> None:
-    store, parent = InMemoryConversationStore(), ScriptedModel(task())
+    store, parent = InMemoryConversationStore(), ScriptedModel(build_task_call())
     policy = AgentRunPolicy(tool_timeout_seconds=0.01)
-    agent = await child_agent(parent, ChildModel(pause=0.05), store, policy=policy)
+    agent = await build_child_agent(parent, ChildModel(pause=0.05), store, policy=policy)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert (last_return(parent).content, last_metadata(parent).outcome) == ('child answer', 'completed')
+    assert (get_last_return(parent).content, get_last_metadata(parent).outcome) == ('child answer', 'completed')
 
 
 async def test_child_timeout_returns_the_last_child_text() -> None:
-    store, parent = InMemoryConversationStore(), ScriptedModel(task())
-    agent = await child_agent(parent, ChildModel(stall=True), store, timeout_seconds=0.05)
+    store, parent = InMemoryConversationStore(), ScriptedModel(build_task_call())
+    agent = await build_child_agent(parent, ChildModel(stall=True), store, timeout_seconds=0.05)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert (last_return(parent).content, last_metadata(parent).outcome) == ('child ', 'timeout')
+    assert (get_last_return(parent).content, get_last_metadata(parent).outcome) == ('child ', 'timeout')
 
 
 async def test_child_limits_return_the_usage_limit_outcome() -> None:
-    store, parent = InMemoryConversationStore(), ScriptedModel(task())
+    store, parent = InMemoryConversationStore(), ScriptedModel(build_task_call())
     limits = AgentUsageLimits(requests=1)
-    agent = await child_agent(parent, ChildModel(_SAFE), store, child_tools=(SafeTool(),), limits=limits)
+    agent = await build_child_agent(parent, ChildModel(_SAFE), store, child_tools=(SafeTool(),), limits=limits)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert last_metadata(parent).outcome == 'usage_limit'
+    assert get_last_metadata(parent).outcome == 'usage_limit'

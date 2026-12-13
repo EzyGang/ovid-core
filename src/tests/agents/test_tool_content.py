@@ -15,15 +15,15 @@ from pydantic_ai.messages import ToolReturnPart as PydanticToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import MessageCodec
-from ovid_core.adapters.pydantic_ai import message_from_pydantic, message_to_pydantic
+from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, convert_message_to_pydantic
 from ovid_core.agents import AgentDefinition
 from ovid_core.messages import ToolReturnPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import DeferredRunResult, RunResult, ToolResultEvent
 from ovid_core.tools import ToolCallApproved, ToolExecutionContext, ToolResult
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import agent_factory
-from tests.support.deferred_consumer import DangerTool, ScriptedModel, ValueArguments, deferred_agent
+from tests.support.agent_helpers import create_agent_factory
+from tests.support.deferred_consumer import DangerTool, ScriptedModel, ValueArguments, build_deferred_agent
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 from tests.support.tool_result_consumer import run_tool
 
@@ -65,7 +65,7 @@ async def test_model_receives_only_tool_content_and_metadata_is_stored_and_strea
     run = await run_tool(ToolResult(content=content, metadata=metadata))
 
     stored_message = run.result.messages[2]
-    restored = message_to_pydantic(stored_message)
+    restored = convert_message_to_pydantic(stored_message)
 
     assert run.sent_return.content == content
     assert run.sent_return.model_response_str() == model_text
@@ -112,15 +112,15 @@ async def test_every_upstream_tool_return_metadata_value_round_trips_and_continu
         ModelResponse(parts=[TextPart('Reported.')]),
     )
     history = (
-        message_from_pydantic(ModelResponse(parts=[ToolCallPart('report', {}, 'call-1')])),
-        *(message_from_pydantic(message) for message in upstream),
+        convert_message_from_pydantic(ModelResponse(parts=[ToolCallPart('report', {}, 'call-1')])),
+        *(convert_message_from_pydantic(message) for message in upstream),
     )
     history = tuple(
         codec.decode(codec.encode(message.model_copy(update={'run_id': RUN_ID, 'conversation_id': CONVERSATION_ID})))
         for message in history
     )
     definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    agent = await agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     result = await agent.run('Continue.', deps=None, messages=history)
 
@@ -136,7 +136,7 @@ def test_metadata_without_a_json_form_is_stored_as_its_json_form() -> None:
     metadata: dict[str, Any] = {'at': datetime(2026, 1, 2, tzinfo=UTC), 'raw': b'\xfb\xff', 'handle': object()}
     request = ModelRequest(parts=[PydanticToolReturnPart('report', 'done', 'call-1', metadata=metadata)])
 
-    (part,) = message_from_pydantic(request).parts
+    (part,) = convert_message_from_pydantic(request).parts
 
     assert isinstance(part, ToolReturnPart)
     assert part.metadata == {'at': '2026-01-02T00:00:00Z', 'raw': '-_8=', 'handle': None}
@@ -159,7 +159,7 @@ def test_tool_result_event_without_metadata_decodes_for_older_senders() -> None:
 
 
 async def test_approved_deferred_call_keeps_the_tool_metadata_out_of_band() -> None:
-    agent = await deferred_agent(ScriptedModel(('danger', {'value': 1}, 'c1')), (AuditedDangerTool(),))
+    agent = await build_deferred_agent(ScriptedModel(('danger', {'value': 1}, 'c1')), (AuditedDangerTool(),))
     deps = AgentDependencies(prefix='deferred')
     paused = await agent.run('Delete.', deps=deps)
     assert isinstance(paused, DeferredRunResult)

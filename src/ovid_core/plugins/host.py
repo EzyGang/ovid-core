@@ -34,7 +34,7 @@ class PluginHost:
     @classmethod
     @asynccontextmanager
     async def activate(cls, config: OvidConfig, catalog: PluginCatalog) -> AsyncGenerator[Self]:
-        selected = _enabled_entries(config, catalog)
+        selected = _select_enabled_entries(config, catalog)
         registrar = PluginRegistrar()
         activations = [await _register(entry, plugin_config, registrar) for entry, plugin_config in selected]
 
@@ -55,13 +55,13 @@ class PluginHost:
                 content_formats=tuple(handler for item in activations for handler in item.content_formats),
             )
 
-    def capabilities(self, *, services: AgentServices) -> tuple[BaseCapability[Any], ...]:
+    def build_capabilities(self, *, services: AgentServices) -> tuple[BaseCapability[Any], ...]:
         context = PluginActivationContext(services=services)
         factories = self.registrar.select_capability_factories(self.capability_ids)
         return tuple(factory.create(context=context) for factory in factories)
 
 
-def _enabled_entries(
+def _select_enabled_entries(
     config: OvidConfig,
     catalog: PluginCatalog,
 ) -> tuple[tuple[PluginCatalogEntry, PluginConfig], ...]:
@@ -87,7 +87,7 @@ async def _register(
     registrar: PluginRegistrar,
 ) -> PluginActivation:
     plugin = load_plugin(entry)
-    scope = ScopedPluginRegistrar(plugin_id=entry.id, configuration=_configuration(plugin, plugin_config.config))
+    scope = ScopedPluginRegistrar(plugin_id=entry.id, configuration=_parse_configuration(plugin, plugin_config.config))
 
     try:
         registered = plugin.register(scope)
@@ -111,7 +111,7 @@ async def _register(
     return replace(activation, capability_ids=selected)
 
 
-def _configuration(plugin: OvidPlugin, config: dict[str, JsonValue]) -> BaseModel | None:
+def _parse_configuration(plugin: OvidPlugin, config: dict[str, JsonValue]) -> BaseModel | None:
     if plugin.config_model is None:
         if config:
             raise PluginError(f'Plugin {plugin.id!r} accepts no configuration', plugin_id=plugin.id, phase='config')

@@ -9,8 +9,8 @@ from pydantic_ai.tools import ToolDefinition, ToolDenied
 from ovid_core.adapters.pydantic_ai._tool_hooks import OvidToolHooksCapability
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect
 from ovid_core.errors import NothingToResumeError
-from ovid_core.messages.models import AgentMessage, RetryPromptPart, ToolReturnPart, pending_tool_calls
-from ovid_core.recovery import unknown_effect_text
+from ovid_core.messages.models import AgentMessage, RetryPromptPart, ToolReturnPart, find_pending_tool_calls
+from ovid_core.recovery import format_unknown_effect_text
 from ovid_core.runtime.results import is_boundary
 
 
@@ -27,7 +27,7 @@ class InterruptedRunReplay[Deps](AbstractCapability[Deps]):
     def __init__(self, messages: tuple[AgentMessage, ...]) -> None:
         self.id = 'ovid_core.interrupted_run_replay'
         history = messages[:-1] if messages and is_boundary(messages[-1]) else messages
-        pending = pending_tool_calls(history)
+        pending = find_pending_tool_calls(history)
         if not history or (history[-1].role == 'response' and not pending):
             raise NothingToResumeError('The conversation has no interrupted run to resume')
 
@@ -61,14 +61,14 @@ class InterruptedRunReplay[Deps](AbstractCapability[Deps]):
         del ctx
         stored = self._stored.get(call.tool_call_id)
         if stored is not None:
-            raise _stored_answer(stored)
+            raise _build_stored_answer_error(stored)
         if call.tool_call_id in self._open and resolve_effect(tool_def).replay != 'safe':
-            raise SkipToolExecution(unknown_effect_text(call.tool_name))
+            raise SkipToolExecution(format_unknown_effect_text(call.tool_name))
 
         return await handler(args)
 
 
-def _stored_answer(part: ToolReturnPart | RetryPromptPart) -> Exception:
+def _build_stored_answer_error(part: ToolReturnPart | RetryPromptPart) -> Exception:
     """Return the exception that gives back a stored answer with its kind, outcome, and metadata.
 
     Pydantic AI cannot give a skipped call the outcome `interrupted`, file content, or metadata on a non-success result.
@@ -89,4 +89,4 @@ def _stored_answer(part: ToolReturnPart | RetryPromptPart) -> Exception:
         case 'denied' if exact and text is not None:
             return SkipToolExecution(ToolDenied(text))
 
-    return SkipToolExecution(unknown_effect_text(part.tool_name))
+    return SkipToolExecution(format_unknown_effect_text(part.tool_name))

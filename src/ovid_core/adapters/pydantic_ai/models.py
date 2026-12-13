@@ -18,7 +18,7 @@ from ovid_core.config.models import ModelConfig
 from ovid_core.credentials.resolvers import ProviderAPIKeyResolver
 from ovid_core.errors import CredentialError, ModelResolutionError
 from ovid_core.routing.models import KnownModel, ModelCapabilities, ModelHandle
-from ovid_core.routing.options import ModelSelectionOptions, model_selection_options
+from ovid_core.routing.options import ModelSelectionOptions, build_model_selection_options
 
 
 class DefaultModelFactory:
@@ -34,8 +34,8 @@ class DefaultModelFactory:
                 else None
             )
             api_key = await resolver(model_id, config.provider) if resolver is not None else None
-            runtime = _configured_model(api_key, config=config)
-            context_window = _context_window(runtime)
+            runtime = _build_configured_model(api_key, config=config)
+            context_window = _get_context_window(runtime)
             if limiter is not None:
                 runtime = ConcurrencyLimitedModel(runtime, limiter=limiter)
 
@@ -53,7 +53,7 @@ class DefaultModelFactory:
                     try:
                         current_key = await resolver(model_id, config.provider)
                         if current_key != api_key:
-                            replacement = _configured_model(current_key, config=config)
+                            replacement = _build_configured_model(current_key, config=config)
                             if limiter is not None:
                                 replacement = ConcurrencyLimitedModel(replacement, limiter=limiter)
                             api_key, runtime = current_key, replacement
@@ -71,12 +71,12 @@ class DefaultModelFactory:
             raise ModelResolutionError(f'model {model_id!r} construction failed') from None
 
 
-def _configured_model(api_key: SecretStr | None, *, config: ModelConfig) -> Model:
-    identifier = _model_identifier(config)
+def _build_configured_model(api_key: SecretStr | None, *, config: ModelConfig) -> Model:
+    identifier = _get_model_identifier(config)
     if api_key is None:
-        runtime = infer_model(identifier, provider_factory=_provider_from_environment)
+        runtime = infer_model(identifier, provider_factory=_build_provider_from_environment)
     else:
-        runtime = infer_model(identifier, provider_factory=partial(_provider_with_api_key, api_key=api_key))
+        runtime = infer_model(identifier, provider_factory=partial(_build_provider_with_api_key, api_key=api_key))
     if config.settings:
         runtime._settings = merge_model_settings(runtime.settings, cast(ModelSettings, config.settings))
     return runtime
@@ -94,12 +94,12 @@ async def _resolve_model(handle: ModelHandle) -> Model:
     return runtime
 
 
-def known_models() -> tuple[KnownModel, ...]:
+def get_known_models() -> tuple[KnownModel, ...]:
     return tuple(_split_known_model(identifier) for identifier in known_model_names())
 
 
-def available_api_key_models() -> tuple[KnownModel, ...]:
-    models = known_models()
+def get_available_api_key_models() -> tuple[KnownModel, ...]:
+    models = get_known_models()
     available: set[str] = set()
     for provider in {model.provider for model in models if model.provider != 'test'}:
         try:
@@ -112,12 +112,12 @@ def available_api_key_models() -> tuple[KnownModel, ...]:
     return tuple(model for model in models if model.provider in available)
 
 
-def available_api_key_model_options() -> ModelSelectionOptions:
-    return model_selection_options(models=available_api_key_models())
+def get_available_api_key_model_options() -> ModelSelectionOptions:
+    return build_model_selection_options(models=get_available_api_key_models())
 
 
-def available_model_options(*, additional_models: Iterable[KnownModel] = ()) -> ModelSelectionOptions:
-    return model_selection_options(models=(*known_models(), *additional_models))
+def get_available_model_options(*, additional_models: Iterable[KnownModel] = ()) -> ModelSelectionOptions:
+    return build_model_selection_options(models=(*get_known_models(), *additional_models))
 
 
 def _split_known_model(identifier: str) -> KnownModel:
@@ -127,14 +127,14 @@ def _split_known_model(identifier: str) -> KnownModel:
     return KnownModel(provider=provider, model=model)
 
 
-def _provider_from_environment(provider: str) -> Provider[Any]:
+def _build_provider_from_environment(provider: str) -> Provider[Any]:
     try:
         return infer_provider(provider)
     except UserError as error:
         raise CredentialError(str(error)) from None
 
 
-def _provider_with_api_key(provider: str, *, api_key: SecretStr) -> Provider[Any]:
+def _build_provider_with_api_key(provider: str, *, api_key: SecretStr) -> Provider[Any]:
     if provider.startswith('gateway/'):
         return gateway_provider(provider, api_key=api_key.get_secret_value())
 
@@ -143,14 +143,14 @@ def _provider_with_api_key(provider: str, *, api_key: SecretStr) -> Provider[Any
     return cast(Any, provider_class)(api_key=api_key.get_secret_value())
 
 
-def _model_identifier(config: ModelConfig) -> str:
+def _get_model_identifier(config: ModelConfig) -> str:
     if config.provider == 'test' and config.model == 'test':
         return 'test'
 
     return f'{config.provider}:{config.model}'
 
 
-def _context_window(runtime: Model) -> int | None:
+def _get_context_window(runtime: Model) -> int | None:
     if runtime.base_url is not None:
         try:
             return calc_price(
