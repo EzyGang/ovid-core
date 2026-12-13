@@ -25,7 +25,7 @@ from tests.support.journal_consumer import TranscriptStore
 
 async def test_background_task_returns_at_once_and_the_parent_run_continues(mocker: MockerFixture) -> None:
     store, child, parent = TranscriptStore(), ChildModel(stall=True), StepModel((background_task(),))
-    report = mocker.AsyncMock(return_value='delivered')
+    report = mocker.AsyncMock(return_value='queued')
     service = background_runs(store, report=report)
     events = service.subscribe()
     agent = await child_agent(parent, child, store, background=service)
@@ -51,7 +51,7 @@ async def test_background_task_returns_at_once_and_the_parent_run_continues(mock
     assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['cancelled']
     assert [record.state for record in await service.records(conversation_id)] == ['cancelled']
     assert [event async for event in events] == []
-    report.assert_not_awaited()
+    report.assert_awaited_once_with(conversation_id, f'Background task {child_id} (explore) was cancelled.')
 
 
 async def test_ended_child_sends_one_report_and_collect_returns_its_full_output(mocker: MockerFixture) -> None:
@@ -113,11 +113,12 @@ async def test_status_collect_and_cancel_tools_see_only_the_children_of_the_conv
     assert await service.cancel(ConversationId.new()) is False
 
 
-async def test_a_start_above_max_background_or_after_close_gets_a_tool_failure() -> None:
+async def test_a_start_above_max_background_or_after_close_gets_a_tool_failure(mocker: MockerFixture) -> None:
     store, child = TranscriptStore(), ChildModel(stall=True)
     calls = tuple(background_task(f'b{index}') for index in range(5))
     parent = StepModel(calls, (), (background_task('b6'),))
-    service = background_runs(store, max_background=4)
+    report = mocker.AsyncMock(return_value='queued')
+    service = background_runs(store, max_background=4, report=report)
     agent = await child_agent(parent, child, store, background=service)
     conversation_id = ConversationId.new()
 
@@ -130,6 +131,7 @@ async def test_a_start_above_max_background_or_after_close_gets_a_tool_failure()
     assert 'has 4 active background tasks, the limit' in str(failure.content)
     assert (closed['b6'].outcome, 'Background tasks are closed.' in str(closed['b6'].content)) == ('failed', True)
     assert [record.state for record in await service.records(conversation_id)] == ['cancelled'] * 4
+    report.assert_not_awaited()
 
 
 async def test_a_single_cancel_of_the_parent_run_leaves_the_background_child_running() -> None:

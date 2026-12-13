@@ -144,15 +144,14 @@ class BackgroundChildRuns:
         return UsageTracker(limits=profile.limits, on_update=lambda _, delta: shared.add(delta))
 
     async def _run(self, child: BackgroundChild[Any], running: asyncio.Semaphore) -> None:
-        """A cancelled child sends no report, because the actor that cancelled it already knows."""
+        """A cancelled child sends a short report that starts no automatic run. `aclose` sends no reports."""
         in_background_child.set(True)
         await child.drive(running)
-        if child.state == 'cancelled':
+        if self._closed or self._report is None:
             return
 
-        parent = child.parent_conversation_id
-        delivery = 'dropped' if self._report is None else await self._report(parent, child.report())
-        if delivery == 'queued':
+        delivery = await self._report(child.parent_conversation_id, child.report())
+        if delivery == 'queued' and child.state != 'cancelled':
             child.publish(
                 'child_run.report_queued', ChildReportQueued(child_conversation_id=child.child_conversation_id)
             )

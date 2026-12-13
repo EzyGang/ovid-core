@@ -196,12 +196,16 @@ These tools exist only in the top-level run.
 When a background child ends, the service calls `report(parent_conversation_id, text)` one time.
 The text holds the ID, the profile, the outcome, the duration, the tokens and the first 4,096 characters of the output.
 When the output is longer, the text tells the model to call `task_collect` for the rest.
-A cancelled child sends no report, because the actor that cancelled it already knows.
+
+A cancelled child sends the short report `Background task <id> (<profile>) was cancelled.`, so the parent model knows that the child does not run.
+`aclose()` sends no reports.
 
 The core stdio server supplies the report:
 
 - An active run of the parent conversation gets the text as a follow-up, so the model reads it before the run ends.
-- Otherwise, the text goes into the pending queue of the conversation, and the service emits `child_run.report_queued`.
+- Otherwise, the text goes into the pending queue of the conversation.
+- For a child that ended by itself, the service then emits `child_run.report_queued`, so the application can start a run.
+- The report of a cancelled child emits no `child_run.report_queued`. The next run of the conversation sends it before its prompt.
 - A full queue of 32 items drops the text and logs a warning. `task_status` still shows the state.
 
 An application starts the next run with `AgentRunRequest(continue_pending=True, conversation_id=...)`.

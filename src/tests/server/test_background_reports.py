@@ -28,6 +28,7 @@ from tests.child_runs.child_helpers import (
     background_runs,
     background_task,
     child_agent,
+    child_conversation,
     next_event,
 )
 from tests.server.server_helpers import dependencies
@@ -129,6 +130,36 @@ async def test_a_child_that_ends_while_idle_queues_its_report_for_a_continue_pen
     assert (queued['request_id'], queued['event']['conversation_id']) == (None, str(stdio.conversation_id))
     assert report.startswith('Background task ') and report.endswith('child answer')
     assert empty['error']['code'] == 'nothing_pending'
+
+
+async def test_a_child_cancelled_while_idle_leaves_a_note_for_the_next_prompt_and_starts_no_run() -> None:
+    child = ChildModel(stall=True)
+    async with asyncio.timeout(10), _Stdio(StepModel((background_task(),)), child) as stdio:
+        child_id = child_conversation(stdio.conversation_id, 'b1')
+        stdio.prompt('r1')
+        await stdio.reply('r1', 'run_result')
+        await child.stalled.wait()
+        await stdio.service.cancel(child_id)
+        await stdio.frame(lambda frame: frame.get('event', {}).get('event') == 'child_run.finished')
+        stdio.prompt('r2')
+        await stdio.reply('r2', 'run_result')
+
+    assert _prompts(stdio.parent) == [f'Background task {child_id} (explore) was cancelled.', 'Go.']
+    assert not [frame for frame in stdio.frames if frame.get('event', {}).get('event') == 'child_run.report_queued']
+
+
+async def test_a_child_cancelled_during_the_parent_run_reaches_the_model_with_follow_up() -> None:
+    hold, child = asyncio.Event(), ChildModel(stall=True)
+    async with asyncio.timeout(10), _Stdio(StepModel((background_task(),), hold), child) as stdio:
+        child_id = child_conversation(stdio.conversation_id, 'b1')
+        stdio.prompt('r1')
+        await child.stalled.wait()
+        await stdio.service.cancel(child_id)
+        hold.set()
+        await stdio.reply('r1', 'run_result')
+
+    assert _prompts(stdio.parent) == [f'Background task {child_id} (explore) was cancelled.']
+    assert not [frame for frame in stdio.frames if frame.get('event', {}).get('event') == 'child_run.report_queued']
 
 
 async def test_follow_up_of_a_conversation_queues_while_the_run_ends_and_drops_a_full_queue(

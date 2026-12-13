@@ -199,6 +199,10 @@ class BackgroundChild[Deps]:
         return ChildRunResult(content=self.output, metadata=metadata.model_dump(mode='json'))
 
     def report(self) -> str:
+        name = f'Background task {self.run.conversation_id} ({self.run.profile.name})'
+        if self.state == 'cancelled':
+            return f'{name} was cancelled.'
+
         tokens = self.run.tracker.usage.total_tokens
         rest = (
             f'\n\nThe output has {len(self.output)} characters. Call task_collect with this ID for the rest.'
@@ -207,6 +211,6 @@ class BackgroundChild[Deps]:
         )
 
         return (
-            f'Background task {self.run.conversation_id} ({self.run.profile.name}) ended: {self.state} after '
+            f'{name} ended: {self.state} after '
             f'{self.duration_ms / 1_000:.1f} s and {tokens} tokens.\n\n{self.output[:PREVIEW_CHARS]}{rest}'
         )
