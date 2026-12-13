@@ -72,11 +72,14 @@ The parent history keeps this metadata, so the parent model can pass `child_conv
 
 ## Outcomes
 
+The outcomes are the run end values of the journal (`RunEndOutcome`), so a child result and a child journal use the same words.
+
 | Outcome | Cause | `content` |
 | --- | --- | --- |
 | `completed` | The child ended with an output | The child output |
 | `timeout` | The child did not end within `timeout_seconds`, or its run timeout ended it | The last child text |
-| `budget` | The child reached its `limits` | The limit message |
+| `usage_limit` | The child reached its `limits` | The limit message |
+| `context_overflow` | The child history did not fit in the context window of the model | The error message |
 | `failed` | The child raised another error | The error message |
 
 A background child also has the outcomes `started` and `cancelled`. See [Background child runs](#background-child-runs).
@@ -183,13 +186,17 @@ These tools exist only in the top-level run.
 
 ### States
 
+A state is `running` or a journal run end value.
+
 | State | Meaning |
 | --- | --- |
 | `running` | The child runs, or it waits for a free `max_running` slot |
-| `waiting_approval` | The child waits for an answer to its pending calls |
-| `completed`, `failed`, `timeout`, `budget` | The outcomes of a child run, as for a foreground child |
+| `deferred` | The child waits for an answer to its pending calls |
+| `completed`, `failed`, `timeout`, `usage_limit`, `context_overflow` | The outcomes of a child run, as for a foreground child |
 | `cancelled` | `task_cancel`, `cancel`, `cancel_all` or `aclose` cancelled the child |
-| `lost` | The journal of the child has an open run, and no task of this process runs the child |
+| `lost` | The journal of the child has no ended last run, and no task of this process runs the child |
+
+After a restart, the state of a child is the outcome of the last run in its journal, or `lost` when that run did not end.
 
 ### Reports
 
@@ -219,12 +226,12 @@ With an active run, the server returns `conversation_busy`.
 - `max_background` limits the running and waiting children of one parent conversation. One more start gets a tool failure.
 - Running background children and foreground children share the `max_running` slots of the capability. A waiting child holds no slot.
 - Each child keeps its profile limits and its profile timeout. The timeout counts only the time in the state `running`.
-- `background_limits` is one usage budget for each parent conversation for the life of the service. A child that reaches it ends with `budget`, and the next start gets a tool failure.
+- `background_limits` is one usage budget for each parent conversation for the life of the service. A child that reaches it ends with `usage_limit`, and the next start gets a tool failure.
 - A background child never gets the tools of the child run capability, so it cannot start a child.
 
 ### Approvals
 
-A background child that ends deferred moves to `waiting_approval`, and the service emits `child_run.deferred`.
+A background child that ends deferred moves to the state `deferred`, and the service emits `child_run.deferred`.
 The application answers the whole batch with `answer(child_conversation_id, approved=...)`.
 An approval resumes the child with every pending approval approved.
 A denial resumes the child with every pending approval denied, and the child continues.

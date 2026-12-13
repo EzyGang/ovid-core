@@ -6,6 +6,7 @@ from typing import Literal, Protocol
 from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt
 
 from ovid_core.agent_runtime import OvidAgent
+from ovid_core.journal import RunEndOutcome
 from ovid_core.models import BaseModel
 from ovid_core.persistence import ConversationJournalStore, DeferredToolRequestStore
 from ovid_core.policy import AgentUsageLimits
@@ -14,10 +15,8 @@ from ovid_core.tools.models import ToolResult
 from ovid_core.usage.models import Usage
 
 
-type ChildRunOutcome = Literal['completed', 'failed', 'timeout', 'budget', 'cancelled', 'started']
-type BackgroundChildState = Literal[
-    'running', 'waiting_approval', 'completed', 'failed', 'timeout', 'budget', 'cancelled', 'lost'
-]
+type ChildRunOutcome = RunEndOutcome | Literal['started']
+type BackgroundChildState = Literal['running'] | RunEndOutcome
 type ChildReportDelivery = Literal['delivered', 'queued', 'dropped']
 type ChildReport = Callable[[ConversationId, str], Awaitable[ChildReportDelivery]]
 

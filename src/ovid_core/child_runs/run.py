@@ -1,10 +1,10 @@
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from typing import Literal
 
 from ovid_core.child_runs.approvals import answered
 from ovid_core.child_runs.models import ChildProfile, ChildRunStore
-from ovid_core.errors import UsageLimitError
+from ovid_core.errors import ContextWindowError, UsageLimitError
+from ovid_core.journal import RunEndOutcome
 from ovid_core.runs import RunCoordinator
 from ovid_core.runtime.events import (
     AgentEvent,
@@ -21,8 +21,6 @@ from ovid_core.runtime.results import DeferredRunResult
 from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume
 from ovid_core.usage.tracking import UsageTracker
 
-
-type ChildRunEnd = Literal['completed', 'failed', 'timeout', 'budget']
 
 # The task tool of a child run sees the depth of that child, because the child runs in the task of the tool call.
 child_depth: ContextVar[int] = ContextVar('child_depth', default=0)
@@ -91,14 +89,16 @@ class ChildRun[Deps]:
 
     async def ended(
         self, segment: Awaitable[DeferredToolRequests | str]
-    ) -> tuple[ChildRunEnd, str] | DeferredToolRequests:
+    ) -> tuple[RunEndOutcome, str] | DeferredToolRequests:
         """Return the outcome and the output, or the pending calls that wait for an approval."""
         try:
             ended = await segment
         except TimeoutError:
             return 'timeout', ''.join(self.text)
+        except ContextWindowError as error:
+            return 'context_overflow', str(error)
         except UsageLimitError as error:
-            return 'budget', str(error)
+            return 'usage_limit', str(error)
         except Exception as error:
             return 'failed', str(error) or type(error).__name__
 

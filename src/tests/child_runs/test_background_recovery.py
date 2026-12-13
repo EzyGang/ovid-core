@@ -54,8 +54,8 @@ async def test_background_deferral_waits_for_one_answer_for_the_whole_batch(
     restarted = background_runs(store)
 
     assert [call.arguments for call in deferred.calls] == [{'value': 1}, {'value': 2}]
-    assert [record.state for record in await service.records(conversation_id)] == ['waiting_approval']
-    assert [record.state for record in await restarted.records(conversation_id)] == ['waiting_approval']
+    assert [record.state for record in await service.records(conversation_id)] == ['deferred']
+    assert [record.state for record in await restarted.records(conversation_id)] == ['deferred']
     assert await service.collect(conversation_id, child_id) is None
     assert await restarted.collect(conversation_id, child_id) is None
     with pytest.raises(BackgroundChildError):
@@ -101,7 +101,7 @@ async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the
     assert collected is not None and collected.content == 'child answer'
 
 
-async def test_background_limits_end_a_child_with_budget_and_refuse_the_next_start() -> None:
+async def test_background_limits_end_a_child_with_usage_limit_and_refuse_the_next_start() -> None:
     store, child = TranscriptStore(), ChildModel(('safe', {'value': 1}, 'c1'))
     parent = StepModel((background_task(),), (), (background_task('b2'),))
     service = background_runs(store, background_limits=AgentUsageLimits(requests=1))
@@ -114,7 +114,7 @@ async def test_background_limits_end_a_child_with_budget_and_refuse_the_next_sta
     await run_parent(agent, store, conversation_id)
 
     refused = tool_results(parent.requests[-1])['b2']
-    assert finished.outcome == 'budget'
+    assert finished.outcome == 'usage_limit'
     assert refused.outcome == 'failed'
     assert 'Background tasks of this conversation reached their limits' in str(refused.content)
 

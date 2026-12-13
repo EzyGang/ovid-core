@@ -6,6 +6,7 @@ from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentUsageLimits, InMemoryConversationStore
 from ovid_core.child_runs import ChildProfile, ChildRunCapability
+from ovid_core.errors import ContextWindowError
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId
 from tests.child_runs.child_helpers import (
@@ -23,14 +24,18 @@ from tests.support.deferred_consumer import ScriptedModel
 from tests.support.journal_consumer import TranscriptStore
 
 
-async def test_child_error_returns_the_failed_outcome(mocker: MockerFixture) -> None:
+@pytest.mark.parametrize(
+    ('error', 'outcome'),
+    [(RuntimeError('boom'), 'failed'), (ContextWindowError('The context window is full'), 'context_overflow')],
+)
+async def test_child_error_returns_its_journal_outcome(mocker: MockerFixture, error: Exception, outcome: str) -> None:
     store, parent, child = InMemoryConversationStore(), ScriptedModel(task()), ChildModel()
-    mocker.patch.object(child, 'stream', side_effect=RuntimeError('boom'))
+    mocker.patch.object(child, 'stream', side_effect=error)
     agent = await child_agent(parent, child, store)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert last_metadata(parent).outcome == 'failed'
+    assert last_metadata(parent).outcome == outcome
     assert last_return(parent).content
 
 

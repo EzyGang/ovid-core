@@ -1,12 +1,6 @@
 from dataclasses import dataclass
 
-from ovid_core.child_runs.models import (
-    BackgroundChildRecord,
-    BackgroundChildState,
-    ChildRunMetadata,
-    ChildRunResult,
-    ChildRunStore,
-)
+from ovid_core.child_runs.models import BackgroundChildRecord, ChildRunMetadata, ChildRunResult, ChildRunStore
 from ovid_core.journal import ConversationJournal, RunEndOutcome
 from ovid_core.messages.models import TextPart, ToolReturnPart, UserPromptPart
 from ovid_core.persistence import ConversationStore
@@ -14,18 +8,6 @@ from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.usage.models import Usage
 
 
-# CODE-13 makes one process the only writer of a session, so an open run without a task in this process is lost.
-_STATES: dict[RunEndOutcome | None, BackgroundChildState] = {
-    None: 'lost',
-    'lost': 'lost',
-    'deferred': 'waiting_approval',
-    'completed': 'completed',
-    'cancelled': 'cancelled',
-    'timeout': 'timeout',
-    'usage_limit': 'budget',
-    'failed': 'failed',
-    'context_overflow': 'failed',
-}
 _PROMPT_CHARS = 200
 
 
@@ -67,7 +49,7 @@ class RecoveredChild:
     async def result(self, store: ChildRunStore) -> ChildRunResult | None:
         journal = await store.load_journal(self.child_conversation_id)
         match _state(journal):
-            case 'running' | 'waiting_approval' | 'lost':
+            case 'deferred' | 'lost':
                 return None
             case outcome:
                 metadata = ChildRunMetadata(
@@ -113,8 +95,9 @@ async def recovered_children(
     return children
 
 
-def _state(journal: ConversationJournal) -> BackgroundChildState:
-    return _STATES[journal.runs[-1].outcome] if journal.runs else 'lost'
+def _state(journal: ConversationJournal) -> RunEndOutcome:
+    """The last journal outcome. An open run has no task in this process, so it is lost."""
+    return (journal.runs[-1].outcome if journal.runs else None) or 'lost'
 
 
 def _usage(journal: ConversationJournal) -> Usage:

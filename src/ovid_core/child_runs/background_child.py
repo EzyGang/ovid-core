@@ -2,7 +2,6 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Literal
 
 from ovid_core.child_runs.approvals import answered, child_approval
 from ovid_core.child_runs.models import (
@@ -16,6 +15,7 @@ from ovid_core.child_runs.models import (
     ChildRunStore,
 )
 from ovid_core.child_runs.run import ChildRun
+from ovid_core.journal import RunEndOutcome
 from ovid_core.models import BaseModel
 from ovid_core.runtime.events import AgentEvent, CapabilityEvent, ToolCallEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
@@ -23,8 +23,6 @@ from ovid_core.tools.base import ToolExecutionContext
 from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume
 from ovid_core.usage.tracking import UsageTracker
 
-
-type BackgroundChildEnd = Literal['completed', 'failed', 'timeout', 'budget', 'cancelled']
 
 PREVIEW_CHARS = 4_096
 _PROGRESS_SECONDS = 1.0
@@ -61,7 +59,7 @@ class BackgroundChild[Deps]:
         self.tool_call_id = context.tool_call_id
         self.prompt = prompt
         self.state: BackgroundChildState = 'running'
-        self.outcome: BackgroundChildEnd | None = None
+        self.outcome: RunEndOutcome | None = None
         self.output, self.tool_calls, self.duration_ms = '', 0, 0
         self.last_tool: str | None = None
         self.started_at = datetime.now(UTC)
@@ -76,7 +74,7 @@ class BackgroundChild[Deps]:
 
     @property
     def active(self) -> bool:
-        return self.state in ('running', 'waiting_approval')
+        return self.state in ('running', 'deferred')
 
     async def drive(self, running: asyncio.Semaphore) -> None:
         """Run the child until it ends. A cancellation ends the child with `cancelled`."""
@@ -100,7 +98,7 @@ class BackgroundChild[Deps]:
         self.publish('child_run.finished', finished)
         self.ended.set()
 
-    async def _outcome(self, running: asyncio.Semaphore) -> tuple[BackgroundChildEnd, str]:
+    async def _outcome(self, running: asyncio.Semaphore) -> tuple[RunEndOutcome, str]:
         prompt: str | None = self.prompt
         resume: DeferredToolResume | None = None
         while isinstance(ended := await self.run.ended(self._segment(running, prompt, resume)), DeferredToolRequests):
@@ -122,7 +120,7 @@ class BackgroundChild[Deps]:
                 self._running_seconds += monotonic() - began
 
     async def _approval(self, requests: DeferredToolRequests) -> DeferredToolResume:
-        self.state = 'waiting_approval'
+        self.state = 'deferred'
         approval = child_approval(requests, conversation_id=self.run.conversation_id, profile=self.run.profile.name)
         self.publish('child_run.deferred', approval)
         self.answer = asyncio.get_running_loop().create_future()

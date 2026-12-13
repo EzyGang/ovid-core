@@ -79,11 +79,11 @@ async def test_child_timeout_returns_the_last_child_text() -> None:
     assert (last_return(parent).content, last_metadata(parent).outcome) == ('child ', 'timeout')
 
 
-async def test_child_limits_return_the_budget_outcome() -> None:
+async def test_child_limits_return_the_usage_limit_outcome() -> None:
     store, parent = InMemoryConversationStore(), ScriptedModel(task())
     limits = AgentUsageLimits(requests=1)
     agent = await child_agent(parent, ChildModel(_SAFE), store, child_tools=(SafeTool(),), limits=limits)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert last_metadata(parent).outcome == 'budget'
+    assert last_metadata(parent).outcome == 'usage_limit'
