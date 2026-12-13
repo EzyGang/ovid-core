@@ -48,6 +48,9 @@ class RoutingFactory:
                 json_object_output=True,
                 image_output=False,
                 thinking=model_id == 'good',
+                native_web_search=model_id == 'good',
+                native_web_fetch=model_id == 'good',
+                image_input=model_id == 'good',
             ),
             runtime=runtime,
         )
@@ -86,6 +89,9 @@ async def test_exact_alias_candidates_and_routes_resolve_deterministically() -> 
     assert isinstance(route.handle._runtime, FallbackModel)
     assert not route.handle.capabilities.json_schema_output
     assert not route.handle.capabilities.thinking
+    shared = route.handle.capabilities
+    assert (shared.native_web_search, shared.native_web_fetch, shared.image_input) == (False, False, False)
+    assert exact.handle.capabilities.native_web_search
     assert "primary model is 'failing'" in route.explanation
     assert factory.builds == 2
 

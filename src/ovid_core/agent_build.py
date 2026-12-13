@@ -32,6 +32,9 @@ class AgentBuildContext(BaseModel):
     selected_model: str = Field(min_length=1)
     context_window: PositiveInt | None = None
     input_token_counting: bool = False
+    native_web_search: bool = False
+    native_web_fetch: bool = False
+    image_input: bool = True
     capabilities: tuple[AgentCapabilityDescriptor, ...]
     tools: tuple[AgentToolDescriptor, ...]
     toolsets: tuple[AgentToolsetDescriptor, ...]
@@ -84,6 +87,9 @@ def build_agent_context[Deps](
         selected_model=resolved.selected_model,
         context_window=resolved.handle.context_window,
         input_token_counting=resolved.handle.capabilities.input_token_counting,
+        native_web_search=resolved.handle.capabilities.native_web_search,
+        native_web_fetch=resolved.handle.capabilities.native_web_fetch,
+        image_input=resolved.handle.capabilities.image_input,
         capabilities=capability_descriptors,
         tools=tools,
         toolsets=toolsets,

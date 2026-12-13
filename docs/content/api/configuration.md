@@ -26,6 +26,7 @@ Import from `ovid_core.config`.
 | `aliases` | `tuple[str, ...]` | `()` | Additional names accepted by `ModelRouter`. |
 | `concurrency_limit` | `int \| None` | `None` | Per-model request concurrency. The minimum value is 1. |
 | `settings` | `dict[str, JsonValue]` | `{}` | Model settings that the adapter sends to Pydantic AI. |
+| `image_input` | `bool \| None` | `None` | Sets `ModelCapabilities.image_input`. `None` uses the model profile. Set it when the profile is wrong for a model. |
 
 Provider and model remain separate in configuration. `DefaultModelFactory` joins them only during model construction.
 

@@ -23,6 +23,18 @@ Domain code can identify it but cannot depend on Pydantic AI types.
 - `image_output`
 - `thinking`
 
+It also contains these optional booleans:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `input_token_counting` | `False` | The model class can count input tokens before a request. |
+| `native_web_search` | `False` | The provider runs a web search tool for this model. |
+| `native_web_fetch` | `False` | The provider runs a web fetch tool for this model. |
+| `image_input` | `True` | The model accepts image input. `ModelConfig.image_input` overrides the profile value. |
+
+`DefaultModelFactory` reads these values from the Pydantic AI model profile.
+A fallback route sets each value to `True` only when every candidate model sets it.
+
 `KnownModel(provider, model)` is one catalog entry returned by the default adapter's `known_models()`.
 
 ### `ModelHandle`
@@ -505,7 +517,7 @@ Preparation performs these actions:
 
 The context describes these values:
 
-- Selected model
+- Selected model and its `context_window`, `input_token_counting`, `native_web_search`, `native_web_fetch`, and `image_input` values
 - Capabilities
 - Static Ovid tools
 - Dynamic Ovid toolsets

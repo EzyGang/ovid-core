@@ -113,7 +113,7 @@ class CodexSubscriptionModelFactory:
             return ModelHandle(
                 model_id=model_id,
                 model_name=runtime.model_name,
-                capabilities=_capabilities(runtime),
+                capabilities=_capabilities(runtime, image_input=config.image_input),
                 runtime=runtime,
                 context_window=context_window,
             )

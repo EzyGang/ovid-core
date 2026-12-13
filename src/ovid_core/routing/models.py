@@ -21,6 +21,9 @@ class ModelCapabilities(BaseModel):
     image_output: bool
     thinking: bool
     input_token_counting: bool = False
+    native_web_search: bool = False
+    native_web_fetch: bool = False
+    image_input: bool = True
 
 
 class KnownModel(BaseModel):
