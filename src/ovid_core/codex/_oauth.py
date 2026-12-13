@@ -1,8 +1,9 @@
 import httpx2
 from pydantic import ValidationError
 
-from ovid_core.codex.models import CodexOAuthConfig, CodexTokens, _AuthorizationCodeExchangeRequest, _OAuthTokenResponse
+from ovid_core.codex.models import CodexOAuthConfig, CodexTokens, _OAuthTokenResponse
 from ovid_core.errors import CodexAuthError
+from ovid_core.oauth.models import AuthorizationCodeRequest
 
 
 _FORM_HEADERS = httpx2.Headers({'Content-Type': 'application/x-www-form-urlencoded'})
@@ -17,7 +18,7 @@ async def exchange_authorization_code(
     code_verifier: str,
 ) -> CodexTokens:
     try:
-        request = _AuthorizationCodeExchangeRequest(
+        request = AuthorizationCodeRequest(
             code=code,
             redirect_uri=redirect_uri,
             client_id=config.client_id,

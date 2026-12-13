@@ -1,5 +1,6 @@
 from ovid_core.adapters.pydantic_ai.agents import DefaultAgentCompiler as DefaultAgentCompiler
 from ovid_core.adapters.pydantic_ai.capabilities import pydantic_ai_capability as pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai.claude import ClaudeSubscriptionModelFactory as ClaudeSubscriptionModelFactory
 from ovid_core.adapters.pydantic_ai.codex import CodexSubscriptionModelFactory as CodexSubscriptionModelFactory
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect as resolve_effect
 from ovid_core.adapters.pydantic_ai.integrations import adapt_integration_capability as adapt_integration_capability

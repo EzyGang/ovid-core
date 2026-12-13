@@ -1,19 +1,13 @@
 import json
-import re
 from collections.abc import AsyncGenerator
 
 import httpx2
 
+from ovid_core.adapters.pydantic_ai._subscription import json_error_response, read_error_response, scrubbed
 from ovid_core.codex.auth import CodexAuth
 from ovid_core.codex.models import CodexTokens
 from ovid_core.codex.tokens import codex_account_id
 from ovid_core.models import BaseModel
-
-
-_KEPT_HEADERS = frozenset({'retry-after', 'retry-after-ms', 'x-request-id'})
-_KEPT_HEADER_PREFIX = 'x-ratelimit-'
-_SECRET = re.compile(r'(?i)\bbearer\s+[^\s"\',]+|\b(?:[\w-]+\.)?eyJ[\w-]+\.[\w-]+|\bsk-[\w-]+')
-_MAX_TEXT = 500
 
 
 class _CodexErrorDetail(BaseModel):
@@ -38,21 +32,10 @@ class _RedactingTransport(httpx2.AsyncBaseTransport):
         if response.status_code < 400:
             return response
 
-        content = await response.aread()
-        await response.aclose()
-        headers = {
-            key: value
-            for key, value in response.headers.items()
-            if key in _KEPT_HEADERS or key.startswith(_KEPT_HEADER_PREFIX)
-        }
+        content, headers = await read_error_response(response)
         body = _sanitized_body(content, status_code=response.status_code)
 
-        return httpx2.Response(
-            status_code=response.status_code,
-            content=body.model_dump_json(exclude_none=True),
-            headers={**headers, 'content-type': 'application/json'},
-            request=request,
-        )
+        return json_error_response(body, status_code=response.status_code, headers=headers, request=request)
 
     async def aclose(self) -> None:
         await self._wrapped.aclose()
@@ -74,15 +57,11 @@ def _sanitized_body(content: bytes, *, status_code: int) -> _CodexErrorBody:
 
     return _CodexErrorBody(
         error=_CodexErrorDetail(
-            code=_scrubbed(code) if isinstance(code, str) else None,
-            type=_scrubbed(error_type) if isinstance(error_type, str) else None,
-            message=_scrubbed(message) if isinstance(message, str) else fallback,
+            code=scrubbed(code) if isinstance(code, str) else None,
+            type=scrubbed(error_type) if isinstance(error_type, str) else None,
+            message=scrubbed(message) if isinstance(message, str) else fallback,
         )
     )
-
-
-def _scrubbed(text: str) -> str:
-    return _SECRET.sub('[redacted]', text)[:_MAX_TEXT]
 
 
 class _CodexHttpxAuth(httpx2.Auth):

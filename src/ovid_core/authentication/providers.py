@@ -1,11 +1,21 @@
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 
 import httpx2
 from pydantic import SecretStr
 
-from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory, available_api_key_model_options
+from ovid_core.adapters.pydantic_ai import (
+    ClaudeSubscriptionModelFactory,
+    CodexSubscriptionModelFactory,
+    available_api_key_model_options,
+)
 from ovid_core.authentication.api_key import APIKeyAuthenticationFlow
 from ovid_core.authentication.bindings import StoredAPIKeyBinding
+from ovid_core.authentication.claude import (
+    ClaudeCredentialBinding,
+    claude_browser_authentication_flow,
+    claude_code_authentication_flow,
+)
 from ovid_core.authentication.codex import (
     CodexBrowserAuthenticationFlow,
     CodexCredentialBinding,
@@ -13,13 +23,22 @@ from ovid_core.authentication.codex import (
 )
 from ovid_core.authentication.contracts import APIKeyCredentialBinding, CredentialStore
 from ovid_core.authentication.registry import ProviderDefinition, ProviderRegistry
+from ovid_core.claude import ClaudeAuth, ClaudeTokens
 from ovid_core.codex import CodexAuth, CodexTokens
 from ovid_core.routing import ModelProviderOption
 
 
 _CODEX_PROVIDER = 'codex-subscription'
+_CLAUDE_PROVIDER = 'claude-subscription'
 
 type APIKeyStoreFactory = Callable[[str], CredentialStore[SecretStr]]
+
+
+@dataclass(frozen=True, slots=True)
+class ClaudeProviderParts:
+    auth: ClaudeAuth
+    store: CredentialStore[ClaudeTokens]
+    model_factory: ClaudeSubscriptionModelFactory
 
 
 def default_provider_registry(
@@ -31,6 +50,7 @@ def default_provider_registry(
     model_factory: CodexSubscriptionModelFactory,
     excluded_provider_ids: Collection[str] = frozenset(),
     custom_definitions: Sequence[ProviderDefinition] = (),
+    claude: ClaudeProviderParts | None = None,
 ) -> ProviderRegistry:
     excluded = frozenset(excluded_provider_ids)
     api_key_definitions = tuple(
@@ -42,6 +62,14 @@ def default_provider_registry(
         if options.value not in excluded
     )
     defaults = api_key_definitions
+    if claude is not None and _CLAUDE_PROVIDER not in excluded:
+        claude_definition = claude_subscription_provider_definition(
+            auth=claude.auth,
+            store=claude.store,
+            http_client=http_client,
+            model_factory=claude.model_factory,
+        )
+        defaults = (claude_definition, *defaults)
     if _CODEX_PROVIDER not in excluded:
         codex = codex_subscription_provider_definition(
             auth=codex_auth,
@@ -91,6 +119,25 @@ def codex_subscription_provider_definition(
             CodexDeviceAuthenticationFlow(auth=auth),
         ),
         credentials=binding,
+        load_models=model_factory.provider_options,
+    )
+
+
+def claude_subscription_provider_definition(
+    *,
+    auth: ClaudeAuth,
+    store: CredentialStore[ClaudeTokens],
+    http_client: httpx2.AsyncClient,
+    model_factory: ClaudeSubscriptionModelFactory,
+) -> ProviderDefinition:
+    return ProviderDefinition(
+        id=_CLAUDE_PROVIDER,
+        label='Claude subscription',
+        flows=(
+            claude_browser_authentication_flow(auth=auth, http_client=http_client),
+            claude_code_authentication_flow(auth=auth),
+        ),
+        credentials=ClaudeCredentialBinding(auth=auth, store=store),
         load_models=model_factory.provider_options,
     )
 

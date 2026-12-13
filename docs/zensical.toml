@@ -45,6 +45,7 @@ nav = [
     { "Child runs" = "api/child_runs.md" },
     { "Persistence" = "api/persistence.md" },
     { "Codex subscription" = "api/codex.md" },
+    { "Claude subscription" = "api/claude.md" },
     { "Servers and transports" = "api/server.md" },
     { "Pydantic AI adapters" = "api/adapters.md" },
     { "Errors" = "api/errors.md" },

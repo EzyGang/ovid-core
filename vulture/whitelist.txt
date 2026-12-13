@@ -173,7 +173,8 @@ _.submit
 _.model_options
 input_kind
 optional
-manual_callback
+manual_input
+refresh_expires_at
 stage
 TodoCounts.total
 TodoCounts.actionable

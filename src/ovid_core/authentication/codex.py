@@ -10,8 +10,8 @@ from ovid_core.authentication.models import (
     BrowserAuthorizationAuthenticationInteraction,
     CompletedAuthenticationInteraction,
     DeviceAuthorizationAuthenticationInteraction,
-    FailedAuthenticationInteraction,
 )
+from ovid_core.authentication.oauth import cancel_login, deliver_callback, task_interaction
 from ovid_core.codex import CodexAuth, CodexBrowserLogin, CodexDeviceLogin, CodexTokens
 from ovid_core.errors import AuthenticationError, CodexAuthError
 
@@ -67,28 +67,31 @@ class _CodexBrowserAuthenticationSession:
         self._pending = (_redirect_uri(login.authorization_url), task)
         return BrowserAuthorizationAuthenticationInteraction(
             url=login.authorization_url,
-            manual_callback=True,
+            manual_input='callback_url',
         )
 
     async def poll(self) -> AuthenticationInteraction | None:
         task = None if self._pending is None else self._pending[1]
-        return _task_interaction(task)
+        return task_interaction(task)
 
     async def submit(self, value: SecretStr) -> AuthenticationInteraction:
         pending = self._pending
         if pending is None:
             raise AuthenticationError('Authentication session is not waiting for input')
         redirect_uri, task = pending
-        callback_url = value.get_secret_value()
-        _validate_callback_url(callback_url, redirect_uri)
-        response = await self._http_client.get(callback_url)
+        response = await deliver_callback(
+            http_client=self._http_client,
+            callback_url=value.get_secret_value(),
+            redirect_uri=redirect_uri,
+            errors=self._auth._errors,
+        )
         if response.status_code != 200:
             raise AuthenticationError('Codex browser callback was rejected')
         await task
         return CompletedAuthenticationInteraction()
 
     async def cancel(self) -> None:
-        await _cancel_login(self._login, None if self._pending is None else self._pending[1])
+        await cancel_login(self._login, None if self._pending is None else self._pending[1])
 
 
 class _CodexDeviceAuthenticationSession:
@@ -109,36 +112,13 @@ class _CodexDeviceAuthenticationSession:
         )
 
     async def poll(self) -> AuthenticationInteraction | None:
-        return _task_interaction(self._task)
+        return task_interaction(self._task)
 
     async def submit(self, value: SecretStr) -> AuthenticationInteraction:
         raise AuthenticationError('Device authentication does not accept input')
 
     async def cancel(self) -> None:
-        await _cancel_login(self._login, self._task)
-
-
-def _task_interaction(task: asyncio.Task[None] | None) -> AuthenticationInteraction | None:
-    if task is None or not task.done():
-        return None
-    if task.cancelled():
-        return FailedAuthenticationInteraction(reason='cancelled')
-    if task.exception() is not None:
-        return FailedAuthenticationInteraction(reason='provider_error')
-    return CompletedAuthenticationInteraction()
-
-
-async def _cancel_login(
-    login: CodexBrowserLogin | CodexDeviceLogin | None,
-    task: asyncio.Task[None] | None,
-) -> None:
-    if login is not None:
-        await login.cancel()
-    if task is not None:
-        try:
-            await task
-        except CodexAuthError:
-            return
+        await cancel_login(self._login, self._task)
 
 
 def _redirect_uri(authorization_url: str) -> str:
@@ -146,16 +126,3 @@ def _redirect_uri(authorization_url: str) -> str:
     if not values or not values[0]:
         raise CodexAuthError('Codex browser login did not provide a callback address')
     return values[0]
-
-
-def _validate_callback_url(callback_url: str, redirect_uri: str) -> None:
-    callback = urlsplit(callback_url)
-    expected = urlsplit(redirect_uri)
-    if (
-        callback.scheme != expected.scheme
-        or callback.netloc != expected.netloc
-        or callback.path != expected.path
-        or not callback.query
-        or callback.fragment
-    ):
-        raise CodexAuthError('Codex callback URL does not match the pending login')

@@ -1,198 +1,88 @@
 from __future__ import annotations
 
 import asyncio
-from types import TracebackType
-from typing import Self
+from urllib.parse import urlencode
 
-import httpx2
-
-from ovid_core.codex._browser import BrowserCallbackServer
 from ovid_core.codex._device import _DeviceAuthorization, _DeviceLoginFlow
-from ovid_core.codex._login import _CodexLogin
 from ovid_core.codex._oauth import exchange_authorization_code
 from ovid_core.codex.keyring import KeyringCodexTokenStore
 from ovid_core.codex.models import CodexOAuthConfig, CodexTokens
-from ovid_core.codex.tokens import CodexTokenStore, MemoryCodexTokenStore, _CodexTokenManager
+from ovid_core.codex.tokens import CODEX_ERRORS, codex_expires_soon, refresh_codex_tokens
 from ovid_core.errors import CodexAuthError
+from ovid_core.oauth.login import BrowserLogin, OAuthLogin
+from ovid_core.oauth.pkce import PkceSecrets
+from ovid_core.oauth.service import OAuthService
 
 
-class CodexAuth:
-    def __init__(
-        self,
-        *,
-        store: CodexTokenStore,
-        http_client: httpx2.AsyncClient | None = None,
-        config: CodexOAuthConfig | None = None,
-    ) -> None:
-        self._config = config or CodexOAuthConfig()
-        self._client = http_client or httpx2.AsyncClient()
-        self._owns_client = http_client is None
-        self._tokens = _CodexTokenManager(store=store, http_client=self._client, config=self._config)
-        self._login: CodexBrowserLogin | CodexDeviceLogin | None = None
-        self._login_lock = asyncio.Lock()
-        self._active = False
-        self._closed = False
+_SCOPE = 'openid profile email offline_access api.connectors.read api.connectors.invoke'
 
-    @classmethod
-    def persistent(
-        cls,
-        *,
-        http_client: httpx2.AsyncClient | None = None,
-        config: CodexOAuthConfig | None = None,
-        service: str = 'ovid-core.codex',
-        account: str = 'default',
-    ) -> Self:
-        return cls(
-            store=KeyringCodexTokenStore(service=service, account=account),
-            http_client=http_client,
-            config=config,
-        )
 
-    @classmethod
-    def ephemeral(
-        cls, *, http_client: httpx2.AsyncClient | None = None, config: CodexOAuthConfig | None = None
-    ) -> Self:
-        return cls(store=MemoryCodexTokenStore(), http_client=http_client, config=config)
-
-    @property
-    def config(self) -> CodexOAuthConfig:
-        return self._config
-
-    async def __aenter__(self) -> Self:
-        if self._closed:
-            raise CodexAuthError('Codex authentication service is closed')
-        if self._active:
-            raise CodexAuthError('Codex authentication service is already active')
-
-        self._active = True
-
-        return self
-
-    async def __aexit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc_value: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> None:
-        try:
-            login = self._login
-            if login is not None:
-                await login.cancel()
-        finally:
-            self._active = False
-            self._closed = True
-            if self._owns_client:
-                await self._client.aclose()
+class CodexAuth(OAuthService[CodexTokens, CodexOAuthConfig]):
+    _errors = CODEX_ERRORS
+    _keyring_service = 'ovid-core.codex'
 
     async def start_browser_login(self) -> CodexBrowserLogin:
-        async with self._login_lock:
-            self._ensure_login_available()
-            revision = (await self._tokens.snapshot()).revision
-            callback = await BrowserCallbackServer.start(config=self._config)
-            login = CodexBrowserLogin(auth=self, callback=callback, expected_revision=revision)
-            self._login = login
-
-            return login
+        return await self._start_browser_login(
+            CodexBrowserLogin, callback_path='/auth/callback', reject_state_mismatch=False
+        )
 
     async def start_device_login(self) -> CodexDeviceLogin:
-        async with self._login_lock:
-            self._ensure_login_available()
-            revision = (await self._tokens.snapshot()).revision
+        async def create(revision: int) -> CodexDeviceLogin:
             flow = _DeviceLoginFlow(http_client=self._client, config=self._config)
             try:
                 async with asyncio.timeout(self._config.login_timeout_seconds):
                     authorization = await flow.start()
             except TimeoutError:
                 raise CodexAuthError('Codex device authorization timed out') from None
-            login = CodexDeviceLogin(auth=self, flow=flow, authorization=authorization, expected_revision=revision)
-            self._login = login
+            return CodexDeviceLogin(auth=self, flow=flow, authorization=authorization, expected_revision=revision)
 
-            return login
+        return await self._start_login(create)
 
-    async def logout(self) -> None:
-        self._ensure_active()
-        await self._tokens.logout()
+    @classmethod
+    def _default_config(cls) -> CodexOAuthConfig:
+        return CodexOAuthConfig()
 
-    async def _request_tokens(self, *, force_refresh: bool = False) -> CodexTokens:
-        self._ensure_active()
+    @classmethod
+    def _keyring_store(cls, *, service: str, account: str) -> KeyringCodexTokenStore:
+        return KeyringCodexTokenStore(service=service, account=account)
 
-        return await self._tokens.tokens(force_refresh=force_refresh)
+    def _authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str:
+        query = urlencode(
+            {
+                'response_type': 'code',
+                'client_id': self._config.client_id,
+                'redirect_uri': redirect_uri,
+                'scope': _SCOPE,
+                'code_challenge': pkce.code_challenge,
+                'code_challenge_method': 'S256',
+                'id_token_add_organizations': 'true',
+                'codex_cli_simplified_flow': 'true',
+                'state': pkce.state,
+                'originator': 'ovid_core',
+            }
+        )
 
-    async def _credential_revision(self) -> int:
-        self._ensure_active()
-        return (await self._tokens.snapshot()).revision
+        return f'{self._config.issuer.rstrip("/")}/oauth/authorize?{query}'
 
-    async def _save(self, tokens: CodexTokens, login: _CodexLogin) -> None:
-        self._ensure_active()
-        if login._cancelled or self._login is not login:
-            raise CodexAuthError('Codex login was cancelled')
-        await self._tokens.save(expected_revision=login._expected_revision, tokens=tokens)
+    async def _exchange_code(self, *, code: str, redirect_uri: str, pkce: PkceSecrets) -> CodexTokens:
+        verifier = pkce.code_verifier
 
-    async def _release(self) -> None:
-        async with self._login_lock:
-            self._login = None
+        return await exchange_authorization_code(
+            http_client=self._client, config=self._config, code=code, redirect_uri=redirect_uri, code_verifier=verifier
+        )
 
-    def _ensure_login_available(self) -> None:
-        self._ensure_active()
-        if self._login is not None:
-            raise CodexAuthError('A Codex login is already in progress')
+    async def _refresh_tokens(self, tokens: CodexTokens) -> CodexTokens:
+        return await refresh_codex_tokens(http_client=self._client, config=self._config, tokens=tokens)
 
-    def _ensure_active(self) -> None:
-        if not self._active:
-            raise CodexAuthError('Codex authentication service is not active')
-
-
-class CodexBrowserLogin(_CodexLogin):
-    def __init__(self, *, auth: CodexAuth, callback: BrowserCallbackServer, expected_revision: int) -> None:
-        super().__init__(auth=auth, expected_revision=expected_revision)
-        self._callback = callback
-
-    @property
-    def authorization_url(self) -> str:
-        return self._callback.authorization_url
-
-    async def wait(self) -> None:
-        self._begin_wait()
-        submission = None
-        try:
-            async with asyncio.timeout(self._auth._config.login_timeout_seconds):
-                submission = await self._callback.next_submission()
-                tokens = await exchange_authorization_code(
-                    http_client=self._auth._client,
-                    config=self._auth._config,
-                    code=submission.code,
-                    redirect_uri=self._callback.redirect_uri,
-                    code_verifier=self._callback.code_verifier,
-                )
-                await self._auth._save(tokens, self)
-            submission.finish(success=True)
-        except TimeoutError:
-            if submission is not None:
-                submission.finish(success=False)
-            raise CodexAuthError('Codex browser login timed out') from None
-        except asyncio.CancelledError:
-            if self._cancelled:
-                raise CodexAuthError('Codex login was cancelled') from None
-            raise
-        except Exception:
-            if submission is not None:
-                submission.finish(success=False)
-            raise
-        finally:
-            await self._finish()
-
-    async def _finish(self) -> None:
-        if self._finished:
-            return
-
-        self._finished = True
-        try:
-            await self._callback.close()
-        finally:
-            await self._auth._release()
+    def _expires_soon(self, tokens: CodexTokens) -> bool:
+        return codex_expires_soon(tokens.access_token, self._config.refresh_window_seconds)
 
 
-class CodexDeviceLogin(_CodexLogin):
+class CodexBrowserLogin(BrowserLogin[CodexTokens]):
+    pass
+
+
+class CodexDeviceLogin(OAuthLogin):
     def __init__(
         self,
         *,
