@@ -7,18 +7,16 @@ from ovid_core.capabilities.output_limits import OutputLimitBand, ToolOutputLimi
 
 
 def adapt_tool_output_limits_capability[Deps](source: ToolOutputLimitsCapability[Deps]) -> AbstractCapability[Deps]:
-    # The default WorkspaceOverflowStore needs a Pydantic AI workspace, and Ovid attaches none.
     return ToolOutputLimits[Deps](
-        bands=_bands(source.bands),
-        per_tool={name: _bands(bands) for name, bands in source.per_tool.items()},
+        bands=_get_bands(source.bands),
+        per_tool={name: _get_bands(bands) for name, bands in source.per_tool.items()},
         store=LocalFileOverflowStore(base_dir=source.spill_dir, cleanup_after=source.cleanup_after),
         id=source.id,
         description=source.description,
     )
 
 
-def _bands(bands: Sequence[OutputLimitBand]) -> list[Band]:
-    # A spill falls back to a truncation when the store rejects the write.
+def _get_bands(bands: Sequence[OutputLimitBand]) -> list[Band]:
     return [
         Band(over=band.over, action=Spill(then=Truncate()) if band.action == 'spill' else Truncate()) for band in bands
     ]

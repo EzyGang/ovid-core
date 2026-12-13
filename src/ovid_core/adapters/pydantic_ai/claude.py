@@ -16,7 +16,7 @@ from pydantic_ai.settings import ModelSettings
 
 from ovid_core.adapters.pydantic_ai._claude_http import SESSION_HEADER, _ClaudeHttpxAuth, _ClaudeTransport, error_code
 from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, subscription_provider_option
-from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _capabilities, _context_window, known_models
+from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _context_window, _get_capabilities, known_models
 from ovid_core.claude.auth import ClaudeAuth
 from ovid_core.claude.identity import ClaudeCodeIdentity
 from ovid_core.config.models import ModelConfig
@@ -85,7 +85,7 @@ class ClaudeSubscriptionModelFactory:
         return ModelHandle(
             model_id=model_id,
             model_name=runtime.model_name,
-            capabilities=_capabilities(runtime, image_input=config.image_input),
+            capabilities=_get_capabilities(runtime, image_input=config.image_input),
             runtime=runtime,
             context_window=_context_window(runtime),
         )

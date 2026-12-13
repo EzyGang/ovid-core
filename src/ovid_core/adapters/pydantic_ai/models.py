@@ -42,7 +42,7 @@ class DefaultModelFactory:
             handle = ModelHandle(
                 model_id=model_id,
                 model_name=runtime.model_name,
-                capabilities=_capabilities(runtime, image_input=config.image_input),
+                capabilities=_get_capabilities(runtime, image_input=config.image_input),
                 runtime=runtime,
                 context_window=context_window,
             )
@@ -171,7 +171,7 @@ def _context_window(runtime: Model) -> int | None:
         return None
 
 
-def _capabilities(runtime: Model, *, image_input: bool | None) -> ModelCapabilities:
+def _get_capabilities(runtime: Model, *, image_input: bool | None) -> ModelCapabilities:
     profile = runtime.profile
     native_tools = profile.get('supported_native_tools', frozenset())
 

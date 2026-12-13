@@ -233,7 +233,9 @@ A format result is always immutable.
 `ovid_core.read.images.ImageFormatHandler` renders PNG, JPEG, GIF, and WebP images.
 Its ID is `ovid_core.image`.
 A read returns the text `<url> (<width>x<height>)`, one `BinaryContent` file with the image bytes, and `width` and `height` in the resource metadata.
-The handler reads the size from the image header and needs no image library.
+The handler uses Pillow to read the type and size from the image header. It does not decode the pixels.
+Install the `images` extra to use it, for example `ovid-core[images]`.
+`matches` needs the first 16 bytes of the content, so `sniff_bytes` is 16.
 An image whose header it cannot read gives `damaged` diagnostic text.
 The router drops a file over `ResourceLimits.file_bytes`, so the model receives only the text for a large image.
 Mount the handler only when the model accepts images, for example when `AgentBuildContext.image_input` is `True`.

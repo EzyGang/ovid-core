@@ -1,6 +1,7 @@
-import struct
+from io import BytesIO
 
 import pytest
+from PIL import Image
 from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -12,49 +13,45 @@ from tests.support.agent_helpers import RuntimeFactory
 from tests.support.resource_consumer import FakeFiles, HandlerCapability, read_definition
 
 
-_PNG = b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>II', 3, 2) + b'\x08\x02\x00\x00\x00'
-_JPEG = b'\xff\xd8\xff\xe0' + struct.pack('>H', 4) + b'JF' + b'\xff\xc0' + struct.pack('>HBHH', 11, 8, 5, 7)
-_WEBP = b'RIFF\x00\x00\x00\x00WEBP'
+def _image(fmt: str, size: tuple[int, int] = (3, 2)) -> bytes:
+    buffer = BytesIO()
+    Image.new('RGB', size).save(buffer, fmt)
+    return buffer.getvalue()
+
+
+_PNG = _image('PNG')
 
 
 @pytest.mark.parametrize(
-    ('data', 'expected'),
-    (
-        (_PNG, ImageInfo(media_type='image/png', width=3, height=2)),
-        (_JPEG, ImageInfo(media_type='image/jpeg', width=7, height=5)),
-        (b'GIF89a' + struct.pack('<HH', 4, 6), ImageInfo(media_type='image/gif', width=4, height=6)),
-        (
-            _WEBP + b'VP8X\x0a\x00\x00\x00\x00\x00\x00\x00' + (299).to_bytes(3, 'little') + (149).to_bytes(3, 'little'),
-            ImageInfo(media_type='image/webp', width=300, height=150),
-        ),
-        (
-            _WEBP + b'VP8L\x05\x00\x00\x00\x2f' + struct.pack('<I', 9 | 19 << 14),
-            ImageInfo(media_type='image/webp', width=10, height=20),
-        ),
-        (
-            _WEBP + b'VP8 \x0a\x00\x00\x00\x00\x00\x00\x9d\x01\x2a' + struct.pack('<HH', 640, 480),
-            ImageInfo(media_type='image/webp', width=640, height=480),
-        ),
-    ),
+    ('fmt', 'media_type'),
+    (('PNG', 'image/png'), ('JPEG', 'image/jpeg'), ('GIF', 'image/gif'), ('WEBP', 'image/webp')),
 )
-def test_inspect_image_reads_the_type_and_size_from_the_header(data: bytes, expected: ImageInfo) -> None:
-    assert inspect_image(data) == expected
-    assert ImageFormatHandler().matches(data[:12])
+def test_inspect_image_reads_the_type_and_size_from_the_header(fmt: str, media_type: str) -> None:
+    data = _image(fmt, (7, 5))
+    handler = ImageFormatHandler()
+
+    assert inspect_image(data) == ImageInfo(media_type=media_type, width=7, height=5)
+    assert handler.matches(data[: handler.sniff_bytes])
 
 
 @pytest.mark.parametrize(
     'data',
     (
+        b'',
         b'plain text',
-        b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIDAT',
-        b'GIF89a\x01',
-        b'\xff\xd8\xff\xe0\x00\x04JF\x00\xc0\x00\x11',
-        b'\xff\xd8\xff',
-        _WEBP + b'ALPH',
+        _PNG[:20],
+        _image('JPEG')[:12],
+        _image('GIF')[:8],
+        _image('WEBP')[:20],
+        _image('BMP'),
     ),
 )
 def test_inspect_image_gives_none_for_an_unreadable_header(data: bytes) -> None:
     assert inspect_image(data) is None
+
+
+def test_the_handler_does_not_match_an_image_format_that_ovid_does_not_accept() -> None:
+    assert not ImageFormatHandler().matches(_image('BMP')[:16])
 
 
 async def test_an_extended_image_capability_returns_the_image_of_a_read_to_the_model() -> None:
