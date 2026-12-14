@@ -64,7 +64,7 @@ class ToolReturnData(BaseModel):
     tool_name: str = Field(min_length=1)
     content: JsonValue
     tool_call_id: str = Field(min_length=1)
-    outcome: Literal['success', 'failed', 'denied', 'interrupted', 'retried'] = 'success'
+    outcome: Literal['success', 'failed', 'denied', 'interrupted', 'retried', 'skipped'] = 'success'
     metadata: JsonValue = None
 
 
@@ -97,7 +97,7 @@ class CapabilityLoadReturnPart(BaseModel):
     message: str | None = None
     instructions: str | None = None
     tool_call_id: str = Field(min_length=1)
-    outcome: Literal['success', 'failed', 'denied', 'interrupted', 'retried'] = 'success'
+    outcome: Literal['success', 'failed', 'denied', 'interrupted', 'retried', 'skipped'] = 'success'
 
 
 class RetryPromptPart(BaseModel):

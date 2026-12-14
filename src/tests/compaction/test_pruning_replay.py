@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pydantic_ai.capabilities import CompactionThreshold
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.profiles import ModelProfile
@@ -147,7 +148,8 @@ async def test_pruning_sends_fewer_tokens_than_no_pruning_and_rewrites_less_than
 
     harness = (
         wrap_pydantic_ai_capability(DeduplicateFileReads[None](file_key=get_file_key)),
-        wrap_pydantic_ai_capability(ClearToolResults[None](max_tokens=WINDOW // 2)),
+        wrap_pydantic_ai_capability(ClearToolResults[None]()),
+        wrap_pydantic_ai_capability(CompactionThreshold(tokens=WINDOW // 2)),
     )
     pruning = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
 

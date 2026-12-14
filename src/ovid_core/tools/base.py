@@ -120,10 +120,10 @@ class BaseToolset[Deps](ABC):
             approval=approval if approval is not None else self.approval,
         )
 
-    async def prepare_for_run(self, context: RunContext[Deps]) -> Self:
+    async def prepare_for_run(self, context: RunContext[Deps]) -> BaseToolset[Deps]:
         return self
 
-    async def prepare_for_step(self, context: RunContext[Deps]) -> Self:
+    async def prepare_for_step(self, context: RunContext[Deps]) -> BaseToolset[Deps]:
         return self
 
     async def __aenter__(self) -> Self:

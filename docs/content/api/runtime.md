@@ -24,9 +24,10 @@ Import from `ovid_core.messages`. `MessagePart` is a Pydantic discriminated unio
 | `AppEntryPart` | non-empty `entry_type`, JSON `data=None` | request |
 
 `ToolArguments = str | dict[str, JsonValue] | None`.
-Tool and capability outcomes are one of `success`, `failed`, `denied`, `interrupted`, or `retried`.
+Tool and capability outcomes are one of `success`, `failed`, `denied`, `interrupted`, `retried`, or `skipped`.
 The `retried` outcome tells the model to make the tool call again.
 The content of a `retried` return is the feedback for the model.
+The `skipped` outcome tells the model that the run did not execute the tool call, because the run already had its final result.
 
 `metadata` holds the data that a tool returns for the application and not for the model.
 The adapter never sends it to the model.
@@ -164,7 +165,7 @@ The payload shape belongs to Pydantic AI and can change with a Pydantic AI relea
 | `system-prompt`, `user-prompt`, `compaction` | A part with data that the typed Ovid part does not hold, such as a request scope, a cache point, or metadata. |
 
 A response part becomes an `OpaqueResponsePart` when Ovid Core has no typed part for its kind.
-In Pydantic AI 2.71, that kind is `speech`.
+In Pydantic AI 2.81, that kind is `speech`.
 A response part kind from a later Pydantic AI release also becomes an `OpaqueResponsePart`.
 
 A part also becomes an opaque part when the typed part does not accept its value.

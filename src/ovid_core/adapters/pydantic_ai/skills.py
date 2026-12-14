@@ -29,6 +29,7 @@ def adapt_skills_capability(source: SkillsCapability[Any]) -> AbstractCapability
             config.directories,
             include=config.include,
             duplicate_names='keep_first',
+            missing_directories='error',
             workspace=libraries,
         )
     else:
@@ -36,6 +37,7 @@ def adapt_skills_capability(source: SkillsCapability[Any]) -> AbstractCapability
             config.directories,
             exclude=config.exclude,
             duplicate_names='keep_first',
+            missing_directories='error',
             workspace=libraries,
         )
     skills.id = source.id

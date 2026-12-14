@@ -60,7 +60,7 @@ For example, an application can list the files that the replaced messages read o
 Before each model request, the capability estimates the size of the history.
 When the size is larger than the trigger, it replaces the older messages with one summary message before the request.
 The summary is a request `CompactionPart`. The harness marks it with metadata, so the Ovid history holds it as an `OpaqueRequestPart` with `part_kind='compaction'`.
-The harness also keeps the first user message in front of the summary.
+The summary also replaces the first user message.
 
 The capability emits two capability events into the run event stream:
 
@@ -72,6 +72,13 @@ The capability emits two capability events into the run event stream:
 The summary run has its own usage.
 The run result usage and the run usage limits do not include it, because the result usage is the sum of the usage of the run messages.
 Read the summary usage from the `compaction.completed` event.
+
+A compaction does not always change the history.
+When the history has no messages older than the kept messages, the history stays the same.
+When the summary request fails, the run continues and the model request contains the full history.
+The run does not raise an error for the failed summary.
+In both cases, `compaction.completed` has the same `tokens` value as `compaction.started`, and the history contains no summary.
+The harness records a failed summary on its `compact_messages` trace span with `compaction.skipped` set to `summary_failed`.
 
 `RunResult.history` keeps the messages with app entries.
 The app entries of the replaced messages go directly before the summary message, in their original order.

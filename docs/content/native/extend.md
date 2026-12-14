@@ -148,7 +148,7 @@ A Rust extension is a PyO3 extension module that uses the workspace of a native 
 | --- | --- |
 | `ovid-native-core` | `Workspace`, path containment, scans, the observation ledger, and `WorkControl`. It does not use PyO3. |
 | `ovid-native-process` | Process scopes, pseudoterminals, and orphan cleanup |
-| `ovid-native-ext` | The capsule ABI and `BorrowedWorkspace`, the safe access to the workspace of a session. It uses PyO3 0.29 with `abi3-py314`. |
+| `ovid-native-ext` | The capsule ABI and `BorrowedWorkspace`, the safe access to the workspace of a session. It uses PyO3 0.30 with `abi3-py314`. |
 
 A `Workspace` that you open with `ovid-native-core` has its own state. To share the state of a session, use `BorrowedWorkspace`. You can use the path functions of `ovid-native-core`, such as `normalize_relative`, with both.
 

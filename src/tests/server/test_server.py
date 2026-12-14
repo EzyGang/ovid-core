@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import cast
 
@@ -244,7 +244,7 @@ async def test_server_delivers_persisted_result_without_optional_completion_even
         run_id: RunId,
         journal: RunJournal | None,
         pending: PendingContent | None,
-    ) -> AsyncIterator[AgentStream[str]]:
+    ) -> AsyncGenerator[AgentStream[str]]:
         async with original_stream(
             prompt,
             resume=resume,

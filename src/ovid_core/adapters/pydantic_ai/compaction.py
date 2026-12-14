@@ -4,10 +4,19 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic_ai import CapabilityEvent, RunContext
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import CompactionPart, ModelMessage
-from pydantic_ai.usage import RunUsage
-from pydantic_ai_harness.compaction import SummarizingCompaction, compact_now, estimate_token_count
+from pydantic_ai.capabilities import AbstractCapability, CompactionRequest
+from pydantic_ai.capabilities import CompactionResult as PydanticCompactionResult
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.usage import RequestUsage, RunUsage
+from pydantic_ai_harness.compaction import (
+    DEFAULT_CONTEXT_WINDOW,
+    SummarizingCompaction,
+    compact_now,
+    estimate_context_tokens,
+    estimate_token_count,
+    resolve_context_window,
+)
 
 from ovid_core.adapters.pydantic_ai.messages import (
     convert_message_from_pydantic,
@@ -41,36 +50,66 @@ class CompactionCompletedEvent(CapabilityEvent, namespace='compaction', name='co
 class OvidSummarizingCompaction[Deps](SummarizingCompaction[Deps]):
     """Summarize with a model of the Ovid model factory, and add the text of the augmenters to the summary.
 
+    The capability requests its own compaction when the request is larger than the trigger.
     In a run, the summary run has its own usage, and the `compaction.completed` event reports it.
     The run result usage holds only the usage of the run messages.
     """
 
     summarizer: ModelHandle | None = None
     augmenters: tuple[SummaryAugmenter, ...] = ()
+    trigger_tokens: int | None = None
+    trigger_ratio: float = 1.0
+    context_window: int | None = None
     in_run: bool = True
 
-    async def compact(self, messages: list[ModelMessage], ctx: RunContext[Deps]) -> list[ModelMessage]:
-        if not self.in_run:
-            return await self._summarize_messages(messages, ctx)
+    async def prepare_model_request(
+        self, ctx: RunContext[Deps], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        limit = self.trigger_tokens
+        if limit is None:
+            window = self.context_window or resolve_context_window(request_context.model) or DEFAULT_CONTEXT_WINDOW
+            limit = int(window * self.trigger_ratio)
+        tokens = estimate_context_tokens(
+            request_context.messages, model_request_parameters=request_context.model_request_parameters
+        )
+        if tokens > limit:
+            ctx.request_compaction(reason='threshold', capability=self)
 
+        return request_context
+
+    async def compact_history(
+        self, ctx: RunContext[Deps], request: CompactionRequest
+    ) -> PydanticCompactionResult | None:
+        if not self.in_run:
+            return await self._summarize_history(ctx, request)
+
+        messages = request.messages
         await ctx.emit(CompactionStartedEvent(messages=len(messages), tokens=estimate_token_count(messages)))
         usage = RunUsage()
-        compacted = await self._summarize_messages(messages, replace(ctx, usage=usage))
+        result = await self._summarize_history(replace(ctx, usage=usage), request)
+        if result is not None:
+            messages = result.messages
+            usage.incr(result.usage)
+            result = replace(result, usage=RequestUsage())
         completed = CompactionCompletedEvent(
-            tokens=estimate_token_count(compacted), usage=convert_aggregate_usage_from_pydantic(usage)
+            tokens=estimate_token_count(messages), usage=convert_aggregate_usage_from_pydantic(usage)
         )
         await ctx.emit(completed)
 
-        return compacted
+        return result
 
-    async def _summarize_messages(self, messages: list[ModelMessage], ctx: RunContext[Deps]) -> list[ModelMessage]:
+    async def _summarize_history(
+        self, ctx: RunContext[Deps], request: CompactionRequest
+    ) -> PydanticCompactionResult | None:
         strategy = self
         if self.summarizer is not None:
             strategy = copy.copy(self)
             strategy.model = _get_route_primary(await _resolve_model(self.summarizer))
-        summarized = await super(OvidSummarizingCompaction, strategy).compact(messages, ctx)
+        result = await super(OvidSummarizingCompaction, strategy).compact_history(ctx, request)
+        if result is None:
+            return None
 
-        return _augment_summary(messages, summarized, self.augmenters)
+        return _augment_summary(request.messages, result, self.augmenters)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +141,8 @@ def adapt_compaction_capability[Deps](source: CompactionCapability[Deps]) -> Ovi
         raise AgentConstructionError('AgentFactory.prepare must resolve the compaction summarizer')
 
     options: dict[str, Any] = {}
+    if source.trigger_ratio is not None:
+        options['trigger_ratio'] = source.trigger_ratio
     if source.keep_messages is not None:
         options['keep_messages'] = source.keep_messages
     if source.summary_prompt is not None:
@@ -111,8 +152,7 @@ def adapt_compaction_capability[Deps](source: CompactionCapability[Deps]) -> Ovi
         id=source.id,
         description=source.description,
         defer_loading=source.defer_loading,
-        max_tokens=source.trigger_tokens,
-        max_fraction=source.trigger_ratio,
+        trigger_tokens=source.trigger_tokens,
         context_window=source.context_window,
         keep_tokens=source.keep_tokens,
         summarizer=source._summarizer,
@@ -133,25 +173,21 @@ def find_manual_compaction(
 
 def _augment_summary(
     messages: list[ModelMessage],
-    compacted: list[ModelMessage],
+    result: PydanticCompactionResult,
     augmenters: tuple[SummaryAugmenter, ...],
-) -> list[ModelMessage]:
-    kept = {id(message) for message in compacted}
+) -> PydanticCompactionResult:
+    kept = {id(message) for message in result.messages}
     summarized = tuple(convert_message_from_pydantic(message) for message in messages if id(message) not in kept)
     text = '\n\n'.join(filter(None, (augmenter(summarized) for augmenter in augmenters)))
     if not text:
-        return compacted
+        return result
 
-    original = {id(message) for message in messages}
-    return [
-        message
-        if id(message) in original
-        else replace(
-            message,
-            parts=[
-                replace(part, content=f'{part.content}\n\n{text}') if isinstance(part, CompactionPart) else part
-                for part in message.parts
-            ],
-        )
-        for message in compacted
+    summary = replace(result.part, content=f'{result.part.content}\n\n{text}')
+    compacted = [
+        replace(message, parts=[summary if part is result.part else part for part in message.parts])
+        if any(part is result.part for part in message.parts)
+        else message
+        for message in result.messages
     ]
+
+    return replace(result, messages=compacted, part=summary)

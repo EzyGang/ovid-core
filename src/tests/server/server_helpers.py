@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 
@@ -14,7 +14,7 @@ from tests.support.agent_helpers import create_agent_factory
 
 
 @asynccontextmanager
-async def open_server_client(app: ASGIApplication) -> AsyncIterator[httpx2.AsyncClient]:
+async def open_server_client(app: ASGIApplication) -> AsyncGenerator[httpx2.AsyncClient]:
     transport = httpx2.ASGITransport(app=app)
 
     async with httpx2.AsyncClient(transport=transport, base_url='http://test') as client:

@@ -141,13 +141,59 @@ async def test_manual_compaction_returns_a_shorter_history_with_the_augmented_su
     part = result.history[summary].parts[0]
 
     assert isinstance(part, OpaqueRequestPart)
-    assert part.payload['content'] == 'Summary of the questions.\n\n<summarized>4</summarized>'
+    assert part.payload['content'] == 'Summary of the questions.\n\n<summarized>5</summarized>'
     assert result.history[summary - 1].parts == (ENTRY,)
     assert result.history[-1] == HISTORY[-1]
     assert len(result.history) < len(HISTORY)
     assert result.tokens_after < result.tokens_before
     assert result.usage.request_count == 1
     assert 'Keep the failing command.' in prompts[0]
+
+
+async def test_history_above_the_trigger_without_older_messages_keeps_the_history_and_reports_no_summary() -> None:
+    async def answer(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        del messages, info
+        yield 'Done.'
+
+    capability = CompactionCapability[None](id='compaction', trigger_tokens=1)
+    model = FunctionModel(stream_function=answer)
+    agent = await create_agent_factory({'primary': model}).build(_build_definition(capability))
+
+    async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
+        payloads = [event.payload async for event in stream if isinstance(event, CapabilityEvent)]
+    started, completed = payloads
+
+    assert isinstance(started, dict)
+    assert isinstance(completed, dict)
+    assert completed['tokens'] == started['tokens']
+    assert isinstance(completed['usage'], dict)
+    assert completed['usage']['request_count'] == 0
+    assert stream.result.output == 'Done.'
+    assert not any(isinstance(part, OpaqueRequestPart) for message in stream.result.history for part in message.parts)
+
+
+async def test_summary_failure_in_a_run_sends_the_request_without_a_summary() -> None:
+    received: list[list[ModelMessage]] = []
+
+    async def answer(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        del info
+        received.append(messages)
+        yield 'Done.'
+
+    capability = CompactionCapability[None](id='compaction', trigger_tokens=1, keep_messages=1)
+    model = FunctionModel(fail_request, stream_function=answer)
+    agent = await create_agent_factory({'primary': model}).build(_build_definition(capability))
+
+    async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
+        payloads = [event.payload async for event in stream if isinstance(event, CapabilityEvent)]
+    started, completed = payloads
+
+    assert isinstance(started, dict)
+    assert isinstance(completed, dict)
+    assert completed['tokens'] == started['tokens']
+    assert stream.result.output == 'Done.'
+    assert len(received) == 1
+    assert not any(isinstance(part, CompactionPart) for message in received[0] for part in message.parts)
 
 
 async def test_before_compact_cancel_keeps_the_history_without_a_summary() -> None:

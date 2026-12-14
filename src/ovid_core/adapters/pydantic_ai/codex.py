@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncGenerator
+from collections.abc import Set as AbstractSet
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
@@ -8,7 +9,7 @@ from openai import AsyncOpenAI, Omit
 from openai.types.responses import EasyInputMessageParam, ResponseInputItemParam
 from pydantic import JsonValue
 from pydantic_ai import RunContext
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
 from pydantic_ai.profiles.openai import OpenAIModelProfile, openai_model_profile
@@ -146,6 +147,8 @@ class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
         *,
         standing_prompt_retained: bool = True,
         previous_response_id: str | None = None,
+        server_computer_calls: dict[str, ToolCallPart] | None = None,
+        server_tool_search_call_ids: AbstractSet[str] = frozenset(),
     ) -> tuple[str | Omit, list[ResponseInputItemParam]]:
         instructions, input_items = await super()._map_messages(
             messages,
@@ -153,6 +156,8 @@ class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
             model_request_parameters,
             standing_prompt_retained=standing_prompt_retained,
             previous_response_id=previous_response_id,
+            server_computer_calls=server_computer_calls,
+            server_tool_search_call_ids=server_tool_search_call_ids,
         )
         if isinstance(instructions, str) and instructions:
             input_items.insert(0, EasyInputMessageParam(role='developer', content=instructions))

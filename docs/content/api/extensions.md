@@ -406,8 +406,8 @@ A hook can also ask for approval. It returns `RequireApproval`, as [Tool hooks](
 
 Define `id` and implement `async get_tools(context) -> Sequence[BaseTool[Deps, Any, Any]]`. Lifecycle methods have no-op defaults and may be overridden:
 
-- `prepare_for_run(context) -> Self`
-- `prepare_for_step(context) -> Self`
+- `prepare_for_run(context) -> BaseToolset[Deps]`
+- `prepare_for_step(context) -> BaseToolset[Deps]`
 - `__aenter__() -> Self`
 - `__aexit__(exception_type, exception, traceback) -> bool | None`
 

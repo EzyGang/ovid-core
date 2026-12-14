@@ -142,6 +142,19 @@ def test_metadata_without_a_json_form_is_stored_as_its_json_form() -> None:
     assert part.metadata == {'at': '2026-01-02T00:00:00Z', 'raw': '-_8=', 'handle': None}
 
 
+def test_skipped_tool_return_keeps_its_outcome_in_both_directions() -> None:
+    upstream = PydanticToolReturnPart('report', 'Tool not executed.', 'call-1', outcome='skipped')
+
+    stored = convert_message_from_pydantic(ModelRequest(parts=[upstream]))
+    restored = convert_message_to_pydantic(stored)
+
+    assert stored.parts == (
+        ToolReturnPart(tool_name='report', content='Tool not executed.', tool_call_id='call-1', outcome='skipped'),
+    )
+    assert isinstance(restored.parts[0], PydanticToolReturnPart)
+    assert restored.parts[0].outcome == 'skipped'
+
+
 def test_tool_result_event_without_metadata_decodes_for_older_senders() -> None:
     event = ToolResultEvent.model_validate(
         {
