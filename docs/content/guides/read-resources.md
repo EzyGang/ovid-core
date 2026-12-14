@@ -340,6 +340,17 @@ The handler uses the configured directories in precedence order and the `include
 A path outside the folder of the skill gives `denied`. This includes an absolute path and a symbolic link to a file outside the folder.
 Two `SkillsCapability` values on one agent claim the `skill` scheme two times, so agent construction needs `resource_prefer`.
 
+## Artifacts
+
+`ToolOutputLimitsCapability` contributes a `virtual` and immutable `artifact` scheme handler, `ArtifactSchemeHandler`.
+`artifact://<id>` returns the full text of a long tool output that the `spill` action saved in the artifact store.
+The scheme has `selectors='lines'`, so `offset`, `limit`, and a line selector such as `artifact://<id>:100-200` select a line window.
+The scheme has no pattern filter. Use a search tool that accepts `artifact://` addresses to find a text.
+The handler reads the file line by line, so it never loads a large artifact into memory as a whole.
+It sets `offset`, `next_offset`, and `total` for the window.
+An unknown address, a malformed address, and an artifact of another conversation give `not_found`.
+For the store and the capability, see [Tool output limits](../api/extensions.md#tool-output-limits).
+
 ## Web pages
 
 A `ProviderCapability` with a `WebFetchCapabilityConfig` and the `local` or `auto` strategy contributes `http` and `https` scheme handlers:

@@ -32,8 +32,21 @@ A request has these limits:
 - `timeout_seconds` is between 1 and 3600 seconds.
 - `max_output_bytes` limits the output that the result keeps.
 - `owner_tag` is an optional opaque text of 1 to 128 characters. The process records keep it. See [Reap orphaned processes](#reap-orphaned-processes).
+- `artifact_path` is an optional path of a new file for the full output.
+- `max_artifact_bytes` limits that file. It is between 1 byte and 1 GiB, with a default of 64 MiB.
 
 The result keeps the first `max_head_bytes` as `head` and the last bytes as `tail`. `omitted_bytes` counts the bytes between them. A cut never splits a UTF-8 character. `workspace_revision` holds the workspace revision after the run. See [Report workspace changes](#report-workspace-changes).
+
+With `artifact_path`, the runner writes the full merged output to the file only when the output exceeds `max_output_bytes`. It writes the bytes that it kept in memory first, then streams the rest. The file has mode `0o600` on Unix. A byte after `max_artifact_bytes` does not go into the file.
+
+- `artifact_bytes` counts the bytes in the file. It is 0 when the runner wrote no file.
+- `artifact_dropped_bytes` counts the bytes after the file limit.
+- `head`, `tail`, and `omitted_bytes` do not change.
+
+When the runner cannot create or write the file, it stops writing the file and the command runs to its end. A file that already exists at `artifact_path` causes this error too. The result keeps `head`, `tail`, `omitted_bytes`, and `exit_code`.
+
+- `artifact_error` gives the reason, for example `cannot write the command output file: File exists (os error 17)`. The reason contains no path and no output. It is `None` when the file has no error.
+- `artifact_bytes` counts the bytes that the runner wrote before the error.
 
 Each command owns a process scope. The scope is a Job Object on Windows and one process group on Unix. When the command completes, times out, or is cancelled, Ovid Native stops every process in the scope. A later session can stop the processes that a lost host left. See [Reap orphaned processes](#reap-orphaned-processes).
 

@@ -172,6 +172,25 @@ result = await fff.grep_multiple(
 Patterns are literals, including regex punctuation.
 The result shape and file-offset pagination match `grep`.
 
+## Search saved tool output
+
+Give `FffCapability` an `artifacts` store from `ovid_core.artifacts` to search the full text of long tool output:
+
+```python
+capability = FffCapability(artifacts=store)
+```
+
+With a store, the `grep` and `multi_grep` tools accept `artifact://<id>` addresses in `constraints.include`.
+An artifact is not in the index, so these tools search its file with the basic grep matcher.
+The result has the basic `grep` shape. Refer to [Search saved tool output](search.md#search-saved-tool-output).
+
+- `plain` and `fuzzy` modes search an artifact as literal text. `regex` and `auto` keep their meaning.
+- `multi_grep` finds the lines that contain any of its literal patterns.
+- `smart_case`, `file_offset`, `limit`, `matches_per_file`, context, and timeout fields keep their meaning.
+- An unknown address, or the address of an artifact of another conversation, raises `SearchPathError`.
+- One search cannot mix artifact addresses with other include globs.
+- The tool descriptions name `artifact://` only when the capability has a store.
+
 ## Pagination and indexed coverage
 
 FFF content results page by searched file.

@@ -1078,48 +1078,73 @@ It has these fields:
 
 - `bands: tuple[OutputLimitBand, ...]` are the size bands for all tools.
 - `per_tool: Mapping[str, tuple[OutputLimitBand, ...]] = {}` replaces `bands` for the named tools.
-- `spill_dir: Path` is the directory for spilled results.
-- `cleanup_after: timedelta | None = None` is the age after which Ovid deletes a spilled file. With `None`, the files stay.
+- `artifacts: ArtifactStore` keeps the full text of each spilled result.
 
-An `OutputLimitBand` has two fields:
+An `OutputLimitBand` has three fields:
 
 - `over: PositiveInt` is the size, in characters, at which the band starts.
 - `action: Literal['truncate', 'spill']` is the reduction.
+- `preview_chars: PositiveInt = 2_000` is the size of the preview that the `spill` action gives to the model.
 
 The size is the length of the model-visible content of the result.
+Structured content is measured as JSON with an indent of two spaces.
 The band with the largest `over` that the size reaches applies.
 A result below all bands does not change.
 Tool metadata and files are not counted, and the reduction does not change them.
+A `read` result of an `artifact://` URL does not change, because a reduced window would point to a new artifact.
 
-The `truncate` action keeps the start and the end of the text, at most 4,000 characters in total, with a marker between them.
+The `truncate` action keeps the start and the end of the text, `over` characters in total, with a marker line between them.
 The removed text is lost.
 
-The `spill` action writes the full text to a file under `spill_dir`.
-The model gets a preview of 1,000 characters and a handle.
-The tool metadata gets two more keys: `overflow_handle` and `overflow_bytes`.
-The capability adds two tools that read a spilled result with its handle:
+The `spill` action gives the full text to `ArtifactStore.write_artifact`.
+The model gets a header with the size of the text, the `artifact://<id>` address, and a `read` call for the address.
+After the header, the model gets the start and the end of the text, `preview_chars` characters in total.
+When the store raises `OSError`, the `spill` action truncates the text.
 
-- `read_tool_result` reads lines or bytes of the result, from the start or from the end.
-- `grep_tool_result` finds the lines that contain a literal text, with their line numbers.
-
-These tools are always on the agent.
-When Ovid cannot write the file, the `spill` action truncates the text.
+The capability contributes the `artifact://<id>` scheme to the `read` tool.
+The model can read it only when the agent also has `ReadCapability`.
+For the scheme, see [Read resources](../guides/read-resources.md#artifacts).
+The capability adds no tool.
 
 The capability has no serialization name, so configuration cannot add it.
 
-The Pydantic AI adapter maps the capability to `pydantic-ai-harness` `ToolOutputLimits` with a `LocalFileOverflowStore` at `spill_dir`.
+The Pydantic AI adapter reduces the result after the tool runs.
+It does not reduce the results of the Pydantic AI `load_capability` and `search_tools` tools, because Pydantic AI reads their structured content from history.
+
+### Artifact store
+
+Import `Artifact`, `ArtifactStore`, `FileArtifactStore`, `ArtifactSchemeHandler`, and `get_artifact_id` from `ovid_core.artifacts`.
+An `Artifact` has three fields:
+
+- `id: str` is 16 lowercase hexadecimal characters.
+- `address: str` is `artifact://<id>`.
+- `path: Path` is the local file of the artifact.
+
+`ArtifactStore` is a protocol with three async methods:
+
+- `create_artifact(conversation_id)` reserves a new ID and a file path. The parent folder exists with mode `0o700`. The file does not exist yet.
+- `write_artifact(conversation_id, text)` writes the UTF-8 text as a new artifact file with mode `0o600`.
+- `find_artifact(conversation_id, artifact_id)` returns the artifact when its file exists for this conversation. It returns `None` for an unknown or malformed ID.
+
+`get_artifact_id(address)` returns the ID of an `artifact://<id>` address, and `None` for every other text.
+
+`FileArtifactStore(root, keep_for=...)` keeps each artifact as `root/<conversation digest>/<id>.txt`.
+The conversation digest is the first 32 characters of the SHA-256 hex digest of the conversation ID.
+Thus another conversation cannot find the artifact.
+When the store creates an artifact, it also removes the artifact files older than `keep_for`, at most once an hour.
+It does all file work in a worker thread, so it does not block the event loop.
 
 ```python
 from datetime import timedelta
 from pathlib import Path
 
+from ovid_core.artifacts import FileArtifactStore
 from ovid_core.capabilities import OutputLimitBand, ToolOutputLimitsCapability
 
 capability = ToolOutputLimitsCapability[None](
     bands=(OutputLimitBand(over=60_000, action='spill'),),
     per_tool={'bash': (OutputLimitBand(over=32_000, action='spill'),)},
-    spill_dir=Path.home() / '.cache' / 'my-app' / 'spill',
-    cleanup_after=timedelta(days=7),
+    artifacts=FileArtifactStore(Path.home() / '.cache' / 'my-app' / 'artifacts', keep_for=timedelta(days=7)),
 )
 ```
 

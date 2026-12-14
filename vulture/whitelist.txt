@@ -101,6 +101,7 @@ _.create_child
 _.before_model_request
 _.after_node_run
 _.before_tool_execute
+_.after_tool_execute
 _.wrap_run
 _.handle_deferred_tool_calls
 _.before_run

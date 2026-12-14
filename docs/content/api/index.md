@@ -16,6 +16,7 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | Normalized messages, content items, identities, contexts, events, and results | `ovid_core.messages`, `ovid_core.runtime.*` | [Messages and runtime](runtime.md) |
 | Usage, limits, retries, and instrumentation policy | `ovid_core.usage.*`, `ovid_core.policy`, `ovid_core.observability` | [Usage, policy, and observability](usage-policy.md) |
 | Tools, toolsets, hooks, capabilities, skills, and MCP | `ovid_core.tools.*`, `ovid_core.hooks.base`, `ovid_core.capabilities.*`, `ovid_core.skills`, `ovid_core.mcp.*` | [Tools and capabilities](extensions.md) |
+| Artifacts for long tool output and the `artifact://` scheme | `ovid_core.artifacts` | [Tools and capabilities](extensions.md#artifact-store) |
 | Agent-to-agent Relay messaging | `ovid_core.relay` | [Tools and capabilities](extensions.md#relay) |
 | Session lifecycle hooks with cancel and override results | `ovid_core.sessions` | [Session hooks](sessions.md) |
 | Summarizing compaction in a run and outside a run | `ovid_core.compaction` | [Compaction](compaction.md) |

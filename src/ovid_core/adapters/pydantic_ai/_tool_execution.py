@@ -4,10 +4,14 @@ from typing import Any
 from pydantic import ValidationError
 from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred, ModelRetry, ToolFailed
-from pydantic_ai.messages import ToolReturn
+from pydantic_ai.messages import AudioUrl, BinaryContent, DocumentUrl, ImageUrl, ToolReturn, VideoUrl
+from pydantic_core import to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
-from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_to_pydantic
+from ovid_core.adapters.pydantic_ai._user_content import (
+    convert_user_content_item_from_pydantic,
+    convert_user_content_to_pydantic,
+)
 from ovid_core.errors import (
     ToolApprovalRequired,
     ToolDeferred,
@@ -20,6 +24,9 @@ from ovid_core.models import BaseModel
 from ovid_core.policy import AgentRetryPolicy
 from ovid_core.tools.base import BaseTool, ToolEventSink
 from ovid_core.tools.models import ToolResult
+
+
+_FILE_TYPES = (BinaryContent, ImageUrl, AudioUrl, VideoUrl, DocumentUrl)
 
 
 async def execute_tool[Deps](
@@ -60,6 +67,25 @@ def convert_tool_result_to_pydantic(result: ToolResult) -> ToolReturn[Any]:
     content = [result.content, *convert_user_content_to_pydantic(result.files)] if result.files else result.content
 
     return ToolReturn(return_value=content, metadata=result.metadata or None)
+
+
+def convert_tool_result_from_pydantic[Value](value: Value) -> ToolResult:
+    """Split a Pydantic AI tool return into the model-visible `content`, the out-of-band `metadata`, and `files`."""
+    returned = value if isinstance(value, ToolReturn) else ToolReturn(return_value=value)
+    items = returned.return_value if isinstance(returned.return_value, list) else [returned.return_value]
+    files = [item for item in items if isinstance(item, _FILE_TYPES)]
+    data = [item for item in items if not isinstance(item, _FILE_TYPES)]
+
+    return ToolResult.model_validate(
+        {
+            'content': to_jsonable_python(
+                (data[0] if len(data) == 1 else data or None) if files else returned.return_value,
+                fallback=str,
+            ),
+            'metadata': to_jsonable_python(returned.metadata or {}, fallback=str),
+            'files': [convert_user_content_item_from_pydantic(item) for item in files],
+        }
+    )
 
 
 def format_invalid_arguments_message(name: str, error: ValidationError, limit: int) -> str:

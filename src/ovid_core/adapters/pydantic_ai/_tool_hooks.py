@@ -7,7 +7,7 @@ from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai.capabilities import AbstractCapability, ValidatedToolArgs
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred, ModelRetry, SkipToolExecution, ToolFailed
 from pydantic_ai.exceptions import ToolRetryError as PydanticToolRetryError
-from pydantic_ai.messages import AudioUrl, BinaryContent, DocumentUrl, ImageUrl, ToolCallPart, ToolReturn, VideoUrl
+from pydantic_ai.messages import ToolCallPart, ToolReturn
 from pydantic_ai.tools import ToolDefinition, ToolDenied
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import to_json, to_jsonable_python
@@ -15,10 +15,10 @@ from pydantic_core import to_json, to_jsonable_python
 from ovid_core.adapters.pydantic_ai._deferred_tools import HOOK_APPROVAL_KEY
 from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
 from ovid_core.adapters.pydantic_ai._tool_execution import (
+    convert_tool_result_from_pydantic,
     convert_tool_result_to_pydantic,
     format_invalid_arguments_message,
 )
-from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_item_from_pydantic
 from ovid_core.adapters.pydantic_ai.tools import PydanticAIToolsetAdapter
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.errors import ToolExecutionError, ToolValidationError
@@ -26,10 +26,9 @@ from ovid_core.hooks.base import BaseToolHook
 from ovid_core.hooks.models import Deny, Proceed, RequireApproval, ToolCall
 from ovid_core.policy import AgentRetryPolicy
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
-from ovid_core.tools.models import ToolApproval, ToolResult
+from ovid_core.tools.models import ToolApproval
 
 
-_FILE_TYPES = (BinaryContent, ImageUrl, AudioUrl, VideoUrl, DocumentUrl)
 _RETRY_SIGNALS = (PydanticToolRetryError, ModelRetry, ValidationError, ToolValidationError)
 
 
@@ -160,20 +159,7 @@ class _HookedCall[Deps]:
 
     async def run_after_hooks[Result](self, value: Result) -> Result | ToolReturn[Any]:
         """Give each `handle_after_tool` the current result. A rewrite replaces the whole result."""
-        returned = value if isinstance(value, ToolReturn) else ToolReturn(return_value=value)
-        items = returned.return_value if isinstance(returned.return_value, list) else [returned.return_value]
-        files = [item for item in items if isinstance(item, _FILE_TYPES)]
-        data = [item for item in items if not isinstance(item, _FILE_TYPES)]
-        current = ToolResult.model_validate(
-            {
-                'content': to_jsonable_python(
-                    (data[0] if len(data) == 1 else data or None) if files else returned.return_value,
-                    fallback=str,
-                ),
-                'metadata': to_jsonable_python(returned.metadata or {}, fallback=str),
-                'files': [convert_user_content_item_from_pydantic(item) for item in files],
-            }
-        )
+        current = convert_tool_result_from_pydantic(value)
         rewritten = False
         for hook in self.hooks:
             try:
