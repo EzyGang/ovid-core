@@ -216,9 +216,9 @@ The core stdio server supplies the report:
 - A full queue of 32 items drops the text and logs a warning. `task_status` still shows the state.
 
 An application starts the next run with `AgentRunRequest(continue_pending=True, conversation_id=...)`.
-That run sends the pending queue as its only new input.
+That run sends only the queued reports as its new input. Queued steer content stays in the queue for the next run that does not set `continue_pending`.
 The request must not have `prompt`, `answers` or `resume`.
-With an empty queue, the server returns the error `nothing_pending` and starts no run.
+When no report is queued, the server returns the error `nothing_pending` and starts no run. This also applies when steer content is queued.
 With an active run, the server returns `conversation_busy`.
 
 ### Limits

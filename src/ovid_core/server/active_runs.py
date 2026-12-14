@@ -191,11 +191,9 @@ class _ActiveRuns:
 
         return active.pending
 
-    def get_continued_prompt(
-        self, active: _ActiveRun, conversation_id: ConversationId
-    ) -> str | tuple[UserContent, ...]:
-        """Give a `continue_pending` run the whole queue as its prompt. The run takes the queue when it starts."""
-        return _build_continued_prompt(self.get_pending_content(active, conversation_id))
+    def get_continued_prompt(self, conversation_id: ConversationId) -> str | tuple[UserContent, ...]:
+        """Give a `continue_pending` run only the queued reports. Steer content waits for the next prompt run."""
+        return _build_continued_prompt(self._pending.pop_reports(conversation_id))
 
     async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
         """Send the content to the active run of the conversation, or keep it for the next run of the conversation."""
