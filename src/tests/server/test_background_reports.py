@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from pydantic_ai.messages import UserPromptPart
 from pytest_mock import MockerFixture
 
-from ovid_core.agent_runtime import PendingContent
 from ovid_core.errors import RunNotActiveError
 from ovid_core.messages.content import ImageUrl, TextContent
 from ovid_core.runtime import ConversationId
@@ -21,7 +20,8 @@ from ovid_core.server import (
     create_stdio_server,
 )
 from ovid_core.server.active_runs import _ActiveRuns
-from ovid_core.server.pending import _build_continued_prompt
+from ovid_core.server.errors import _NothingPendingError
+from ovid_core.server.pending import _build_continued_prompt, _PendingQueues
 from tests.child_runs.child_helpers import (
     ChildModel,
     StepModel,
@@ -186,9 +186,34 @@ def test_continue_pending_takes_text_and_files_and_excludes_other_input() -> Non
     image = ImageUrl(url='https://example.com/a.png')
     conversation_id = ConversationId.new()
 
-    assert _build_continued_prompt(PendingContent(('One.', 'Two.'))) == 'One.\n\nTwo.'
-    assert _build_continued_prompt(PendingContent(('One.', (image,)))) == (TextContent(content='One.'), image)
+    assert _build_continued_prompt(('One.', 'Two.')) == 'One.\n\nTwo.'
+    assert _build_continued_prompt(('One.', (image,))) == (TextContent(content='One.'), image)
     with pytest.raises(ValidationError, match='cannot carry a prompt, tool answers, or resume'):
         AgentRunRequest(continue_pending=True, prompt='Go.', conversation_id=conversation_id)
     with pytest.raises(ValidationError, match='continue_pending require a conversation ID'):
         AgentRunRequest(continue_pending=True)
+
+
+def test_continue_pending_sends_only_reports_and_the_next_prompt_run_gets_the_steer_content() -> None:
+    queues, conversation_id = _PendingQueues(), ConversationId.new()
+    queues.add(conversation_id, 'Steer.')
+    queues.add_report(conversation_id, 'Report.')
+    queues.add(conversation_id, 'Later.')
+
+    assert queues.pop_reports(conversation_id) == ('Report.',)
+    pending = queues.get_content(conversation_id)
+    assert pending.items == ('Steer.', 'Later.')
+    pending.sent = True
+    queues.forget_sent(conversation_id, pending)
+    assert queues.get_content(conversation_id).items == ()
+
+
+def test_continue_pending_with_only_steer_content_has_nothing_pending() -> None:
+    queues, conversation_id = _PendingQueues(), ConversationId.new()
+    queues.add_report(conversation_id, 'Report.')
+    assert queues.pop_reports(conversation_id) == ('Report.',)
+    queues.add(conversation_id, 'Steer.')
+
+    with pytest.raises(_NothingPendingError):
+        queues.pop_reports(conversation_id)
+    assert queues.get_content(conversation_id).items == ('Steer.',)

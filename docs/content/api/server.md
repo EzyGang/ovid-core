@@ -26,13 +26,13 @@ Import from `ovid_core.server.models`.
 - `answers`: a non-empty object that maps a pending tool call ID to an answer, or `null`.
 - `conversation_id`: optional.
 - `resume`: `true` to continue an interrupted run. The default is `false`.
-- `continue_pending`: `true` to send the pending messages of the conversation as the only new input. The default is `false`.
+- `continue_pending`: `true` to send the pending background child reports of the conversation as the only new input. The default is `false`.
 - `client_request_id`: an optional key from 1 to 128 characters. A client sends the same key again when it retries the same request. [Client request IDs](#client-request-ids) describes the check.
 
 A request needs a `prompt`, `answers`, or both, unless it sets `resume` or `continue_pending`.
 A request with `resume` or `continue_pending` cannot contain other run input.
 A request with `answers`, `resume`, or `continue_pending` needs a `conversation_id`.
-A `continue_pending` request on a conversation without pending messages gets `nothing_pending`, and no run starts.
+A `continue_pending` request on a conversation without pending reports gets `nothing_pending`, and no run starts.
 [Background child runs](child_runs.md#background-child-runs) describes the reports that use `continue_pending`.
 [Deferred tool calls](#deferred-tool-calls) describes the answers.
 [Resume](#resume) describes `resume`.
@@ -260,8 +260,9 @@ The run stream then emits a `messages_enqueued` event with the same `enqueue_id`
 For a run that ended, the server keeps the content for the next run of the conversation and returns `queued=True`:
 
 - The server remembers the last 1024 runs that ended.
-- Each conversation keeps at most 32 pending contents. Another steer request gets `steer_queue_full`.
-- The next run of the conversation, on any connection, puts the pending contents into its first model request, before the prompt, in arrival order.
+- Each conversation keeps at most 32 pending contents. Steer contents and background child reports share this limit. Another steer request gets `steer_queue_full`.
+- The next run of the conversation that does not set `continue_pending`, on any connection, puts all pending contents into its first model request, before the prompt, in arrival order.
+- A `continue_pending` run sends only the pending reports. It removes them from the queue when it starts. The steer contents stay queued, in order, for the next run that does not set `continue_pending`.
 - The journal records them in that request. `steer` and `follow_up` contents are delivered in the same way.
 - The queue keeps the contents until a model request sends them. A run that fails, is cancelled, or ends before its first model request leaves them queued, in order, for the next run.
 - The server keeps the pending contents only in memory. They are lost when the server process stops.

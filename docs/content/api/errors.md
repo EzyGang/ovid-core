@@ -106,8 +106,8 @@ The server reports these request conflicts with error codes and no public except
 
 - `conversation_busy`: the conversation has an active run. The error contains the `run_id` of that run.
 - `duplicate_request`: an earlier run of the conversation used the same `client_request_id`. The error contains the `run_id` of that run. [Client request IDs](server.md#client-request-ids) describes the check.
-- `steer_queue_full`: the conversation already holds 32 pending steering contents. [Steering](server.md#steering) describes the queue.
-- `nothing_pending`: a `continue_pending` request found no pending messages for the conversation. No run starts.
+- `steer_queue_full`: the conversation already holds 32 pending contents. Steering contents and background child reports share this limit. [Steering](server.md#steering) describes the queue.
+- `nothing_pending`: a `continue_pending` request found no queued reports for the conversation. Queued steer content does not count. No run starts.
 
 ## Error codes
 

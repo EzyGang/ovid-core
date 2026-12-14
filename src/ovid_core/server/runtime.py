@@ -133,9 +133,7 @@ class _AgentServerRuntime:
             ) as session:
                 continued = request.continue_pending
                 run = session.agent.stream(
-                    self._active_runs.get_continued_prompt(active, session.conversation_id)
-                    if continued
-                    else request.prompt,
+                    self._active_runs.get_continued_prompt(session.conversation_id) if continued else request.prompt,
                     resume=await _load_stored_resume(self._store, session.conversation_id, session.messages, request),
                     deps=session.deps,
                     messages=session.messages,

@@ -49,7 +49,7 @@ class AgentRunRequest(BaseModel):
 
     @model_validator(mode='after')
     def require_run_input(self) -> Self:
-        """A `continue_pending` run sends the pending messages of the conversation as its only new input."""
+        """A `continue_pending` run sends the queued reports of the conversation as its only new input."""
         if self.continue_pending and (self.prompt is not None or self.answers is not None or self.resume):
             raise ValueError('a continue_pending request cannot carry a prompt, tool answers, or resume')
         if self.resume and (self.prompt is not None or self.answers is not None):

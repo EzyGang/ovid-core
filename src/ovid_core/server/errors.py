@@ -133,7 +133,7 @@ def _build_ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
         return ServerErrorResponse(code=error.code, message='Conversation has too many pending messages')
 
     if isinstance(error, _NothingPendingError):
-        return ServerErrorResponse(code='nothing_pending', message='Conversation has no pending messages')
+        return ServerErrorResponse(code='nothing_pending', message='Conversation has no pending reports')
 
     if isinstance(error, _CommandExecutionError):
         return ServerErrorResponse(code='command_failed', message='Command execution failed')
