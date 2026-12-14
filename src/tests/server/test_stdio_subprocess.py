@@ -30,7 +30,9 @@ async def test_versioned_stdio_subprocess_streams_agent_and_command_results() ->
     assert process.stdout is not None
     payloads: list[dict[str, JsonValue]] = []
     try:
-        async with asyncio.timeout(10):
+        # This budget only stops a hang. The child needs about 3 s to import ovid_core and to exit, and a loaded
+        # CI runner needs more than 10 s.
+        async with asyncio.timeout(60):
             process.stdin.write(stdin)
             await process.stdin.drain()
             while True:
