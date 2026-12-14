@@ -14,7 +14,7 @@ from ovid_core.adapters.pydantic_ai.budget import adapt_request_budget_capabilit
 from ovid_core.adapters.pydantic_ai.capabilities import _unwrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
-from ovid_core.adapters.pydantic_ai.output_limits import adapt_tool_output_limits_capability
+from ovid_core.adapters.pydantic_ai.output_limits import ToolOutputLimitsAdapter
 from ovid_core.adapters.pydantic_ai.pruning import ContextPruningAdapter
 from ovid_core.adapters.pydantic_ai.skills import adapt_skills_capability
 from ovid_core.adapters.pydantic_ai.web import adapt_web_fetch, adapt_web_search, convert_to_optional_list
@@ -65,7 +65,7 @@ def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> Abstract
     if isinstance(source, RequestBudgetCapability):
         return adapt_request_budget_capability(source)
     if isinstance(source, ToolOutputLimitsCapability):
-        return adapt_tool_output_limits_capability(source)
+        return ToolOutputLimitsAdapter(source)
 
     return None
 

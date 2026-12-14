@@ -175,6 +175,26 @@ The operation skips binary and non-UTF-8 files and counts them separately.
 
 `files_with_matches_exact=False`, incomplete completion, or partial file coverage means absence is unproven.
 
+## Search saved tool output
+
+Give `SearchCapability` an `artifacts` store from `ovid_core.artifacts` to search the full text of long tool output:
+
+```python
+capability = SearchCapability(artifacts=store)
+```
+
+With a store, the `grep` tool accepts `artifact://<id>` addresses in `scan.paths`.
+The tool finds each artifact of the current conversation in the store.
+It searches the artifact file with the same matcher and returns the same result shape as a workspace search.
+The result names each file by its address.
+
+- The file-byte limit for an artifact is 1 GiB, so the search reads the complete file.
+- An unknown address, or the address of an artifact of another conversation, raises `SearchPathError`.
+- One search cannot mix artifact addresses with workspace paths. Search them in separate calls.
+- The `grep` description names `artifact://` only when the capability has a store.
+
+Without a store, `grep` treats an `artifact://` entry as a workspace path.
+
 ## Workspace policy
 
 Search and AST operations share these rules:
