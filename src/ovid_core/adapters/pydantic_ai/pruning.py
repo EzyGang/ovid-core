@@ -1,17 +1,19 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 
 from pydantic_ai import CapabilityEvent, RunContext
 from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai_harness.compaction import estimate_token_count, resolve_context_window
 
 from ovid_core.adapters.pydantic_ai.compaction import OvidSummarizingCompaction
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic, convert_messages_to_pydantic
+from ovid_core.capabilities.prompt_cache import PromptCacheRoute
 from ovid_core.compaction.planning import PrunePlan, apply_prune, plan_prune
 from ovid_core.compaction.pruning import ContextPruningCapability, PrunedResult, PruneGate, PruneOutcome
 from ovid_core.messages.models import AgentMessage, ToolReturnPart
@@ -68,6 +70,7 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
             context_window=window,
             stubs=settings.stubs,
             estimate=_estimate,
+            cache_lifetime_seconds=_resolve_cache_lifetime(request_context.model_settings),
         )
         if not plan.edits:
             return request_context
@@ -110,6 +113,12 @@ async def prune_now(
     await _store_originals(capability, conversation_id, messages, plan)
 
     return _build_outcome(plan, apply_prune(messages, plan))
+
+
+def _resolve_cache_lifetime(model_settings: ModelSettings | None) -> float:
+    values = dict(model_settings or {})
+    routes = get_args(PromptCacheRoute.__value__)
+    return 3_600.0 if any(values.get(f'{route}_cache_messages') == '1h' for route in routes) else 300.0
 
 
 def _estimate(message: AgentMessage) -> int:

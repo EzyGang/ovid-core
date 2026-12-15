@@ -155,14 +155,15 @@ def test_above_the_trigger_one_batch_prunes_every_aged_result_and_the_next_reque
 
 
 def test_a_cold_cache_or_a_route_change_prunes_every_superseded_read_and_aged_results_only_above_the_trigger() -> None:
-    old = NOW - timedelta(seconds=5_401)
-    history = (
-        PROMPT,
-        *_build_turn('c1', 1_000, metadata=_build_read_arguments('a.py')),
-        *_build_turn('c2', 3_000, tool='bash'),
-        *_build_turn('c3', 1_000, metadata=_build_read_arguments('a.py'), at=old),
-    )
+    def build_history(age: int) -> tuple[AgentMessage, ...]:
+        return (
+            PROMPT,
+            *_build_turn('c1', 1_000, metadata=_build_read_arguments('a.py')),
+            *_build_turn('c2', 3_000, tool='bash'),
+            *_build_turn('c3', 1_000, metadata=_build_read_arguments('a.py'), at=NOW - timedelta(seconds=age)),
+        )
 
+    history = build_history(301)
     cold = _plan(history)
     route = _plan(history, route_changed=True, rules=_build_rules(trigger_ratio=0.001))
     usage = AgentMessage(
@@ -172,6 +173,27 @@ def test_a_cold_cache_or_a_route_change_prunes_every_superseded_read_and_aged_re
     assert (cold.gate, [edit.message_index for edit in cold.edits]) == ('cold_cache', [2])
     assert (route.gate, [edit.message_index for edit in route.edits]) == ('cold_cache', [2, 4])
     assert _plan((*history, usage, PROMPT)).tokens_before == 9_003
+    assert _plan(build_history(299)).edits == ()
+
+
+def test_a_later_successful_change_of_the_same_file_supersedes_a_file_read_on_a_cold_cache() -> None:
+    def plan_after(change: JsonValue, outcome: Literal['success', 'failed'] = 'success') -> list[str | None]:
+        read = {**_build_read_arguments('file:///w/a.py'), 'resource': {'path': 'a.py'}}
+        old = NOW - timedelta(seconds=301)
+        edit = _build_turn('c2', 100, tool='edit', metadata={'changes': [change]}, at=old, outcome=outcome)
+        plan = _plan((PROMPT, *_build_turn('c1', 1_000, metadata=read), *edit, PROMPT))
+        return [plan.gate, *(f'{edit.reason} {edit.placeholder}' for edit in plan.edits)]
+
+    pruned = [
+        'cold_cache',
+        'superseded [Pruned: read result for file:///w/a.py, about 1000 tokens, replaced by a later change of the same'
+        ' file. Read pruned://c1 to get the original output.]',
+    ]
+
+    assert plan_after({'path': 'a.py', 'destination': None}) == pruned
+    assert plan_after({'path': 'b.py', 'destination': 'a.py'}) == pruned
+    assert plan_after({'path': 'a.py'}, outcome='failed') == [None]
+    assert plan_after({'path': 'b.py', 'destination': None}) == [None]
 
 
 def test_manual_prune_ignores_the_trigger_and_keeps_the_tail_and_the_newest_request() -> None:
