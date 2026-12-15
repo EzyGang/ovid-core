@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import cast
@@ -8,16 +9,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from ovid_core.errors import AuthenticationError
 from ovid_core.oauth.errors import OAuthErrors
-from ovid_core.oauth.pkce import PkceSecrets
-
-
-type AuthorizationUrlBuilder = Callable[[str, PkceSecrets], str]
 
 
 @dataclass(frozen=True, slots=True)
 class CodeSubmission:
     code: str
     response: asyncio.Future[tuple[int, str]]
+    state: str | None = None
+    iss: str | None = None
 
     def finish(self, *, success: bool) -> None:
 
@@ -47,10 +46,10 @@ class CodeSubmissions:
     def fail(self, error: AuthenticationError) -> None:
         self._submissions.put_nowait(error)
 
-    async def submit(self, code: str) -> tuple[int, str]:
+    async def submit(self, code: str, *, state: str | None = None, iss: str | None = None) -> tuple[int, str]:
         response = asyncio.get_running_loop().create_future()
         self._pending.add(response)
-        self._submissions.put_nowait(CodeSubmission(code=code, response=response))
+        self._submissions.put_nowait(CodeSubmission(code=code, response=response, state=state, iss=iss))
         try:
             return await response
         finally:
@@ -69,17 +68,14 @@ class LoopbackCallbackServer(CodeSubmissions):
         *,
         server: asyncio.Server,
         errors: OAuthErrors,
-        pkce: PkceSecrets,
         redirect_uri: str,
-        authorization_url: str,
         reject_state_mismatch: bool,
     ) -> None:
         super().__init__(errors=errors)
         self._server = server
         self._reject_state_mismatch = reject_state_mismatch
-        self.pkce = pkce
+        self._state: str | None = None
         self.redirect_uri = redirect_uri
-        self.authorization_url = authorization_url
 
     @classmethod
     async def start(
@@ -87,11 +83,9 @@ class LoopbackCallbackServer(CodeSubmissions):
         *,
         ports: tuple[int, ...],
         callback_path: str,
-        authorization_url: AuthorizationUrlBuilder,
         errors: OAuthErrors,
         reject_state_mismatch: bool = False,
     ) -> LoopbackCallbackServer:
-        pkce = PkceSecrets()
         holder: dict[str, LoopbackCallbackServer] = {}
 
         async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -99,18 +93,21 @@ class LoopbackCallbackServer(CodeSubmissions):
 
         server = await _bind_server(handle=handle, ports=ports, errors=errors)
         port = cast(tuple[str, int], server.sockets[0].getsockname())[1]
-        redirect_uri = f'http://localhost:{port}{callback_path}'
         callback = cls(
             server=server,
             errors=errors,
-            pkce=pkce,
-            redirect_uri=redirect_uri,
-            authorization_url=authorization_url(redirect_uri, pkce),
+            redirect_uri=f'http://localhost:{port}{callback_path}',
             reject_state_mismatch=reject_state_mismatch,
         )
         holder['callback'] = callback
 
         return callback
+
+    def expect_state(self, state: str) -> None:
+        self._state = state
+
+    async def submit_redirect_url(self, url: str) -> tuple[int, str]:
+        return await self._process_target(parse_redirect_url(url, redirect_uri=self.redirect_uri, errors=self._errors))
 
     async def close(self) -> None:
 
@@ -133,7 +130,8 @@ class LoopbackCallbackServer(CodeSubmissions):
             return 404, 'Not found.'
 
         query = parse_qs(parsed.query)
-        state_matches = self.pkce.matches_state(_get_single_value(query, 'state'))
+        state = _get_single_value(query, 'state')
+        state_matches = self._state is not None and state is not None and secrets.compare_digest(state, self._state)
         if (
             state_matches
             and _get_single_value(query, 'error') is not None
@@ -150,7 +148,20 @@ class LoopbackCallbackServer(CodeSubmissions):
             self.fail(self._errors('browser login did not return an authorization code'))
             return 400, 'Missing authorization code.'
 
-        return await self.submit(code)
+        return await self.submit(code, state=state, iss=_get_single_value(query, 'iss'))
+
+
+def parse_redirect_url(url: str, *, redirect_uri: str, errors: OAuthErrors) -> str:
+    callback = urlsplit(url)
+    expected = urlsplit(redirect_uri)
+    if (
+        (callback.scheme, callback.netloc, callback.path) != (expected.scheme, expected.netloc, expected.path)
+        or not callback.query
+        or callback.fragment
+    ):
+        raise errors('callback URL does not match the pending login')
+
+    return f'{callback.path}?{callback.query}'
 
 
 async def _bind_server(

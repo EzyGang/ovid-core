@@ -1,5 +1,4 @@
 import asyncio
-from urllib.parse import urlsplit
 
 import httpx2
 
@@ -9,6 +8,7 @@ from ovid_core.authentication.models import (
     FailedAuthenticationInteraction,
 )
 from ovid_core.errors import AuthenticationError, ClaudeLoginRejectedError
+from ovid_core.oauth.callback import parse_redirect_url
 from ovid_core.oauth.errors import OAuthErrors
 from ovid_core.oauth.login import OAuthLogin
 
@@ -48,15 +48,6 @@ async def deliver_callback(
     errors: OAuthErrors,
 ) -> httpx2.Response:
     """Send a pasted callback URL to the local callback server of the pending login."""
-    callback = urlsplit(callback_url)
-    expected = urlsplit(redirect_uri)
-    if (
-        callback.scheme != expected.scheme
-        or callback.netloc != expected.netloc
-        or callback.path != expected.path
-        or not callback.query
-        or callback.fragment
-    ):
-        raise errors('callback URL does not match the pending login')
+    parse_redirect_url(callback_url, redirect_uri=redirect_uri, errors=errors)
 
     return await http_client.get(callback_url)

@@ -4,7 +4,7 @@ from ovid_core.adapters.pydantic_ai.claude import ClaudeSubscriptionModelFactory
 from ovid_core.adapters.pydantic_ai.codex import CodexSubscriptionModelFactory as CodexSubscriptionModelFactory
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect as resolve_effect
 from ovid_core.adapters.pydantic_ai.integrations import adapt_integration_capability as adapt_integration_capability
-from ovid_core.adapters.pydantic_ai.integrations import inspect_mcp_server as inspect_mcp_server
+from ovid_core.adapters.pydantic_ai.mcp import inspect_mcp_server as inspect_mcp_server
 from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic as convert_message_from_pydantic
 from ovid_core.adapters.pydantic_ai.messages import convert_message_to_pydantic as convert_message_to_pydantic
 from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory as DefaultModelFactory

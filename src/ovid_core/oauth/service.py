@@ -131,11 +131,18 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
             callback = await LoopbackCallbackServer.start(
                 ports=self._config.callback_ports,
                 callback_path=callback_path,
-                authorization_url=self._build_authorization_url,
                 errors=self._errors,
                 reject_state_mismatch=reject_state_mismatch,
             )
-            return login_type(auth=self, callback=callback, expected_revision=revision)
+            pkce = PkceSecrets()
+            callback.expect_state(pkce.state)
+            return login_type(
+                auth=self,
+                callback=callback,
+                pkce=pkce,
+                authorization_url=self._build_authorization_url(callback.redirect_uri, pkce),
+                expected_revision=revision,
+            )
 
         return await self._start_login(create)
 

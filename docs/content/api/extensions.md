@@ -1381,8 +1381,20 @@ Import transport values from `ovid_core.mcp.models`.
 `MCPValues` separates `plain: dict[str, str]` from `credentials: dict[str, CredentialRef]`. The same name cannot appear in both mappings.
 
 - `MCPStdioTransportConfig`: `kind='stdio'`, non-empty `command`, `args=()`, optional `cwd`, and `environment=MCPValues()`.
-- `MCPHTTPTransportConfig`: `kind='http'`, validated HTTP `url`, and `headers=MCPValues()`.
+- `MCPHTTPTransportConfig`: `kind='http'`, validated HTTP `url`, `headers=MCPValues()`, and `oauth=MCPOAuthConfig()`.
 - `MCPTransportConfig`: discriminated union of the two.
+
+`MCPHTTPTransportConfig.uses_oauth` is `True` when `headers` has no `Authorization` name. The name check ignores case.
+
+`MCPOAuthConfig` sets the OAuth client of one HTTP server:
+
+| Field | Default |
+| --- | --- |
+| `client_id` | `None`. Without it, the sign-in registers a client dynamically. |
+| `client_secret` | `None`. A `CredentialRef` to the secret of the configured client. |
+| `scopes` | `()`. Without scopes, the server metadata selects them. |
+| `callback_port` | `None`. Without it, the sign-in binds a random loopback port. |
+| `client_name` | `'Ovid'` |
 
 ### `MCPServerConfig`
 
@@ -1393,7 +1405,7 @@ Import transport values from `ovid_core.mcp.models`.
 | `include_tools` | `None` |
 | `namespace` | `None`. The value must be non-empty when present. |
 | `include_instructions` | `True` |
-| `defer_loading` | `False` |
+| `exposure` | `'direct'`. One of `'direct'`, `'deferred'` and `'hidden'`. |
 | `description` | `None` |
 
 ### Configuration construction
@@ -1411,6 +1423,7 @@ async def create_mcp_capability[Deps](
     config: MCPServerConfig,
     *,
     resolver: CredentialResolver | None = None,
+    token_store: TokenStore[MCPOAuthRecord] | None = None,
 ) -> MCPServerCapability[Deps]
 ```
 
@@ -1419,3 +1432,48 @@ The factory resolves the referenced environment variables or HTTP headers concur
 The factory does not serialize or show the resolved `SecretStr` values. A resolver is optional when there are no credential references.
 
 Missing resolver support raises `CredentialError`.
+
+### Exposure
+
+- `direct`: the server tools reach the model at once.
+- `deferred`: the server tools reach the model after `load_capability` loads the server.
+- `hidden`: the agent gets no tools of the server. `inspect_mcp_server` still connects to the server.
+
+A settings value with the removed `defer_loading` field fails validation. The error names `exposure`.
+
+### OAuth sign-in
+
+An HTTP server with `uses_oauth` gets its tokens from a `TokenStore[MCPOAuthRecord]`.
+Pass `mcp_token_stores` to `AgentFactory`. The factory calls it once for each HTTP server that uses OAuth.
+Keep one store for each server ID and URL, so two servers with one URL keep separate tokens.
+
+A connection never opens a browser:
+
+- It sends the stored access token.
+- It refreshes the token after expiry or after a `401` answer.
+- When it cannot refresh, it raises `MCPSignInRequiredError`. The message names the server ID and the `/mcp login <id>` step.
+
+A server that needs sign-in does not stop a run. The run starts without the tools of that server.
+The run emits one `CapabilityEvent` with `event='ovid.mcp_sign_in_required'`, `capability_id=<server id>` and `payload={'server_id': <server id>}`.
+
+`ovid_core.mcp.sign_in.create_mcp_sign_in_session(config, store, *, resolver)` returns an `AuthenticationFlowSession`:
+
+- `start()` binds the loopback callback and returns a `browser_authorization` interaction with `manual_input='callback_url'`.
+- `submit(value)` accepts the redirect URL that the browser shows after the sign-in.
+- `poll()` returns `None` until the sign-in ends. Then it returns a `completed` or `failed` interaction.
+- `cancel()` stops the sign-in and closes the callback server.
+
+The MCP SDK does the discovery (RFC 9728 and RFC 8414), the dynamic client registration, PKCE with S256 and the `state` check.
+Error text, events and logs of Ovid never contain a token, a code or a verifier.
+
+### Resource tools
+
+`AgentFactory` adds the deferred `MCPResourcesCapability` with the ID `mcp_resources` when at least one configured server is not hidden.
+
+| Tool | Result |
+| --- | --- |
+| `list_mcp_resources(server, cursor=None)` | `{server, resources, next_cursor}` |
+| `list_mcp_resource_templates(server, cursor=None)` | `{server, templates, next_cursor}` |
+| `read_mcp_resource(server, uri)` | The text parts. Images and other binary parts reach the model as tool files. |
+
+Each tool uses the open session of the named server. The tools declare the effect `read` with `replay='safe'`.

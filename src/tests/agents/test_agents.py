@@ -276,6 +276,7 @@ async def test_factory_applies_session_model_override_and_configured_mcp() -> No
     assert agent.diagnostics.requested == ModelRef(name='alternate')
     assert [item.id for item in agent.diagnostics.extensions if item.kind == 'capability'] == [
         'configured-mcp',
+        'mcp_resources',
         'writing',
     ]
 

@@ -222,4 +222,7 @@ def test_every_concrete_ovid_core_tool_declares_its_effect() -> None:
         'task_status': READ_SAFE,
         'task_collect': READ_SAFE,
         'task_cancel': ToolEffect(kind='external', replay='safe'),
+        'list_mcp_resources': READ_SAFE,
+        'list_mcp_resource_templates': READ_SAFE,
+        'read_mcp_resource': READ_SAFE,
     }
