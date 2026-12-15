@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from uuid import uuid5
 
 from pydantic import JsonValue, TypeAdapter
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from ovid_core import AgentDefinition, AgentRunPolicy, AgentUsageLimits, OvidAgent
@@ -76,13 +76,16 @@ class ChildModel:
     A stalling child sends the first delta, sets `stalled` and waits until the test sets `release`.
     """
 
-    def __init__(self, *calls: Call, stall: bool = False, pause: float = 0, answer: str = 'answer') -> None:
+    def __init__(
+        self, *calls: Call, stall: bool = False, pause: float = 0, answer: str = 'answer', holds: tuple[str, ...] = ()
+    ) -> None:
         self.calls = calls
         self.stall = stall
         self.pause = pause
         self.answer = answer
         self.stalled = asyncio.Event()
         self.release = asyncio.Event()
+        self.holds = {prompt: asyncio.Event() for prompt in holds}
         self.tools: list[list[str]] = []
         self.running = 0
         self.max_running = 0
@@ -103,6 +106,9 @@ class ChildModel:
         if self.stall:
             self.stalled.set()
             await self.release.wait()
+        for part in messages[0].parts:
+            if isinstance(part, UserPromptPart) and str(part.content) in self.holds:
+                await self.holds[str(part.content)].wait()
         self.running -= 1
         yield self.answer
 
@@ -153,6 +159,7 @@ def create_background_runs(
     report: ChildReport | None = None,
     max_background: int = 4,
     background_limits: AgentUsageLimits | None = None,
+    sibling_wait_seconds: float = 1.0,
 ) -> BackgroundChildRuns:
     return BackgroundChildRuns(
         history_store=store,
@@ -162,6 +169,7 @@ def create_background_runs(
         max_background=max_background,
         background_limits=background_limits,
         shutdown_grace_seconds=1,
+        sibling_wait_seconds=sibling_wait_seconds,
     )
 
 
