@@ -84,11 +84,11 @@ async def test_streamed_request_carries_the_claude_code_identity_and_restores_to
     assert headers['authorization'] == 'Bearer sk-ant-oat01-old'
     assert 'x-api-key' not in headers
     assert headers['anthropic-beta'] == 'claude-code-20250219,oauth-2025-04-20,files-api-2025-04-14'
-    assert headers['user-agent'] == 'claude-cli/2.1.326 (external, cli)'
+    assert headers['user-agent'] == 'claude-cli/2.1.336 (external, cli)'
     assert (headers['x-app'], headers['anthropic-dangerous-direct-browser-access']) == ('cli', 'true')
     assert (headers['x-stainless-lang'], headers['x-stainless-package-version']) == ('js', '0.128.0')
     assert headers['x-claude-code-session-id'] == 'conversation-1'
-    assert body['system'][0]['text'].startswith('x-anthropic-billing-header: cc_version=2.1.326.')
+    assert body['system'][0]['text'].startswith('x-anthropic-billing-header: cc_version=2.1.336.')
     assert [block['text'] for block in body['system'][1:]] == [
         "You are Claude Code, Anthropic's official CLI for Claude.",
         'Ovid system prompt.',
@@ -112,8 +112,15 @@ async def test_plain_request_restores_tool_names_and_uses_the_identity_session()
     assert json.loads(_parse_body(requests[0])['metadata']['user_id'])['account_uuid'] == 'account-1'
 
 
-async def test_unauthorized_request_refreshes_once_and_retries() -> None:
-    responses = [build_claude_error_response(401, 'expired'), build_message_stream_response(build_text_block('done'))]
+@pytest.mark.parametrize(
+    ('status_code', 'message'),
+    [(401, 'expired'), (403, 'OAuth token has been revoked. Please obtain a new token.')],
+)
+async def test_unauthorized_or_revoked_request_refreshes_once_and_retries(status_code: int, message: str) -> None:
+    responses = [
+        build_claude_error_response(status_code, message),
+        build_message_stream_response(build_text_block('done')),
+    ]
 
     _paths, requests = await _run_tool(responses, stream=True)
 
@@ -131,7 +138,7 @@ async def test_too_old_version_retries_once_with_the_required_version() -> None:
     _paths, requests = await _run_tool(responses, stream=True, identity=identity)
 
     assert [request.headers['user-agent'] for request in requests] == [
-        'claude-cli/2.1.326 (external, cli)',
+        'claude-cli/2.1.336 (external, cli)',
         'claude-cli/2.2.0 (external, cli)',
     ]
     assert 'cc_version=2.2.0.' in _parse_body(requests[1])['system'][0]['text']
@@ -146,6 +153,39 @@ async def test_second_too_old_rejection_at_the_same_version_fails() -> None:
         await _run_tool(responses, stream=True)
 
     assert responses == []
+
+
+@pytest.mark.parametrize(
+    ('status_code', 'message'),
+    [
+        (403, 'This request is not allowed.'),
+        (400, 'Unexpected value(s) `oauth-2025-04-20` for the `anthropic-beta` header'),
+    ],
+)
+async def test_other_rejection_fails_without_refresh_or_retry(status_code: int, message: str) -> None:
+    responses = [build_claude_error_response(status_code, message)]
+
+    with pytest.raises(ModelHTTPError, match=f'status_code: {status_code}'):
+        await _run_tool(responses, stream=True)
+
+    assert responses == []
+
+
+async def test_refused_betas_cause_one_retry_and_stay_out_of_later_requests() -> None:
+    refusal = 'Unexpected value(s) `files-api-2025-04-14`, `oauth-2025-04-20` for the `anthropic-beta` header'
+    identity = ClaudeCodeIdentity()
+    responses = [build_claude_error_response(400, refusal), build_message_stream_response(build_text_block('done'))]
+
+    _paths, first_run = await _run_tool(responses, stream=True, identity=identity)
+    _paths, later_run = await _run_tool(
+        [build_message_stream_response(build_text_block('done'))], stream=True, identity=identity
+    )
+
+    assert [request.headers['anthropic-beta'] for request in (*first_run, *later_run)] == [
+        'claude-code-20250219,oauth-2025-04-20,files-api-2025-04-14',
+        'claude-code-20250219,oauth-2025-04-20',
+        'claude-code-20250219,oauth-2025-04-20',
+    ]
 
 
 async def test_stream_without_a_run_context_uses_the_identity_session() -> None:

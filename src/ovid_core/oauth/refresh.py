@@ -1,4 +1,5 @@
 import asyncio
+import time
 from abc import abstractmethod
 from typing import Protocol
 
@@ -19,23 +20,32 @@ class RefreshPolicy[Tokens: BaseModel](Protocol):
     @abstractmethod
     def _is_expiring_soon(self, tokens: Tokens) -> bool: ...
 
+    @abstractmethod
+    def _is_expired(self, tokens: Tokens) -> bool: ...
+
 
 class TokenManager[Tokens: BaseModel]:
     def __init__(self, *, store: TokenStore[Tokens], policy: RefreshPolicy[Tokens]) -> None:
         self._store = store
         self._policy = policy
+        self._held_back: tuple[Tokens, float] | None = None
         self._lock = asyncio.Lock()
 
     async def get_tokens(self, *, force_refresh: bool = False) -> Tokens:
         async with self._lock:
             snapshot = await self._store.load_snapshot()
             tokens = self._require_tokens(snapshot)
-            if not force_refresh and not self._policy._is_expiring_soon(tokens):
+            if not force_refresh and (not self._policy._is_expiring_soon(tokens) or self._is_held_back(tokens)):
                 return tokens
             try:
                 updated = await self._policy._refresh_tokens(tokens)
             except LoginEndedError as ended:
                 return await self._end_login(snapshot.revision, ended.error)
+            except AuthenticationError:
+                if force_refresh or self._policy._is_expired(tokens):
+                    raise
+                self._held_back = (tokens, time.monotonic() + 10)
+                return tokens
             if await self._store.compare_and_swap(snapshot.revision, updated):
                 return updated
             return self._require_unexpired(await self._store.load_snapshot())
@@ -69,6 +79,12 @@ class TokenManager[Tokens: BaseModel]:
         if self._policy._is_expiring_soon(tokens):
             raise self._policy._errors('credentials changed during refresh')
         return tokens
+
+    def _is_held_back(self, tokens: Tokens) -> bool:
+        if self._held_back is None or self._policy._is_expired(tokens):
+            return False
+        held_tokens, retry_at = self._held_back
+        return held_tokens == tokens and time.monotonic() < retry_at
 
     def _require_tokens(self, snapshot: TokenSnapshot[Tokens]) -> Tokens:
         if snapshot.tokens is None:

@@ -114,7 +114,9 @@ These rules apply to a refresh:
 - The service saves the new tokens with compare-and-swap. When another writer saved first, the service uses the stored tokens and does not refresh again.
 - An `invalid_scope` answer causes one more refresh without `scope`.
 - An `invalid_grant` answer ends the login, except when the description is `account_on_hold`. The service deletes the stored tokens, so the provider state becomes `disconnected`. It raises `ClaudeAuthError` with the text "The Claude subscription login ended. Log in again."
-- Other failures raise `ClaudeAuthError` and keep the stored tokens.
+- Other failures keep the stored tokens.
+  When the access token has not expired, the service returns it and does not try a new refresh for 10 seconds.
+  When the access token has expired, or the request asks for a forced refresh, the service raises `ClaudeAuthError`.
 - A refresh answer without account fields causes the bootstrap call of the code exchange.
 
 A Claude login ends about 30 days after the interactive login, and a refresh does not extend this time.
@@ -203,6 +205,11 @@ Each request of this client gets these changes:
 - The request identity of the next section.
 
 A `401` answer causes one forced token refresh and one more request.
+A `403` answer with the text "OAuth token has been revoked" causes the same refresh and request.
+
+A `400` answer that names beta values as unexpected for the `anthropic-beta` header causes one more request without these values.
+The identity does not send these values again until the process stops.
+The identity always sends `oauth-2025-04-20`.
 
 `await factory.load_provider_options()` reads `GET {api_base_url}/v1/models` and returns one `ModelProviderOption` with the value `claude-subscription`.
 The factory keeps the list for the credential revision.
@@ -234,7 +241,7 @@ A model setting cannot change these parts:
 - The prefix `_` on each custom tool name. Ovid receives the tool names without the prefix.
 - `metadata.user_id` with `device_id`, `session_id` and `account_uuid`.
 
-`DEFAULT_CLAUDE_CODE_VERSION` sets the Claude Code version.
+`DEFAULT_CLAUDE_CODE_VERSION` sets the Claude Code version. The default is `2.1.336`.
 When Anthropic rejects a request with `claude_code_version_too_old`, the identity uses the required version until the process stops.
 The request then runs one more time.
 

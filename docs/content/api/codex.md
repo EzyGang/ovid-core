@@ -184,6 +184,7 @@ Applications do not need to handle tokens during normal use.
 
 - reads authoritative stored tokens before each token request
 - refreshes tokens before expiry
+- keeps an unexpired access token after a failed refresh and waits 10 seconds before the next refresh attempt
 - saves rotating tokens only if their original revision remains current
 - discards obsolete refresh results and honors replacement or deletion
 - retries one request after a `401`
