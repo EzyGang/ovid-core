@@ -116,6 +116,12 @@ The first attempt of a pass resets the attempt count of the retry subclass.
 For a single model, the retry subclass runs the cycles after its last attempt fails.
 It then clears the private `_model` member, so that the next attempt starts a new attempt count.
 
+The compiler also adds the prompt prefix change log to each agent.
+It emits `ovid.prompt_prefix_changed` when a request does not extend the previous request of the same conversation and model.
+See [Prompt prefix change log](extensions.md#prompt-prefix-change-log).
+The log reads the deferred tool visibility of each model class through the private Pydantic AI method `_tools_resolved_for_messages`.
+A test checks the `tools` piece after a capability load, so a change to this method fails the test suite.
+
 ## Extension adaptation
 
 Import from `ovid_core.adapters.pydantic_ai.extensions`.
