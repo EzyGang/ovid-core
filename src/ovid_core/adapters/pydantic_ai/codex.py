@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import httpx2
-from openai import AsyncOpenAI, Omit
+from openai import AsyncOpenAI, Omit, omit
 from openai.types.responses import EasyInputMessageParam, ResponseInputItemParam
 from pydantic import JsonValue
 from pydantic_ai import RunContext
@@ -159,10 +159,14 @@ class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
             server_computer_calls=server_computer_calls,
             server_tool_search_call_ids=server_tool_search_call_ids,
         )
+        # GPT-6.2 reads top-level `instructions` after the conversation, so they break the cached prefix on each turn.
+        developer: list[ResponseInputItemParam] = [
+            EasyInputMessageParam(role='developer', content=self._base_instructions)
+        ]
         if isinstance(instructions, str) and instructions:
-            input_items.insert(0, EasyInputMessageParam(role='developer', content=instructions))
+            developer.append(EasyInputMessageParam(role='developer', content=instructions))
 
-        return self._base_instructions, input_items
+        return omit, [*developer, *input_items]
 
     async def request(
         self,

@@ -234,7 +234,7 @@ For subscription models, the factory:
 3. Loads the model catalog.
 4. Caches the catalog for the credential revision observed before loading.
 5. Constructs an `OpenAIResponsesModel` for the Codex backend.
-6. Preserves catalog instructions as Responses API instructions.
+6. Sends the catalog instructions as the first `developer` input item and the agent instructions as the second one. The request has no top-level `instructions` field, because GPT-6.2 reads that field after the conversation, and then each turn loses the cached prefix.
 7. Requires stateless Responses API operation.
 8. Adds the Codex account and authentication headers.
 

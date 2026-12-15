@@ -119,13 +119,18 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
     assert backend_requests[0].url.path.endswith('/models')
     assert len(response_requests) == 5
     first_body = parse_json_body(response_requests[0])
-    assert first_body['instructions'] == 'approved-codex-instructions'
+    assert 'instructions' not in first_body
     assert first_body['store'] is False
     assert first_body['include'] == ['reasoning.encrypted_content']
-    assert 'custom-agent-guidance' in repr(first_body['input'])
-    assert 'developer' in repr(first_body['input'])
+    assert first_body['input'][:2] == [
+        {'role': 'developer', 'content': 'approved-codex-instructions'},
+        {'role': 'developer', 'content': 'custom-agent-guidance'},
+    ]
     assert parse_json_body(response_requests[2])['input'] != parse_json_body(response_requests[1])['input']
-    assert parse_json_body(response_requests[3])['instructions'] == 'approved-codex-instructions'
+    plain_body = parse_json_body(response_requests[3])
+    assert 'instructions' not in plain_body
+    assert plain_body['input'][0] == {'role': 'developer', 'content': 'approved-codex-instructions'}
+    assert plain_body['input'][1]['role'] == 'user'
     assert parse_json_body(response_requests[4])['store'] is False
     assert backend_requests[0].url.params['client_version'] == '0.0.0'
     assert response_requests[0].headers['chatgpt-account-id'] == 'account-1'
