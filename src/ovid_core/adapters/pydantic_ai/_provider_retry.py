@@ -64,8 +64,22 @@ class ProviderRetryEvents[Deps](RetryOnModelErrors[Deps]):
         request_context: ModelRequestContext,
         error: Exception,
     ) -> ModelResponse:
-        self._failure = (ctx, type(error).__name__)
-        return await super().on_model_request_error(ctx, request_context=request_context, error=error)
+        self._failure = (ctx, error)
+        if is_quota_error(error):
+            raise error
+        try:
+            return await super().on_model_request_error(ctx, request_context=request_context, error=error)
+        except RetryModelRequest:
+            raise
+        except Exception:
+            cycle = self._cycle + 1
+            if cycle > len(self.recovery_delays) or not starts_recovery_cycle(error):
+                raise
+        delay = get_recovery_delay(ctx, self.recovery_delays[cycle - 1], cycle=cycle, retry_after=error.retry_after)
+        self._cycle = cycle
+        # The next attempt then starts a new attempt count and a new request deadline.
+        self._model = None
+        await self._wait(delay, cycle=cycle)
 
     async def after_model_request(
         self,

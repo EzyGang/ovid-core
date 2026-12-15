@@ -108,6 +108,7 @@ async def test_unavailable_backend_fails_after_max_attempts(mocker: MockerFixtur
     assert len(requests) == 4
     assert [call.args[0] <= 4 for call in sleep.await_args_list] == [True, True, True]
 
+
 async def test_should_retry_false_stops_the_retry(mocker: MockerFixture) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     requests: list[httpx2.Request] = []

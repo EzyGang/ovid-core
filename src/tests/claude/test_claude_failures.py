@@ -64,6 +64,7 @@ async def test_subscription_limit_stops_the_run_with_the_reset_time(mocker: Mock
     assert responses == []
     sleep.assert_not_awaited()
 
+
 async def test_should_retry_false_stops_the_retry(mocker: MockerFixture) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     responses = [build_claude_error_response(503, 'unavailable', x_should_retry='false')]
