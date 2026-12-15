@@ -169,11 +169,13 @@ The capability applies fixed rules. Two of them are fractions of the context win
 | Warm tail | 8,000 tokens after a superseded read. |
 | Minimum batch | 16,000 tokens that a pressure batch must free. |
 | Minimum result | 500 tokens. A smaller tool result is never pruned. |
-| Cold cache | 5,400 seconds after the last response. |
+| Cold cache | The cache lifetime of the request after the last response: 3,600 seconds for `1h`, otherwise 300 seconds. |
 
 Before a model request, the adapter takes the context window from the request model.
 When the window of the request model is unknown, the adapter does not prune automatically.
 `prune_now` receives the window from the application.
+The adapter reads the cache lifetime from `<route>_cache_messages` in the model settings of the request, for each route of `AnthropicPromptCacheCapability`.
+A value of `1h` gives 3,600 seconds. A value of `5m`, `True`, or no value gives 300 seconds.
 
 The rules have these reasons:
 
@@ -181,7 +183,7 @@ The rules have these reasons:
 - The tail of 0.2 keeps 40,000 tokens of a 200,000-token window, which is the protected window of oh-my-pi.
 - The warm tail of 8,000 tokens is the warm window of oh-my-pi. A warm prune then costs at most one cache write of 8,000 tokens.
 - The minimum batch of 16,000 tokens is the reclaim gate of hermes. A batch then frees enough room that the next batch is far away.
-- The cold cache time of 5,400 seconds is 90 minutes, which is longer than the one-hour cache retention of providers.
+- The cold cache time follows the cache lifetime, because after it the next request writes the full prompt again. A provider that does not document its lifetime gets 300 seconds, which can cost one extra cache write.
 - The minimum result of 500 tokens is more than ten times the size of a placeholder, so each prune frees real room.
 - The two fractions scale with the window. The other rules are costs of one cache write or one placeholder, so they do not depend on the window.
 
@@ -199,6 +201,9 @@ A candidate is a tool result with these properties:
 A superseded read is a candidate of the core `read` tool with `url` in its metadata.
 A later successful `read` result supersedes it when the later result reads the complete resource, or the same window of it.
 A read is complete when `offset` is `None` or 1, `next_offset` is `None`, and `truncated` is false.
+A later successful file change also supersedes a read of the `file` scheme.
+A file change is a tool result with a `changes` list in its metadata. One entry must have `path` or `destination` equal to `resource.path` of the read.
+The planner compares the paths as strings.
 
 An aged result is a candidate before the protected tail.
 The protected tail is the newest messages whose estimates add up to at most 0.2 of the context window.
@@ -210,7 +215,7 @@ The capability uses the first gate that applies:
 | Gate | Condition | Prune |
 | --- | --- | --- |
 | `manual` | `prune_now` runs. | Every superseded read and every aged result. No trigger and no reclaim minimum apply. |
-| `cold_cache` | The last response is older than 5,400 seconds, or the request model is not the model of the last response. | Every superseded read. Above the trigger, also every aged result. |
+| `cold_cache` | The last response is older than the cache lifetime, or the request model is not the model of the last response. | Every superseded read. Above the trigger, also every aged result. |
 | `pressure` | The history estimate is at or above the trigger. | Every superseded read and every aged result in one batch, when the batch frees at least 16,000 tokens. |
 | `warm_tail` | No other gate applies. | Only a superseded read whose later messages add up to at most 8,000 tokens. |
 
@@ -223,6 +228,7 @@ After a batch, the next batch needs 16,000 tokens of new candidates behind the m
 A placeholder has the form `[Pruned: <summary>. Read pruned://<tool_call_id> to get the original output.]`.
 It depends only on the call, the result metadata, and the estimate, so it has the same bytes in every later request.
 The default summary of a superseded read is `read result for <url>, about <N> tokens, replaced by a later read of the same resource`.
+When a file change superseded the read, the summary ends with `replaced by a later change of the same file`.
 The default summary of an aged result is `<tool> result, about <N> tokens`.
 A `PruneStub` is `Callable[[ToolCallPart, ToolReturnPart], str | None]`. It returns the summary, or `None` for the default summary.
 

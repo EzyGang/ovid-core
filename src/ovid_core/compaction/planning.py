@@ -41,7 +41,6 @@ class _PruneRules:
     warm_tail_tokens: int = 8_000
     min_reclaim_tokens: int = 16_000
     min_result_tokens: int = 500
-    cold_after_seconds: float = 5_400
 
 
 type _Candidate = tuple[int, int, ToolReturnPart, int]
@@ -57,6 +56,7 @@ def plan_prune(
     stubs: Mapping[str, PruneStub],
     estimate: TokenEstimate,
     rules: _PruneRules = _PruneRules(),
+    cache_lifetime_seconds: float = 300.0,
 ) -> PrunePlan:
     """Select the tool results to prune with the first gate that applies: manual, cold cache, pressure, warm tail.
 
@@ -67,7 +67,7 @@ def plan_prune(
     sizes = [estimate(message) for message in messages]
     totals = [*list(accumulate(reversed(sizes)))[::-1], 0]
     candidates = _find_candidates(messages, rules.min_result_tokens, estimate)
-    superseded = [candidate for candidate in candidates if _is_superseded(candidate, messages)]
+    superseded = [candidate for candidate in candidates if _find_supersede(candidate, messages) is not None]
     keep_recent = int(rules.keep_recent_ratio * context_window)
     tail = next(index for index, total in enumerate(totals) if total <= keep_recent)
     aged = [candidate for candidate in candidates if candidate[0] < tail and candidate not in superseded]
@@ -78,6 +78,7 @@ def plan_prune(
         route_changed=route_changed,
         manual=manual,
         context_window=context_window,
+        cache_lifetime_seconds=cache_lifetime_seconds,
         rules=rules,
     )
 
@@ -107,6 +108,7 @@ def _select_gate(
     route_changed: bool,
     manual: bool,
     context_window: int,
+    cache_lifetime_seconds: float,
     rules: _PruneRules,
 ) -> tuple[PruneGate, bool, int]:
     """Return the gate, whether the history estimate reaches the trigger, and the history estimate."""
@@ -115,7 +117,7 @@ def _select_gate(
     tokens = totals[0] if last is None or usage is None else usage.input_tokens + usage.output_tokens + totals[last + 1]
     above = tokens >= int(rules.trigger_ratio * context_window)
     timestamp = messages[last].timestamp if last is not None else None
-    cold = route_changed or (timestamp is not None and (now - timestamp).total_seconds() > rules.cold_after_seconds)
+    cold = route_changed or (timestamp is not None and (now - timestamp).total_seconds() > cache_lifetime_seconds)
 
     gate: PruneGate = 'manual' if manual else 'cold_cache' if cold else 'pressure' if above else 'warm_tail'
     return gate, above, tokens
@@ -170,31 +172,44 @@ def _find_candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate
     return [candidate for candidate in sized if candidate[3] >= min_tokens]
 
 
-def _is_superseded(candidate: _Candidate, messages: Sequence[AgentMessage]) -> bool:
-    """Return whether a later successful `read` result reads the same resource window or all of the resource."""
+def _find_supersede(candidate: _Candidate, messages: Sequence[AgentMessage]) -> str | None:
+    """Return why a later successful result supersedes a `read`: it reads the same window or all of the resource."""
     index, position, part, _ = candidate
     metadata = part.metadata
     if part.tool_name != 'read' or not isinstance(metadata, dict) or 'url' not in metadata:
-        return False
+        return None
 
     window = (metadata.get('scheme'), metadata['url'], metadata.get('offset'), metadata.get('next_offset'))
-    later = (
-        later.metadata
+    later = [
+        (later.tool_name, later.metadata)
         for later_index in range(index, len(messages))
         for later_position, later in enumerate(messages[later_index].parts)
         if (later_index, later_position) > (index, position)
         and isinstance(later, ToolReturnPart)
-        and later.tool_name == part.tool_name
         and later.outcome == 'success'
         and isinstance(later.metadata, dict)
-    )
-    return any(
-        (read.get('scheme'), read.get('url')) == window[:2]
+    ]
+    if any(
+        name == part.tool_name
+        and (read.get('scheme'), read.get('url')) == window[:2]
         and (
             (read.get('offset') in (None, 1) and read.get('next_offset') is None and not read.get('truncated'))
             or (read.get('offset'), read.get('next_offset')) == window[2:]
         )
-        for read in later
+        for name, read in later
+    ):
+        return 'replaced by a later read of the same resource'
+    return 'replaced by a later change of the same file' if _is_file_changed(metadata, later) else None
+
+
+def _is_file_changed(metadata: dict[str, JsonValue], later: Sequence[tuple[str, JsonValue]]) -> bool:
+    resource = metadata.get('resource')
+    path = resource.get('path') if metadata.get('scheme') == 'file' and isinstance(resource, dict) else None
+    return path is not None and any(
+        isinstance(change, dict) and path in (change.get('path'), change.get('destination'))
+        for _, result in later
+        if isinstance(result, dict) and isinstance(found := result.get('changes'), list)
+        for change in found
     )
 
 
@@ -217,9 +232,7 @@ def _build_edit(
     summary = stub(call, part) if stub is not None and call is not None else None
     if summary is None and superseded:
         url = part.metadata['url'] if isinstance(part.metadata, dict) else None
-        summary = (
-            f'{part.tool_name} result for {url}, about {tokens} tokens, replaced by a later read of the same resource'
-        )
+        summary = f'{part.tool_name} result for {url}, about {tokens} tokens, {_find_supersede(candidate, messages)}'
     elif summary is None:
         summary = f'{part.tool_name} result, about {tokens} tokens'
 
