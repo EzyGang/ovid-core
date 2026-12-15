@@ -2,7 +2,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from hashlib import blake2b
-from itertools import zip_longest
+from itertools import takewhile, zip_longest
 
 from pydantic import JsonValue
 from pydantic_ai import RunContext as PydanticRunContext
@@ -85,11 +85,19 @@ def _cut_pieces(request_context: ModelRequestContext) -> tuple[_Piece, ...]:
         include={'__all__': {'kind', 'parts'}},
         exclude={'__all__': {'parts': {'__all__': {'timestamp'}}}},
     )
+    # Every adapter lifts the leading system prompts of the first message into the provider's system field, ahead of
+    # the instructions. Pydantic AI adds its framing announcement there once a history needs it.
+    parts = messages[0]['parts']
+    standing = list(takewhile(lambda part: part['part_kind'] == 'system-prompt', parts))
+    messages[0]['parts'] = parts[len(standing) :]
+    instructions = [part['content'] for part in standing] + [
+        part.content for part in parameters.instruction_parts or ()
+    ]
 
     return (
         _Piece('model', _digest(model.model_name)),
         _Piece('tools', _digest(tools)),
-        _Piece('instructions', _digest([part.content for part in parameters.instruction_parts or ()])),
+        _Piece('instructions', _digest(instructions)),
         *(_Piece('message', _digest(message), index, message['kind']) for index, message in enumerate(messages)),
     )
 

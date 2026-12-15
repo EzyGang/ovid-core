@@ -1,10 +1,16 @@
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
 
+import httpx2
+import pytest
+from anthropic import AsyncAnthropic
 from pydantic import JsonValue
 from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models import Model
+from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
 
 from ovid_core import AgentDefinition, AgentStream, MessageCodec
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
@@ -51,13 +57,15 @@ async def collect_changes[Output](
     return changes, result
 
 
-def build_change(step: int, piece: str, index: int | None = None, role: str | None = None) -> JsonValue:
+def build_change(
+    step: int, piece: str, index: int | None = None, role: str | None = None, input_tokens: int = 50
+) -> JsonValue:
     return {
         'step': step,
         'piece': piece,
         'message_index': index,
         'role': role,
-        'input_tokens': 50,
+        'input_tokens': input_tokens,
         'cache_read_tokens': 0,
     }
 
@@ -85,7 +93,44 @@ async def test_repeated_requests_and_new_messages_at_the_end_emit_no_event() -> 
     assert (first, repeated, extended) == ([], [], [])
 
 
-async def test_loading_a_capability_changes_the_tools_piece_of_the_next_request() -> None:
+def build_anthropic_model() -> AnthropicModel:
+    """Answer one `load_capability` call, then `Loaded.`, as Anthropic stream events."""
+    blocks = (
+        {'type': 'tool_use', 'id': 'load', 'name': 'load_capability', 'input': {'id': 'arithmetic'}},
+        {'type': 'text', 'text': 'Loaded.'},
+    )
+    usage = {'input_tokens': 10, 'output_tokens': 2}
+    message = {'id': 'msg', 'type': 'message', 'role': 'assistant', 'model': 'claude-haiku-5-5', 'content': []}
+    replies = iter(
+        (
+            {'type': 'message_start', 'message': {**message, 'usage': usage}},
+            {'type': 'content_block_start', 'index': 0, 'content_block': block},
+            {'type': 'content_block_stop', 'index': 0},
+            {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}, 'usage': {'output_tokens': 2}},
+            {'type': 'message_stop'},
+        )
+        for block in blocks
+    )
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        del request
+        events = ''.join(f'event: {event["type"]}\ndata: {json.dumps(event)}\n\n' for event in next(replies))
+        return httpx2.Response(200, text=events, headers={'content-type': 'text/event-stream'})
+
+    client = AsyncAnthropic(api_key='test', http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)))
+    return AnthropicModel('claude-haiku-5-5', provider=AnthropicProvider(anthropic_client=client))
+
+
+@pytest.mark.parametrize(
+    ('build', 'expected'),
+    (
+        (lambda: build_model(('load_capability', {'id': 'arithmetic'}), 'Loaded.'), build_change(2, 'tools')),
+        (build_anthropic_model, build_change(2, 'instructions', input_tokens=10)),
+    ),
+)
+async def test_loading_a_capability_names_the_first_piece_that_the_provider_receives_changed(
+    build: Callable[[], Model], expected: JsonValue
+) -> None:
     capability = BaseCapability[AgentDependencies](
         id='arithmetic',
         description='Integer arithmetic',
@@ -96,15 +141,15 @@ async def test_loading_a_capability_changes_the_tools_piece_of_the_next_request(
         model=ModelRef(name='primary'),
         deps_type=AgentDependencies,
         output_type=str,
+        instructions=('Answer briefly.',),
         capabilities=(capability,),
     )
-    model = build_model(('load_capability', {'id': 'arithmetic'}), 'Loaded.')
-    agent = await create_agent_factory({'primary': model}).build(definition)
+    agent = await create_agent_factory({'primary': build()}).build(definition)
 
     changes, result = await collect_changes(agent.stream('Add.', deps=AgentDependencies(prefix='load')))
 
     assert result.output == 'Loaded.'
-    assert changes == [build_change(2, 'tools')]
+    assert changes == [expected]
 
 
 async def test_a_changed_system_prompt_changes_the_instructions_piece() -> None:

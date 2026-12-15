@@ -1255,8 +1255,12 @@ After each model request, the capability cuts the request into ordered pieces:
 
 1. The model name.
 2. The tool definitions that the model class sends, sorted, with their visibility, and the native tools.
-3. The text of the instruction parts.
-4. One piece for each message, with its kind and its parts. The piece ignores the part timestamps.
+3. The system prompt: the leading system prompt parts of the first message, then the text of the instruction parts.
+   Every Pydantic AI model class sends these leading parts in the provider system field. Pydantic AI adds its framing announcement there when a history first needs it, for example after a capability load.
+4. One piece for each message, with its kind and its parts. The piece ignores the part timestamps and the leading system prompt parts of the first message.
+
+The capability reads the messages after Pydantic AI prepares them for the model class.
+Thus parts that never reach a provider, such as an instruction baseline, are not in the pieces.
 
 The capability keeps a 16-byte BLAKE2b digest of the canonical JSON of each piece.
 It keeps the digests of the last request for each pair of conversation ID and model name, in memory, for the life of the compiled agent.
