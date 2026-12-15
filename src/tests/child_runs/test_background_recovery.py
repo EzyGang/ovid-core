@@ -15,6 +15,7 @@ from ovid_core.errors import ToolExecutionError
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.runtime.context import RunContext
+from ovid_core.server import ServerEventHub
 from ovid_core.tools import ToolExecutionContext
 from tests.child_runs.child_helpers import (
     ChildModel,
@@ -43,8 +44,9 @@ async def test_background_deferral_waits_for_one_answer_for_the_whole_batch(
 ) -> None:
     store, tool = TranscriptStore(), DangerTool()
     child = ChildModel(('danger', {'value': 1}, 'c1'), ('danger', {'value': 2}, 'c2'))
-    service = create_background_runs(store)
-    events = service.subscribe()
+    hub = ServerEventHub()
+    service = create_background_runs(store, events=hub)
+    events = hub.subscribe()
     agent = await build_child_agent(
         StepModel((build_background_task_call(),)), child, store, child_tools=(tool,), background=service
     )
@@ -108,8 +110,9 @@ async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the
 async def test_background_limits_end_a_child_with_usage_limit_and_refuse_the_next_start() -> None:
     store, child = TranscriptStore(), ChildModel(('safe', {'value': 1}, 'c1'))
     parent = StepModel((build_background_task_call(),), (), (build_background_task_call('b2'),))
-    service = create_background_runs(store, background_limits=AgentUsageLimits(requests=1))
-    events = service.subscribe()
+    hub = ServerEventHub()
+    service = create_background_runs(store, events=hub, background_limits=AgentUsageLimits(requests=1))
+    events = hub.subscribe()
     agent = await build_child_agent(parent, child, store, child_tools=(SafeTool(),), background=service)
     conversation_id = ConversationId.new()
 
@@ -127,8 +130,9 @@ async def test_a_timeout_ends_the_child_and_a_resume_of_an_active_child_fails() 
     store, child = TranscriptStore(), ChildModel(stall=True)
     conversation_id = ConversationId.new()
     child_id = get_child_conversation_id(conversation_id, 'b1')
-    service = create_background_runs(store)
-    events = service.subscribe()
+    hub = ServerEventHub()
+    service = create_background_runs(store, events=hub)
+    events = hub.subscribe()
     parent = StepModel((build_background_task_call(),), (build_task_call('More.', call_id='p2', resume=str(child_id)),))
     agent = await build_child_agent(parent, child, store, timeout_seconds=0.2, background=service)
 

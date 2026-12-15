@@ -1,7 +1,7 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from contextlib import suppress
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import PositiveInt
 
@@ -20,10 +20,13 @@ from ovid_core.child_runs.run import in_background_child
 from ovid_core.errors import OvidCoreError, ToolExecutionError, UsageLimitError
 from ovid_core.persistence import ConversationStore
 from ovid_core.policy import AgentUsageLimits
-from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.tools.base import ToolExecutionContext
 from ovid_core.usage.tracking import UsageTracker
+
+
+if TYPE_CHECKING:
+    from ovid_core.server.event_hub import ServerEventHub
 
 
 class BackgroundChildError(OvidCoreError):
@@ -31,16 +34,14 @@ class BackgroundChildError(OvidCoreError):
 
 
 class BackgroundChildRuns:
-    """Own the background children of an application, their records and their events.
-
-    Create one instance for the life of the application, so a new agent generation keeps the running children.
-    """
+    """Create one instance for the life of the application, so a new agent generation keeps the running children."""
 
     def __init__(
         self,
         *,
         history_store: ConversationStore,
         store_for: Callable[[ConversationId], ChildRunStore],
+        events: ServerEventHub,
         report: ChildReport | None = None,
         max_background: PositiveInt = 4,
         background_limits: AgentUsageLimits | None = None,
@@ -48,6 +49,7 @@ class BackgroundChildRuns:
     ) -> None:
         self._history_store = history_store
         self._store_for = store_for
+        self._events = events
         self._report = report
         self._max_background = max_background
         self._limits = background_limits
@@ -55,29 +57,10 @@ class BackgroundChildRuns:
         self._children: dict[ConversationId, BackgroundChild[Any]] = {}
         self._recovered: dict[ConversationId, dict[ConversationId, RecoveredChild]] = {}
         self._trackers: dict[ConversationId, UsageTracker] = {}
-        self._subscribers: set[asyncio.Queue[CapabilityEvent | None]] = set()
         self._closed = False
 
     def bind_report(self, report: ChildReport) -> None:
         self._report = report
-
-    def subscribe(self) -> AsyncIterator[CapabilityEvent]:
-        """Return the events from this call on. The iterator ends when the service closes."""
-        queue: asyncio.Queue[CapabilityEvent | None] = asyncio.Queue()
-        self._subscribers.add(queue)
-
-        return self._stream_events(queue)
-
-    async def _stream_events(self, queue: asyncio.Queue[CapabilityEvent | None]) -> AsyncIterator[CapabilityEvent]:
-        try:
-            while (event := await queue.get()) is not None:
-                yield event
-        finally:
-            self._subscribers.discard(queue)
-
-    def _publish(self, event: CapabilityEvent) -> None:
-        for queue in self._subscribers:
-            queue.put_nowait(event)
 
     def is_active(self, child_conversation_id: ConversationId) -> bool:
         child = self._children.get(child_conversation_id)
@@ -102,7 +85,7 @@ class BackgroundChildRuns:
             tracker=self._admit(parent, profile),
             prompt=prompt,
             shutdown_grace_seconds=self._shutdown_grace_seconds,
-            publish=self._publish,
+            publish=self._events.publish,
         )
         self._children[conversation_id] = child
         child.task = asyncio.create_task(self._run(child, running))
@@ -236,5 +219,3 @@ class BackgroundChildRuns:
         with suppress(TimeoutError):
             async with asyncio.timeout(self._shutdown_grace_seconds):
                 await self._cancel(children)
-        for queue in self._subscribers:
-            queue.put_nowait(None)

@@ -138,30 +138,32 @@ A report tells the parent model when the child ends, so the parent model does no
 
 ### Service
 
-`BackgroundChildRuns` owns the background children of an application, their records and their events.
+`BackgroundChildRuns` owns the background children of an application and their records.
+It publishes its events to the `ServerEventHub` that the application gives as `events`.
 The application creates one instance for its lifetime and gives it to `ChildRunCapability(background=...)`.
 A new agent build with the same service keeps the running children.
 
 ```python
+events = ServerEventHub()
 background = BackgroundChildRuns(
     history_store=store,
     store_for=store.children,
+    events=events,
     max_background=4,
     background_limits=AgentUsageLimits(requests=200),
     shutdown_grace_seconds=3,
 )
-server = create_stdio_server(agents=agents, authorize=authorize, store=store, background=background)
+server = create_stdio_server(agents=agents, authorize=authorize, store=store, background=background, events=events)
 ```
 
 | Method | Effect |
 | --- | --- |
-| `subscribe()` | An async iterator of the service events from the time of the call. It ends when the service closes. |
 | `list_records(parent_conversation_id)` | The `BackgroundChildRecord` values of the conversation, in start order |
 | `collect(parent_conversation_id, child_conversation_id, wait_seconds=0)` | The `ChildRunResult` of an ended child, or `None` when the child does not end within `wait_seconds` |
 | `cancel(child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
 | `cancel_all(parent_conversation_id)` | Cancel every running or waiting child of the conversation, and return the count |
 | `answer(child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
-| `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits |
+| `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits. The hub stays open. |
 
 `answer` and `collect` raise `BackgroundChildError` for an unknown child.
 `answer` also raises it for a child that does not wait for an answer in this process.
@@ -241,8 +243,10 @@ The parent model does not answer the approvals of a background child.
 ### Events
 
 The `task` call sends `child_run.started` with `background: true` into the parent stream.
-The later events go to the service subscriptions.
-The core stdio server writes them as `event` responses with no `request_id`.
+The service publishes the later events to its `ServerEventHub`.
+An application reads them from `events.subscribe()`.
+The core stdio server writes the events of its `events` hub as `event` responses with a null `request_id`.
+[Server event hub](server.md#server-event-hub) describes the hub.
 
 Each service event is a `CapabilityEvent` with these values:
 

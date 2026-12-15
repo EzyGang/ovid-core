@@ -16,6 +16,7 @@ from ovid_core.routing import ModelRef
 from ovid_core.runs import RunCoordinator
 from ovid_core.runtime import AgentEvent, ConversationId, DeferredRunResult, RunResult
 from ovid_core.runtime.events import CapabilityEvent
+from ovid_core.server import ApplicationEvent, ServerEventHub
 from ovid_core.tools import DeferredToolResume, InterruptedRunResume
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
@@ -62,9 +63,9 @@ def get_tool_results(request: list[ModelMessage]) -> dict[str, ToolReturnPart]:
     return {part.tool_call_id: part for part in request[-1].parts if isinstance(part, ToolReturnPart)}
 
 
-async def wait_for_event(events: AsyncIterator[CapabilityEvent], name: str) -> CapabilityEvent:
+async def wait_for_event(events: AsyncIterator[CapabilityEvent | ApplicationEvent], name: str) -> CapabilityEvent:
     async for event in events:
-        if event.event == name:
+        if isinstance(event, CapabilityEvent) and event.event == name:
             return event
     raise AssertionError(name)
 
@@ -148,6 +149,7 @@ class ParentRun:
 def create_background_runs(
     store: InMemoryConversationStore,
     *,
+    events: ServerEventHub | None = None,
     report: ChildReport | None = None,
     max_background: int = 4,
     background_limits: AgentUsageLimits | None = None,
@@ -155,6 +157,7 @@ def create_background_runs(
     return BackgroundChildRuns(
         history_store=store,
         store_for=lambda _: store,
+        events=events or ServerEventHub(),
         report=report,
         max_background=max_background,
         background_limits=background_limits,

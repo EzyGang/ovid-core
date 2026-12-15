@@ -5,6 +5,7 @@ from pydantic import Field, JsonValue
 from ovid_core.models import BaseModel
 from ovid_core.runtime.events import AgentEvent
 from ovid_core.runtime.identifiers import RunId
+from ovid_core.server.event_hub import ApplicationEvent
 from ovid_core.server.models import (
     AgentRunRequest,
     AgentRunResponse,
@@ -69,7 +70,7 @@ class StdioInitializedResponse(_StdioResponse):
 
 class StdioEventResponse(_StdioResponse):
     type: Literal['event'] = 'event'
-    event: AgentEvent
+    event: AgentEvent | ApplicationEvent
 
 
 class StdioRunResultResponse(_StdioResponse):

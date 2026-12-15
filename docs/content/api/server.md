@@ -560,6 +560,8 @@ server = create_stdio_server(
     store=None,
     startup=None,
     shutdown=None,
+    background=None,
+    events=None,
 )
 await server.run()
 ```
@@ -580,6 +582,33 @@ The initialize response lists them after the application commands.
 An application command with a built-in command ID makes `create_stdio_server` raise `ValueError`.
 A built-in command reports `conversation_busy`, `entry_not_found`, `fork_cancelled`, and `conversation_tree_unsupported`, not `command_failed`.
 Invalid arguments give `invalid_request`.
+
+### Server event hub
+
+Import `ServerEventHub` and `ApplicationEvent` from `ovid_core.server`.
+A `ServerEventHub` carries the events that belong to no request.
+The stdio server subscribes to the hub that `events` gives, and writes each event as an `event` response with a null `request_id`.
+The server also writes these events while no run is active.
+
+```python
+events = ServerEventHub()
+server = create_stdio_server(agents=registrations, authorize=authorize, events=events)
+
+events.publish(ApplicationEvent(event='build.status', payload={'text': 'passed'}))
+```
+
+| Method | Effect |
+| --- | --- |
+| `publish(event)` | Give a `CapabilityEvent` or an `ApplicationEvent` to each open subscription. The call does not block. |
+| `subscribe()` | An async iterator of the events from the time of the call |
+| `close()` | End each open subscription after it gives its queued events |
+
+- The hub keeps no event, so `publish` drops an event that has no subscriber.
+- A subscription has no size limit, so each subscriber must read its events.
+- `ApplicationEvent` has `kind='application_event'`, a non-empty `event` name and a JSON `payload`. It has no `run_id`, `conversation_id` or `sequence`.
+- `BackgroundChildRuns` publishes the events of [background child runs](child_runs.md#events) to the hub that it gets.
+- `background` gives the server the `BackgroundChildRuns` service whose reports the server delivers. It does not select the events that the server writes.
+- The native HTTP server and the AG-UI app do not use the hub.
 
 ### Stdio request models
 
@@ -602,13 +631,14 @@ Every response has `version=1` and `request_id: str | None`.
 | Model | Additional fields |
 | --- | --- |
 | `StdioInitializedResponse` | `type='initialized'`, agent and command `StdioDescriptor` tuples |
-| `StdioEventResponse` | `type='event'`, `event: AgentEvent` |
+| `StdioEventResponse` | `type='event'`, `event`: an `AgentEvent` or an `ApplicationEvent` |
 | `StdioRunResultResponse` | `type='run_result'`, `result: AgentRunResponse` |
 | `StdioCommandResultResponse` | `type='command_result'`, JSON `result` |
 | `StdioSteerResultResponse` | `type='steer_result'`, `result: RunSteerResponse` |
 | `StdioErrorResponse` | `type='error'`, `error: ServerErrorResponse` |
 
 `StdioResponse` is their union. Initialization enumerates registrations. A run may emit multiple event responses and exactly one final result or error response. Commands return one command result or error.
+An event response from the [server event hub](#server-event-hub) has a null `request_id`.
 
 A paused run uses the same frames.
 Its last event response carries `run_deferred`, and its `run_result` frame carries a result with `requests`.

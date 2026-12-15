@@ -16,6 +16,7 @@ from ovid_core.server.errors import (
     _CommandExecutionError,
     _UnknownCommandError,
 )
+from ovid_core.server.event_hub import ApplicationEvent
 from ovid_core.server.models import AgentRunResponse, ServerConfig, ServerErrorResponse
 from ovid_core.server.runtime import _AgentServerRuntime
 from ovid_core.server.stdio_models import (
@@ -193,9 +194,7 @@ class _StdioConnection:
         )
 
     async def write_frame(
-        self,
-        request_id: str | None,
-        event: AgentEvent | AgentRunResponse | ServerErrorResponse,
+        self, request_id: str | None, event: AgentEvent | ApplicationEvent | AgentRunResponse | ServerErrorResponse
     ) -> None:
         if isinstance(event, AgentRunResponse):
             response = StdioRunResultResponse(request_id=request_id, result=event)
