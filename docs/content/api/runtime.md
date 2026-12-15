@@ -353,6 +353,8 @@ The stream does not emit a Pydantic AI `CustomEvent` that the application define
 ### Provider retries
 
 A stream emits a `ProviderRetryEvent` before each wait of the provider retry.
+The consumer gets the event when the wait starts, not when the model request ends.
+Thus a run that stops during a wait has already reported the wait.
 `attempt` is the number of the attempt that failed, and the first attempt is `1`.
 `delay_seconds` is the wait before the next attempt.
 `failure_kind` is the type name of the provider exception, for example `ModelUnavailableError`.

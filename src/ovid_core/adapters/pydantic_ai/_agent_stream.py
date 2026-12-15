@@ -13,6 +13,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.run import AgentRunResult, AgentRunResultEvent
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
+from ovid_core.adapters.pydantic_ai._events import OvidProviderRetry
 from ovid_core.adapters.pydantic_ai._request_parts import (
     get_tool_content_from_pydantic,
     get_tool_metadata_from_pydantic,
@@ -30,6 +31,7 @@ from ovid_core.messages.content import UserContent
 from ovid_core.runtime.events import (
     AgentEvent,
     ModelRequestStartedEvent,
+    ProviderRetryEvent,
     RunCompletedEvent,
     RunDeferredEvent,
     RunFailedEvent,
@@ -55,9 +57,12 @@ class PydanticAIStream[Output](AgentStream[Output]):
         approvals: Mapping[str, ToolApproval],
         transcript: RunTranscript,
         steering: SteeringCapability[Any],
+        retries: asyncio.Queue[OvidProviderRetry],
         stream_thinking: bool,
     ) -> None:
         self._events = events
+        self._retries = retries
+        self._upstream: asyncio.Future[AgentStreamEvent | AgentRunResultEvent[Any]] | None = None
         self._run_id = run_id
         self._conversation_id = conversation_id
         self._approvals = approvals
@@ -116,7 +121,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
 
         while True:
             try:
-                upstream = await anext(self._events)
+                received = await self._receive()
             except StopAsyncIteration:
                 raise
             except asyncio.CancelledError:
@@ -134,9 +139,29 @@ class PydanticAIStream[Output](AgentStream[Output]):
                     details=self._error.details,
                 )
 
-            self._pending.extend(self._translate(upstream))
+            if isinstance(received, ProviderRetryEvent):
+                return received
+            self._pending.extend(self._translate(received))
             if self._pending:
                 return self._pending.popleft()
+
+    async def _receive(self) -> AgentStreamEvent | AgentRunResultEvent[Any] | ProviderRetryEvent:
+        """Keep the upstream read open between calls, because a cancelled read can lose the run result."""
+        if self._upstream is None:
+            self._upstream = asyncio.ensure_future(anext(self._events))
+        retry = asyncio.ensure_future(self._retries.get())
+        try:
+            await asyncio.wait((self._upstream, retry), return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            self._upstream.cancel()
+            raise
+        finally:
+            retry.cancel()
+        if retry.done() and not retry.cancelled():
+            return self._translator.translate_provider_retry(retry.result())
+        upstream, self._upstream = self._upstream, None
+
+        return upstream.result()
 
     def _translate(self, event: AgentStreamEvent | AgentRunResultEvent[Any]) -> tuple[AgentEvent, ...]:
         if isinstance(event, PartStartEvent):

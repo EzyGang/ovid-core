@@ -1,16 +1,36 @@
+import asyncio
 from dataclasses import dataclass, field
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai._fallback import jittered_backoff
-from pydantic_ai.capabilities import RetryOnModelErrors
+from pydantic_ai.capabilities import AbstractCapability, RetryOnModelErrors
 from pydantic_ai.exceptions import ModelHTTPError, ModelOverloadedError, RetryModelRequest
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import AgentStreamEvent, ModelResponse
 from pydantic_ai.models import ModelRequestContext
 
 from ovid_core.adapters.pydantic_ai._events import OvidProviderRetry
 from ovid_core.adapters.pydantic_ai._provider_errors import is_quota_error, starts_recovery_cycle
 from ovid_core.policy import ProviderRetryPolicy
+
+
+class ProviderRetryRelay[Deps](AbstractCapability[Deps]):
+    """Give each provider retry event to the run stream when a hook emits it.
+
+    Pydantic AI yields an event that a hook emits during a model request only after the request ends. The retry
+    waits and recovery cycles of one request can take minutes, and a run that stops during them loses the events.
+    """
+
+    def __init__(self) -> None:
+        self.id = 'ovid_core.provider_retry_relay'
+        self.events: asyncio.Queue[OvidProviderRetry] = asyncio.Queue()
+
+    def listens_to(self, event: AgentStreamEvent) -> bool:
+        return isinstance(event, OvidProviderRetry)
+
+    async def on_event(self, ctx: PydanticRunContext[Deps], *, event: AgentStreamEvent) -> None:
+        del ctx
+        self.events.put_nowait(cast(OvidProviderRetry, event))
 
 
 def get_recovery_delay[Deps](

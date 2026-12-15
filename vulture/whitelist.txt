@@ -234,3 +234,5 @@ error_code
 _._model
 _._waiting_may_help
 _._pass_delay
+_.listens_to
+_.on_event

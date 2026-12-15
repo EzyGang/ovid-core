@@ -100,6 +100,13 @@ The subclass reads `_attempt`, replaces `_delay` for the overload backoff, and r
 A test checks the exact events, so a change to these private members fails the test suite.
 `RetryOnModelErrors.for_run` copies the capability for each run, so concurrent runs do not share the attempt count or the stored hook context.
 
+Pydantic AI yields an event that a hook emits during a model request only after the request ends.
+Thus the retry event is an immediately dispatched `CapabilityEvent`.
+Each streamed run adds a listener capability that puts the event in a queue.
+The Ovid stream reads this queue and the Pydantic AI event stream at the same time.
+It ignores the later copy of the event in the Pydantic AI event stream.
+A non-streamed run has no listener, because a listener makes Pydantic AI stream each model request.
+
 The recovery cycles of `ProviderRetryPolicy.recovery_delays_seconds` run where the error that ends the run occurs.
 Pydantic AI runs the error hook of `RetryOnModelErrors` before the hook of `ModelFallback`.
 Thus on a route, the `ModelFallback` subclass raises the final error, and the retry subclass never sees it.

@@ -76,7 +76,8 @@ class StreamEventTranslator:
         if isinstance(event, OvidToolEvent | OvidCapabilityToolEvent):
             return (self._translate_tool_event(event),)
         if isinstance(event, OvidProviderRetry):
-            return (self._translate_provider_retry(event),)
+            # `ProviderRetryRelay` delivered the event when it was emitted, so this later copy is a duplicate.
+            return ()
         if isinstance(event, PydanticCapabilityEvent):
             return (self._translate_capability_event(event),)
         if isinstance(event, EnqueuedMessagesEvent):
@@ -201,7 +202,7 @@ class StreamEventTranslator:
             tool_name=event.tool_name,
         )
 
-    def _translate_provider_retry(self, event: OvidProviderRetry) -> ProviderRetryEvent:
+    def translate_provider_retry(self, event: OvidProviderRetry) -> ProviderRetryEvent:
         return ProviderRetryEvent(
             run_id=self._run_id,
             conversation_id=self._conversation_id,

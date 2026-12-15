@@ -9,6 +9,7 @@ from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolReques
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
+from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryRelay
 from ovid_core.adapters.pydantic_ai._run_input import RunInput, RunRequest
 from ovid_core.adapters.pydantic_ai._usage_tracking import build_usage_limits
 from ovid_core.adapters.pydantic_ai.compaction import ManualCompaction
@@ -137,6 +138,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         journal: RunJournal | None,
     ) -> AsyncGenerator[AgentStream[Output]]:
         run = RunInput[Deps].create(request, journal)
+        retries = ProviderRetryRelay[Deps]()
         stream: PydanticAIStream[Output] | None = None
         with capture_run_messages() as captured, _log_run(run.run_id, run.conversation_id):
             try:
@@ -151,7 +153,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         run_id=str(run.run_id),
                         conversation_id=str(run.conversation_id),
                         usage_limits=build_usage_limits(self._policy),
-                        capabilities=run.capabilities,
+                        capabilities=(*run.capabilities, retries),
                     ) as events,
                 ):
                     stream = PydanticAIStream(
@@ -161,6 +163,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         approvals=run.approvals.approvals,
                         transcript=run.transcript,
                         steering=run.steering,
+                        retries=retries.events,
                         stream_thinking=self._stream_thinking,
                     )
                     yield stream

@@ -236,6 +236,7 @@ async def test_multiple_response_parts_share_one_model_request_event() -> None:
         approvals={},
         transcript=RunTranscript(),
         steering=SteeringCapability[Any](None),
+        retries=asyncio.Queue(),
         stream_thinking=True,
     )
 

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
@@ -78,6 +79,26 @@ async def test_stream_reports_each_retry_when_every_attempt_fails(mocker: Mocker
         _build_retry_event(events, sequence=2, attempt=2, delay=second),
     ]
 
+
+async def test_stream_reports_a_retry_while_its_wait_runs_and_stops_cleanly_during_it(mocker: MockerFixture) -> None:
+    async def wait_until_cancelled(delay: float) -> None:
+        del delay
+        await asyncio.Event().wait()
+
+    mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock(side_effect=wait_until_cancelled))
+    policy = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=3, initial_delay_seconds=0.5))
+    agent = await create_agent_factory({'primary': _build_failing_model(1)}).build(
+        AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str, policy=policy)
+    )
+
+    async with agent.stream('Hello.', deps=None) as stream:
+        async with asyncio.timeout(5):
+            kinds = [(await anext(stream)).kind, (await anext(stream)).kind]
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                await anext(stream)
+
+    assert kinds == ['run_started', 'provider_retry']
 
 async def test_rate_limited_stream_fails_with_a_retryable_code_and_the_requested_wait(mocker: MockerFixture) -> None:
     mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
