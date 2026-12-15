@@ -100,6 +100,7 @@ async def test_stream_reports_a_retry_while_its_wait_runs_and_stops_cleanly_duri
 
     assert kinds == ['run_started', 'provider_retry']
 
+
 async def test_rate_limited_stream_fails_with_a_retryable_code_and_the_requested_wait(mocker: MockerFixture) -> None:
     mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     events: list[AgentEvent] = []
