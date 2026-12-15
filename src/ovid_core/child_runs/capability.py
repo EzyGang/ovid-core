@@ -17,8 +17,10 @@ from ovid_core.tools.base import BaseTool, BaseToolset
 
 _BACKGROUND_INSTRUCTIONS = (
     'Set background to true in task to run a child while you continue other work. '
-    'A report of each background task arrives by itself when the task ends. '
-    'Do not call task_status in a loop to wait for it. '
+    'Background tasks that one response starts report together in one message when all of them have ended. '
+    'Start tasks in one response when the next step needs all their results, '
+    'and in separate responses when each result is useful alone. '
+    'Do not call task_status in a loop to wait for a report. '
     'Use task_collect for the full output of a task, and task_cancel to stop a task.'
 )
 

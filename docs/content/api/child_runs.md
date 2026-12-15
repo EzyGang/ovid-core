@@ -184,7 +184,7 @@ These tools exist only in the top-level run.
 - The `task_collect` timeout is 310 seconds, because a tool has one fixed timeout.
 - A `task` call with `resume` for a running or waiting background child gets a tool failure.
 - The start metadata has `outcome: "started"`, `background: true`, zero usage and a duration of 0.
-- The capability adds one static instruction that tells the model that reports arrive by themselves.
+- The capability adds one static instruction. It tells the model that the tasks of one response report together, and when to start tasks in one response.
 
 ### States
 
@@ -202,20 +202,40 @@ After a restart, the state of a child is the outcome of the last run in its jour
 
 ### Reports
 
-When a background child ends, the service calls `report(parent_conversation_id, text)` one time.
-The text holds the ID, the profile, the outcome, the duration, the tokens and the first 4,096 characters of the output.
+The service sends each report with `report(parent_conversation_id, text)`. Each ended child is in one report.
+The text of a child holds the ID, the profile, the outcome, the duration, the tokens and the first 4,096 characters of the output.
 When the output is longer, the text tells the model to call `task_collect` for the rest.
 
-A cancelled child sends the short report `Background task <id> (<profile>) was cancelled.`, so the parent model knows that the child does not run.
+A cancelled child has the short text `Background task <id> (<profile>) was cancelled.`, so the parent model knows that the child does not run.
 `aclose()` sends no reports.
+
+A group is the set of background children that the parallel `task` calls of one parent model response start.
+The service identifies a group by the parent run ID and the run step of these `task` calls.
+
+- While a child of the group is `running`, the service holds the reports of the ended children of the group.
+- A child in the state `deferred` does not hold the reports, because it waits for the user and not for work.
+- When no child of the group is `running`, the service sends one joined report for all held children.
+- The first line of a joined report is `<N> background tasks started together have ended.`
+- Then the joined report has the text of each child, in start order, with the 4,096-character preview and the `task_collect` hint of that child.
+- A report for one child has only the text of that child. This applies to a group of one child, and to a child that ends after the joined report, for example after an approval.
+- `task_status` and `task_collect` show an ended child at once, also while the service holds its report.
+- Held reports are in memory only. A crash loses them, and `aclose()` does not send them.
 
 The core stdio server supplies the report:
 
 - An active run of the parent conversation gets the text as a follow-up, so the model reads it before the run ends.
-- Otherwise, the text goes into the pending queue of the conversation.
-- For a child that ended by itself, the service then emits `child_run.report_queued`, so the application can start a run.
-- The report of a cancelled child emits no `child_run.report_queued`. The next run of the conversation sends it before its prompt.
+- Otherwise, the text goes into the pending queue of the conversation at once.
 - A full queue of 32 items drops the text and logs a warning. `task_status` still shows the state.
+
+After a report goes into the queue, the service starts a sibling wait for the parent conversation, if no sibling wait of that conversation runs.
+The sibling wait delays `child_run.report_queued`, so reports that go into the queue close together start one run.
+
+- The wait ends after `sibling_wait_seconds`, or earlier when no background child of the conversation is `running`. `sibling_wait_seconds` is an argument of `BackgroundChildRuns`, 1 second by default.
+- Then the service emits one `child_run.report_queued` with the ID of the last child whose report went into the queue, so the application can start a run. A report of cancelled children only does not count.
+- A report that goes into the queue during the wait does not make the wait longer and emits no second event.
+- When all reports of the wait come from cancelled children, the service emits no `child_run.report_queued`. The next run of the conversation sends these reports before its prompt.
+- A prompt during the wait takes the queued reports, because the wait delays only the event.
+- `aclose()` cancels the sibling waits.
 
 An application starts the next run with `AgentRunRequest(continue_pending=True, conversation_id=...)`.
 That run sends only the queued reports as its new input. Queued steer content stays in the queue for the next run that does not set `continue_pending`.

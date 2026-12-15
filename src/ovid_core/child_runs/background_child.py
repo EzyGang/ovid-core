@@ -1,7 +1,8 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from time import monotonic
+from typing import Any
 
 from ovid_core.child_runs.approvals import answer_requests, build_child_approval
 from ovid_core.child_runs.models import (
@@ -216,3 +217,9 @@ class BackgroundChild[Deps]:
             f'{name} ended: {self.state} after '
             f'{self.duration_ms / 1_000:.1f} s and {tokens} tokens.\n\n{self.output[:PREVIEW_CHARS]}{rest}'
         )
+
+
+def build_joined_report(children: Sequence[BackgroundChild[Any]]) -> str:
+    reports = '\n\n'.join(child.report() for child in children)
+
+    return f'{len(children)} background tasks started together have ended.\n\n{reports}'

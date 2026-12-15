@@ -28,6 +28,7 @@ from tests.child_runs.child_helpers import (
     StepModel,
     build_background_task_call,
     build_child_agent,
+    build_task_call,
     create_background_runs,
     get_child_conversation_id,
     wait_for_event,
@@ -141,19 +142,46 @@ async def test_a_child_that_ends_while_idle_queues_its_report_for_a_continue_pen
     assert empty['error']['code'] == 'nothing_pending'
 
 
-async def test_a_child_cancelled_while_idle_leaves_a_note_for_the_next_prompt_and_starts_no_run() -> None:
+async def test_two_reports_that_queue_close_together_emit_one_event_and_one_continue_pending_run_takes_both() -> None:
+    child = ChildModel(holds=('a', 'b'))
+    calls = [(build_task_call(prompt, call_id=prompt, background=True),) for prompt in 'ab']
+    async with asyncio.timeout(10), _Stdio(StepModel(*calls), child) as stdio:
+        a, b = (get_child_conversation_id(stdio.conversation_id, prompt) for prompt in 'ab')
+        stdio.send_prompt('r1')
+        await stdio.reply('r1', 'run_result')
+        child.holds['a'].set()
+        await stdio.wait_for_frame(lambda frame: frame.get('event', {}).get('event') == 'child_run.finished')
+        child.holds['b'].set()
+        await stdio.wait_for_frame(lambda frame: frame.get('event', {}).get('event') == 'child_run.report_queued')
+        stdio.continue_pending('r2')
+        await stdio.reply('r2', 'run_result')
+
+    [report] = _get_prompts(stdio.parent)
+    queued = [
+        frame['event'] for frame in stdio.frames if frame.get('event', {}).get('event') == 'child_run.report_queued'
+    ]
+    assert [event['payload'] for event in queued] == [{'child_conversation_id': str(b)}]
+    assert report.startswith(f'Background task {a} (explore) ended:')
+    assert f'\n\nBackground task {b} (explore) ended:' in report
+
+
+async def test_a_group_cancelled_while_idle_leaves_one_note_for_the_next_prompt_and_starts_no_run() -> None:
     child = ChildModel(stall=True)
-    async with asyncio.timeout(10), _Stdio(StepModel((build_background_task_call(),)), child) as stdio:
-        child_id = get_child_conversation_id(stdio.conversation_id, 'b1')
+    calls = (build_background_task_call('b1'), build_background_task_call('b2'))
+    async with asyncio.timeout(10), _Stdio(StepModel(calls), child) as stdio:
+        first, second = (get_child_conversation_id(stdio.conversation_id, call_id) for call_id in ('b1', 'b2'))
         stdio.send_prompt('r1')
         await stdio.reply('r1', 'run_result')
         await child.stalled.wait()
-        await stdio.service.cancel(child_id)
-        await stdio.wait_for_frame(lambda frame: frame.get('event', {}).get('event') == 'child_run.finished')
+        await stdio.service.cancel_all(stdio.conversation_id)
         stdio.send_prompt('r2')
         await stdio.reply('r2', 'run_result')
 
-    assert _get_prompts(stdio.parent) == [f'Background task {child_id} (explore) was cancelled.', 'Go.']
+    note = (
+        f'2 background tasks started together have ended.\n\nBackground task {first} (explore) was cancelled.'
+        f'\n\nBackground task {second} (explore) was cancelled.'
+    )
+    assert _get_prompts(stdio.parent) == [note, 'Go.']
     assert not [frame for frame in stdio.frames if frame.get('event', {}).get('event') == 'child_run.report_queued']
 
 

@@ -44,7 +44,11 @@ class TaskArgs(BaseModel):
 
 class BackgroundTaskArgs(TaskArgs):
     background: bool = Field(
-        default=False, description='Return at once and run the child in the background. A report arrives at its end.'
+        default=False,
+        description=(
+            'Return at once and run the child in the background. '
+            'One report arrives when this task and the other background tasks of the same response have ended.'
+        ),
     )
 
 

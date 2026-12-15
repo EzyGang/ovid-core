@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING, Any
 from pydantic import PositiveInt
 
 from ovid_core.child_runs.background_child import PREVIEW_CHARS, BackgroundChild
+from ovid_core.child_runs.background_reports import BackgroundReports, ReportGroup
 from ovid_core.child_runs.models import (
     BackgroundChildRecord,
     ChildProfile,
     ChildReport,
-    ChildReportQueued,
     ChildRunResult,
     ChildRunStarted,
     ChildRunStore,
@@ -46,11 +46,11 @@ class BackgroundChildRuns:
         max_background: PositiveInt = 4,
         background_limits: AgentUsageLimits | None = None,
         shutdown_grace_seconds: float,
+        sibling_wait_seconds: float = 1.0,
     ) -> None:
         self._history_store = history_store
         self._store_for = store_for
-        self._events = events
-        self._report = report
+        self._reports = BackgroundReports(events=events, report=report, sibling_wait_seconds=sibling_wait_seconds)
         self._max_background = max_background
         self._limits = background_limits
         self._shutdown_grace_seconds = shutdown_grace_seconds
@@ -60,7 +60,7 @@ class BackgroundChildRuns:
         self._closed = False
 
     def bind_report(self, report: ChildReport) -> None:
-        self._report = report
+        self._reports.report = report
 
     def is_active(self, child_conversation_id: ConversationId) -> bool:
         child = self._children.get(child_conversation_id)
@@ -85,10 +85,12 @@ class BackgroundChildRuns:
             tracker=self._admit(parent, profile),
             prompt=prompt,
             shutdown_grace_seconds=self._shutdown_grace_seconds,
-            publish=self._events.publish,
+            publish=self._reports.publish,
         )
         self._children[conversation_id] = child
-        child.task = asyncio.create_task(self._run(child, running))
+        group = (context.run.run_id, context.run.run_step)
+        self._reports.add(group, child)
+        child.task = asyncio.create_task(self._run(child, running, group))
         started = ChildRunStarted(
             child_conversation_id=conversation_id,
             child_run_id=child.run.run_id,
@@ -126,18 +128,11 @@ class BackgroundChildRuns:
 
         return UsageTracker(limits=profile.limits, on_update=lambda _, delta: shared.add(delta))
 
-    async def _run(self, child: BackgroundChild[Any], running: asyncio.Semaphore) -> None:
-        """A cancelled child sends a short report that starts no automatic run. `aclose` sends no reports."""
+    async def _run(self, child: BackgroundChild[Any], running: asyncio.Semaphore, group: ReportGroup) -> None:
         in_background_child.set(True)
         await child.drive(running)
-        if self._closed or self._report is None:
-            return
-
-        delivery = await self._report(child.parent_conversation_id, child.report())
-        if delivery == 'queued' and child.state != 'cancelled':
-            child.publish(
-                'child_run.report_queued', ChildReportQueued(child_conversation_id=child.child_conversation_id)
-            )
+        if not self._closed:
+            await self._reports.send(group, child)
 
     async def list_records(self, parent_conversation_id: ConversationId) -> tuple[BackgroundChildRecord, ...]:
         """Return the children in start order. The first call for a conversation rebuilds the earlier children."""
@@ -215,6 +210,7 @@ class BackgroundChildRuns:
     async def aclose(self) -> None:
         """Refuse new starts, cancel the children, and wait for their partial commits within the grace time."""
         self._closed = True
+        self._reports.close()
         children = tuple(child for child in self._children.values() if child.active)
         with suppress(TimeoutError):
             async with asyncio.timeout(self._shutdown_grace_seconds):
