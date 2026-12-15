@@ -262,7 +262,7 @@ Import from `ovid_core.runtime.events`. Every event extends `EventIdentity` and 
 | `ToolProgressEvent` | `tool_progress` | non-empty `tool_call_id`, non-empty `tool_name`, `message`, optional `progress`, JSON `data=None` |
 | `ToolDeferredEvent` | `tool_deferred` | `tool_call_id`, `tool_name`, JSON object `arguments`, `deferral_kind`, optional `reason`, optional JSON object `metadata` |
 | `CapabilityEvent` | `capability_event` | optional `capability_id`, `event`, JSON `payload=None`, optional `tool_call_id`, optional `tool_name` |
-| `ProviderRetryEvent` | `provider_retry` | positive `attempt`, non-negative `delay_seconds`, non-empty `failure_kind` |
+| `ProviderRetryEvent` | `provider_retry` | positive `attempt`, non-negative `delay_seconds`, non-empty `failure_kind`, optional positive `cycle` |
 | `MessagesEnqueuedEvent` | `messages_enqueued` | non-empty `enqueue_id` |
 | `UsageUpdateEvent` | `usage_update` | aggregate `usage`, optional latest `request_usage`, `is_final=False` |
 | `RunCompletedEvent` | `run_completed` | final `usage` |
@@ -353,11 +353,19 @@ The stream does not emit a Pydantic AI `CustomEvent` that the application define
 ### Provider retries
 
 A stream emits a `ProviderRetryEvent` before each wait of the provider retry.
+The consumer gets the event when the wait starts, not when the model request ends.
+Thus a run that stops during a wait has already reported the wait.
 `attempt` is the number of the attempt that failed, and the first attempt is `1`.
 `delay_seconds` is the wait before the next attempt.
 `failure_kind` is the type name of the provider exception, for example `ModelUnavailableError`.
 The value is `rejected` when a retry rule rejected a response.
 When all attempts fail, the stream emits one event for each retry and then a `RunFailedEvent`.
+
+A wait of a recovery cycle also emits a `ProviderRetryEvent`, and its `cycle` is the number of the cycle, starting at `1`.
+For a cycle wait, `attempt` is the number of attempts in the group that failed before the cycle.
+`failure_kind` is the type name of the last failure that waiting can repair.
+A retry wait has no `cycle` value.
+Refer to [Recovery cycles](usage-policy.md#recovery-cycles).
 
 ### Event volume
 

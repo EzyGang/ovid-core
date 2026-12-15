@@ -96,9 +96,25 @@ The request moves to the next candidate only after the retries of the current ca
 
 The subclass emits a `ProviderRetryEvent` before each wait.
 Pydantic AI keeps the attempt number and the wait in private members, and it waits in the private `_retry_later` method.
-The subclass reads `_attempt` and replaces `_retry_later`.
+The subclass reads `_attempt`, replaces `_delay` for the overload backoff, and replaces `_retry_later`.
 A test checks the exact events, so a change to these private members fails the test suite.
 `RetryOnModelErrors.for_run` copies the capability for each run, so concurrent runs do not share the attempt count or the stored hook context.
+
+Pydantic AI yields an event that a hook emits during a model request only after the request ends.
+Thus the retry event is an immediately dispatched `CapabilityEvent`.
+Each streamed run adds a listener capability that puts the event in a queue.
+The Ovid stream reads this queue and the Pydantic AI event stream at the same time.
+It ignores the later copy of the event in the Pydantic AI event stream.
+A non-streamed run has no listener, because a listener makes Pydantic AI stream each model request.
+
+The recovery cycles of `ProviderRetryPolicy.recovery_delays_seconds` run where the error that ends the run occurs.
+Pydantic AI runs the error hook of `RetryOnModelErrors` before the hook of `ModelFallback`.
+Thus on a route, the `ModelFallback` subclass raises the final error, and the retry subclass never sees it.
+For a route, the `ModelFallback` subclass runs the cycles as Pydantic AI fallback passes.
+It replaces the private `_waiting_may_help` and `_pass_delay` methods.
+The first attempt of a pass resets the attempt count of the retry subclass.
+For a single model, the retry subclass runs the cycles after its last attempt fails.
+It then clears the private `_model` member, so that the next attempt starts a new attempt count.
 
 ## Extension adaptation
 

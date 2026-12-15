@@ -109,6 +109,17 @@ async def test_unavailable_backend_fails_after_max_attempts(mocker: MockerFixtur
     assert [call.args[0] <= 4 for call in sleep.await_args_list] == [True, True, True]
 
 
+async def test_should_retry_false_stops_the_retry(mocker: MockerFixture) -> None:
+    sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
+    requests: list[httpx2.Request] = []
+
+    with pytest.raises(ProviderError, match='status 503'):
+        await _run_codex([_build_error_response(503, x_should_retry='false')], requests)
+
+    assert len(requests) == 1
+    sleep.assert_not_awaited()
+
+
 async def test_context_overflow_raises_context_window_error_without_retry(mocker: MockerFixture) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     requests: list[httpx2.Request] = []

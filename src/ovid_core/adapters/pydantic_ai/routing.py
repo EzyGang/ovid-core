@@ -6,7 +6,9 @@ from pydantic_ai.capabilities import ModelFallback
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.models.fallback import FallbackModel
 
-from ovid_core.adapters.pydantic_ai._provider_errors import should_fallback
+from ovid_core.adapters.pydantic_ai._events import OvidProviderRetry
+from ovid_core.adapters.pydantic_ai._provider_errors import should_fallback, starts_recovery_cycle
+from ovid_core.adapters.pydantic_ai._provider_retry import get_recovery_delay
 from ovid_core.adapters.pydantic_ai.models import _resolve_model
 from ovid_core.errors import ModelResolutionError
 from ovid_core.routing.models import ModelCapabilities, ModelHandle
@@ -18,12 +20,19 @@ class _Route(FallbackModel):
 
 
 class _RouteFallback[Deps](ModelFallback[Deps]):
-    """Attempt the later candidates of a route inside the agent run, so that provider retries see each candidate."""
+    """Attempt the later candidates of a route inside the agent run, so that provider retries see each candidate.
 
-    def __init__(self, handle: ModelHandle, route: _Route) -> None:
-        super().__init__(*route.models[1:], fallback_on=should_fallback)
+    Each recovery cycle is a further upstream pass through the route. The error that ends a route run comes from
+    this capability, so the cycles must start here and not in `ProviderRetryEvents`. The first attempt of a pass
+    also starts a new attempt count in `RetryOnModelErrors`.
+    """
+
+    def __init__(self, handle: ModelHandle, route: _Route, *, recovery_delays: tuple[float, ...]) -> None:
+        super().__init__(*route.models[1:], fallback_on=should_fallback, passes=len(recovery_delays) + 1)
         self._handle = handle
         self._resolved_step: int | None = None
+        self._recovery_delays = recovery_delays
+        self._pass_attempts = 0
 
     async def prepare_model_request(
         self,
@@ -33,8 +42,36 @@ class _RouteFallback[Deps](ModelFallback[Deps]):
         if self._handle.resolve is not None and ctx.run_step != self._resolved_step:
             self._resolved_step = ctx.run_step
             self.models = list(cast(_Route, await _resolve_model(self._handle)).models[1:])
+        if ctx.run_step != self._step:
+            self._pass_attempts = 0
+        elif self._pass_wait is not None:
+            failure = next(error for error in reversed(self._chain.exceptions) if starts_recovery_cycle(error))
+            await ctx.emit(
+                OvidProviderRetry(
+                    attempt=self._pass_attempts,
+                    delay_seconds=self._pass_wait,
+                    failure_kind=type(failure).__name__,
+                    cycle=self._pass - 1,
+                )
+            )
+            self._pass_attempts = 0
+        request_context = await super().prepare_model_request(ctx, request_context)
+        self._pass_attempts += 1
 
-        return await super().prepare_model_request(ctx, request_context)
+        return request_context
+
+    def _waiting_may_help(self) -> bool:
+        return any(starts_recovery_cycle(error) for error in self._chain.exceptions[self._pass_errors :])
+
+    def _pass_delay(self, ctx: RunContext[Deps]) -> float | None:
+        retry_afters = [
+            error.retry_after
+            for error in self._chain.exceptions[self._pass_errors :]
+            if starts_recovery_cycle(error) and error.retry_after is not None
+        ]
+        return get_recovery_delay(
+            ctx, self._recovery_delays[self._pass - 1], cycle=self._pass, retry_after=min(retry_afters, default=None)
+        )
 
 
 def _get_route_primary(model: Model) -> Model:

@@ -1,6 +1,42 @@
-from pydantic_ai.exceptions import ModelAPIError, ModelContextWindowExceededError, ModelHTTPError
+from typing import TypeGuard
+
+from pydantic_ai.capabilities import TRANSIENT_MODEL_ERRORS
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelContextWindowExceededError,
+    ModelHTTPError,
+    ModelQuotaExceededError,
+)
 
 from ovid_core.policy import ProviderFailureKind
+
+
+# Gateways and catalog providers send these failures as plain HTTP errors, so only the status and the text show them.
+_TEXT_RULES: dict[type[ModelAPIError], tuple[tuple[int, ...], tuple[str, ...]]] = {
+    ModelContextWindowExceededError: (
+        (400, 413),
+        (
+            'context_length_exceeded',
+            'context_window_exceeded',
+            'maximum context length',
+            'prompt is too long',
+            'too many tokens',
+            'input token count',
+        ),
+    ),
+    ModelQuotaExceededError: (
+        (402, 429),
+        (
+            'insufficient_quota',
+            'quota exceeded',
+            'out of budget',
+            'billing',
+            'usage limit reached',
+            'credit balance',
+            'subscription_sharing_usage_limit_exceeded',
+        ),
+    ),
+}
 
 
 def classify_provider_failure(error: BaseException) -> ProviderFailureKind:
@@ -23,13 +59,14 @@ def classify_provider_failure(error: BaseException) -> ProviderFailureKind:
     return ProviderFailureKind.UNKNOWN
 
 
-def is_context_window_error(error: BaseException) -> bool:
-    if isinstance(error, ModelContextWindowExceededError):
+def _is_error_of(error: BaseException, category: type[ModelAPIError]) -> bool:
+    if isinstance(error, category):
         return True
-    if not isinstance(error, ModelHTTPError) or error.status_code not in (400, 413):
+    status_codes, markers = _TEXT_RULES[category]
+    if not isinstance(error, ModelHTTPError) or error.status_code not in status_codes:
         return False
 
-    pending = [error.body]
+    pending = [error.body, error.provider_error_code, error.provider_error_type]
     values: list[str] = []
     while pending:
         value = pending.pop()
@@ -39,22 +76,27 @@ def is_context_window_error(error: BaseException) -> bool:
             values.append(value.casefold())
     detail = ' '.join(values)
 
-    return any(
-        marker in detail
-        for marker in (
-            'context_length_exceeded',
-            'context_window_exceeded',
-            'maximum context length',
-            'prompt is too long',
-            'too many tokens',
-            'input token count',
-        )
-    )
+    return any(marker in detail for marker in markers)
+
+
+def is_context_window_error(error: BaseException) -> bool:
+    return _is_error_of(error, ModelContextWindowExceededError)
+
+
+def is_quota_error(error: BaseException) -> bool:
+    return _is_error_of(error, ModelQuotaExceededError)
 
 
 def should_fallback(error: Exception) -> bool:
-    return classify_provider_failure(error) in {
+    return is_quota_error(error) or classify_provider_failure(error) in {
         ProviderFailureKind.RATE_LIMIT,
         ProviderFailureKind.TIMEOUT,
         ProviderFailureKind.UNAVAILABLE,
     }
+
+
+def starts_recovery_cycle(error: Exception) -> TypeGuard[ModelAPIError]:
+    if isinstance(error, ModelHTTPError) and error.provider_retry_hint is False:
+        return False
+
+    return isinstance(error, TRANSIENT_MODEL_ERRORS) and not is_quota_error(error)

@@ -1,7 +1,13 @@
 from collections.abc import Callable
 
 import pytest
-from pydantic_ai.exceptions import ModelHTTPError, ModelQuotaExceededError, ModelUnavailableError
+from pydantic_ai.exceptions import (
+    ModelHTTPError,
+    ModelOverloadedError,
+    ModelQuotaExceededError,
+    ModelRateLimitError,
+    ModelUnavailableError,
+)
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pytest_mock import MockerFixture
@@ -47,7 +53,9 @@ def test_provider_retry_policy_defaults() -> None:
     assert AgentRunPolicy().provider_retry == ProviderRetryPolicy(
         max_attempts=4,
         initial_delay_seconds=1.0,
+        overload_initial_delay_seconds=10.0,
         max_delay_seconds=60.0,
+        recovery_delays_seconds=(),
     )
 
 
@@ -100,3 +108,52 @@ async def test_route_falls_back_from_an_eligible_non_transient_failure_without_r
     assert output == 'second answered'
     assert calls == ['first', 'second']
     sleep.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    'error',
+    (
+        ModelHTTPError.for_category(
+            ModelRateLimitError,
+            status_code=429,
+            model_name='first',
+            body={'error': {'message': 'Quota exceeded for this month.'}},
+        ),
+        ModelHTTPError(402, 'first', {'error': {'type': 'billing_error', 'message': 'Add a payment method.'}}),
+    ),
+)
+async def test_route_falls_back_from_a_quota_text_failure_without_retry(
+    mocker: MockerFixture, error: ModelHTTPError
+) -> None:
+    sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
+    calls: list[str] = []
+
+    def raise_quota_text(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        calls.append('first')
+        raise error
+
+    output = await _route_run(FunctionModel(raise_quota_text, model_name='first'), calls)
+
+    assert output == 'second answered'
+    assert calls == ['first', 'second']
+    sleep.assert_not_awaited()
+
+
+@pytest.mark.parametrize('category', (ModelOverloadedError, ModelUnavailableError))
+async def test_overload_without_retry_after_waits_ten_seconds_and_doubles(
+    mocker: MockerFixture, category: type[ModelUnavailableError]
+) -> None:
+    sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
+
+    def raise_overload(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        raise ModelHTTPError.for_category(category, status_code=529, model_name='primary')
+
+    agent = await create_agent_factory({'primary': FunctionModel(raise_overload, model_name='primary')}).build(
+        AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
+    )
+    with pytest.raises(ProviderError, match='status 529'):
+        await agent.run('Hello.', deps=None)
+
+    assert [call.args[0] for call in sleep.await_args_list] == [10.0, 20.0, 40.0]

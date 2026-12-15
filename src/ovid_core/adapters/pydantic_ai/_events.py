@@ -45,10 +45,11 @@ class OvidCapabilityToolEvent(_ToolEventFields, CapabilityEvent, namespace='ovid
 
 
 @dataclass(kw_only=True)
-class OvidProviderRetry(CapabilityEvent, namespace='ovid', name='provider_retry'):
+class OvidProviderRetry(CapabilityEvent, namespace='ovid', name='provider_retry', dispatch='immediate'):
     attempt: int
     delay_seconds: float
     failure_kind: str
+    cycle: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

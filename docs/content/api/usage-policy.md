@@ -107,14 +107,39 @@ Numeric limits are positive when present.
 | --- | --- | --- |
 | `max_attempts` | `4` | Positive number of attempts for one model request, the first attempt included. |
 | `initial_delay_seconds` | `1.0` | Non-negative wait before the first retry when the provider does not give a wait. Each subsequent wait is two times longer. |
+| `overload_initial_delay_seconds` | `10.0` | Non-negative wait before the first retry of an overloaded provider that does not give a wait. Each subsequent wait is two times longer. |
 | `max_delay_seconds` | `60.0` | Non-negative maximum wait before a retry. |
+| `recovery_delays_seconds` | `()` | Non-negative waits of the recovery cycles. An empty tuple turns the cycles off. |
 
 The Pydantic AI adapter retries rate limits, unavailable providers, server errors, and connection failures.
 It does not retry an exhausted quota, an invalid request, an authentication failure, or a context-window overflow.
+It does not retry an error with the `x-should-retry: false` response header.
+The Codex and Claude subscription routes keep this header.
+
+A 402 or 429 status is an exhausted quota when its error code, type, or message contains one of these texts, without regard to case:
+`insufficient_quota`, `quota exceeded`, `out of budget`, `billing`, `usage limit reached`, `credit balance`, or `subscription_sharing_usage_limit_exceeded`.
+An exhausted quota gets no retry on the same model, but a route moves to its next candidate.
+
 Before a retry, the adapter waits for the `retry-after-ms` or `Retry-After` time that the provider sends.
 Without such a header, it uses exponential backoff with random jitter, limited to `max_delay_seconds`.
-When the provider asks for a wait longer than `max_delay_seconds`, the run fails immediately with a `ProviderError`.
+An overloaded provider, which is a `ModelOverloadedError` or a 529 status, gets a backoff without jitter that starts at `overload_initial_delay_seconds`.
+With the defaults, the waits are 10, 20, and 40 seconds.
+When the provider asks for a wait longer than `max_delay_seconds`, the adapter does not retry.
 The adapter also does not retry when the wait would end after the run timeout.
+
+#### Recovery cycles
+
+A recovery cycle starts when the retries and the route fallbacks are spent and the last failure is one that waiting can repair.
+The cycle waits for the next value of `recovery_delays_seconds`, less a random part of up to half the value.
+When the provider asks for a wait of 120 seconds or less, the cycle waits for that time instead.
+Then the request starts again with a new attempt count.
+On a route, the request starts again at the first candidate.
+When no cycle is left, the run fails with the last error.
+Each model request step has its own cycles.
+
+An exhausted quota, an authentication failure, an invalid request, a content filter, and an `x-should-retry: false` answer never start a cycle.
+Each cycle wait emits one `ProviderRetryEvent` with a `cycle` value.
+An `AgentRunPolicy.timeout_seconds` value stops the run also during a cycle wait.
 
 ### `AgentRunPolicy`
 
