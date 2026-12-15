@@ -132,6 +132,7 @@ The adapter writes run records to the standard `logging.getLogger('ovid_core')` 
 | --- | --- |
 | `INFO` | `Agent run started: run_id=<id> conversation_id=<id>` |
 | `INFO` | `Agent run ended: run_id=<id> conversation_id=<id>` |
+| `INFO` | `Agent run cancelled: run_id=<id> conversation_id=<id>` |
 | `WARNING` | `Agent run failed: run_id=<id> conversation_id=<id> error_type=<name>` |
 
 The records never contain prompts, model output, tool data, or error messages.
