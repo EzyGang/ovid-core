@@ -106,18 +106,20 @@ class BrowserLogin[Tokens: BaseModel](CodeLogin[Tokens]):
     """Receive the authorization code through a local callback server."""
 
     def __init__(
-        self, *, auth: OAuthService[Tokens, Any], callback: LoopbackCallbackServer, expected_revision: int
+        self,
+        *,
+        auth: OAuthService[Tokens, Any],
+        callback: LoopbackCallbackServer,
+        pkce: PkceSecrets,
+        authorization_url: str,
+        expected_revision: int,
     ) -> None:
         super().__init__(
             auth=auth,
             source=callback,
             redirect_uri=callback.redirect_uri,
-            pkce=callback.pkce,
+            pkce=pkce,
             name='browser login',
             expected_revision=expected_revision,
         )
-        self._callback = callback
-
-    @property
-    def authorization_url(self) -> str:
-        return self._callback.authorization_url
+        self.authorization_url = authorization_url

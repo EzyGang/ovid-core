@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any, cast
 
@@ -17,7 +17,11 @@ from ovid_core.capabilities.specs import CapabilityTypeRegistry
 from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.config.models import OvidConfig
 from ovid_core.credentials.resolvers import CredentialResolver, ProviderAPIKeyResolver
-from ovid_core.mcp.capability import create_mcp_capability
+from ovid_core.mcp.capability import MCPServerCapability, create_mcp_capability
+from ovid_core.mcp.models import MCPHTTPTransportConfig, MCPServerConfig
+from ovid_core.mcp.oauth import MCPOAuthRecord
+from ovid_core.mcp.resources import MCPResourcesCapability
+from ovid_core.oauth.store import TokenStore
 from ovid_core.read.capability import ReadCapability
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.read.router import ResourceRouter
@@ -37,6 +41,7 @@ class AgentFactory:
         capability_types: Sequence[type[BaseCapability[Any]]] = (),
         resource_schemes: Sequence[SchemeHandler] = (),
         content_formats: Sequence[FormatHandler] = (),
+        mcp_token_stores: Callable[[MCPServerConfig], TokenStore[MCPOAuthRecord]] | None = None,
     ) -> None:
         if model_factory is None:
             from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory
@@ -61,6 +66,7 @@ class AgentFactory:
         self._configured_lock = asyncio.Lock()
         self._resource_schemes = tuple(resource_schemes)
         self._content_formats = tuple(content_formats)
+        self._mcp_token_stores = mcp_token_stores
 
     async def prepare[Deps, Output](
         self,
@@ -174,7 +180,10 @@ class AgentFactory:
         async with self._configured_lock:
             if self._configured is None:
                 mcp = (
-                    create_mcp_capability(config, resolver=self._credential_resolver) for config in self._mcp_configs
+                    create_mcp_capability(
+                        config, resolver=self._credential_resolver, token_store=self._get_mcp_token_store(config)
+                    )
+                    for config in self._mcp_configs
                 )
                 specs = (
                     self._capability_types.build(
@@ -182,9 +191,20 @@ class AgentFactory:
                     )
                     for spec in self._capability_specs
                 )
-                self._configured = tuple(await asyncio.gather(*mcp, *specs))
+                built = await asyncio.gather(*mcp, *specs)
+                servers = cast(tuple[MCPServerCapability[Any], ...], tuple(built[: len(self._mcp_configs)]))
+                visible = tuple(server for server in servers if server.config.exposure != 'hidden')
+                resources = (MCPResourcesCapability[Any](servers=visible),) if visible else ()
+                self._configured = (*servers, *resources, *built[len(self._mcp_configs) :])
 
         return cast(tuple[BaseCapability[Deps], ...], self._configured)
+
+    def _get_mcp_token_store(self, config: MCPServerConfig) -> TokenStore[MCPOAuthRecord] | None:
+        transport = config.transport
+        if self._mcp_token_stores is None or not isinstance(transport, MCPHTTPTransportConfig):
+            return None
+
+        return self._mcp_token_stores(config) if transport.uses_oauth else None
 
 
 def _bind_definition[Deps, Output](definition: AgentDefinition[Deps, Output]) -> AgentDefinition[Deps, Output]:

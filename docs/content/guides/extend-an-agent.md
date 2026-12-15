@@ -435,7 +435,7 @@ issue_tracker = MCPServerConfig.model_validate(
         'id': 'issue-tracker',
         'include_tools': ['search_issues', 'get_issue'],
         'namespace': 'issues',
-        'defer_loading': True,
+        'exposure': 'deferred',
         'description': 'Read issue tracker state.',
         'transport': {
             'kind': 'http',
@@ -468,13 +468,19 @@ For stdio MCP, set `kind = "stdio"` with `command`, `args`, `cwd`, and `environm
 
 Use `include_tools` to keep the exposed surface narrow. Use `namespace` to prevent collisions with local tools.
 
+Set `exposure` to `'direct'`, `'deferred'` or `'hidden'`. A hidden server gives the agent no tools, but `inspect_mcp_server` can still check it.
+
+For a hosted server that uses OAuth, set no `Authorization` header. Pass `mcp_token_stores` to `AgentFactory` and sign in once with `ovid_core.mcp.sign_in.create_mcp_sign_in_session`. A run with a server that needs sign-in starts without its tools and emits an `ovid.mcp_sign_in_required` event.
+
+The deferred `mcp_resources` capability gives the model `list_mcp_resources`, `list_mcp_resource_templates` and `read_mcp_resource`.
+
 Call `create_mcp_capability` directly only for session-specific or application-generated definitions.
 
 ## Defer large capabilities
 
 Set `defer_loading=True` when a capability is useful only for some requests and has substantial instructions or tools. Deferred loading improves initial context size but adds a capability-load step when selected. Keep always-needed, small tools eager.
 
-Provider capabilities may have their own upstream loading behavior. Skills and MCP are the common deferred cases.
+Provider capabilities may have their own upstream loading behavior. Skills and MCP are the common deferred cases. For an MCP server, set `exposure='deferred'`.
 
 ## Collision rules
 

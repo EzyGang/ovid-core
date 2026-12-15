@@ -1,12 +1,7 @@
 import json
 from typing import Any, cast
 
-from fastmcp.client.transports import StdioTransport
-from pydantic_ai import RunContext
-from pydantic_ai.capabilities import AbstractCapability, Capability, ImageGeneration, Thinking, ToolSearch, XSearch
-from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset
+from pydantic_ai.capabilities import AbstractCapability, ImageGeneration, Thinking, ToolSearch, XSearch
 from pydantic_core import to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import adapt_deferred_answer_capability
@@ -14,6 +9,7 @@ from ovid_core.adapters.pydantic_ai.budget import adapt_request_budget_capabilit
 from ovid_core.adapters.pydantic_ai.capabilities import _unwrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
+from ovid_core.adapters.pydantic_ai.mcp import adapt_mcp_capability
 from ovid_core.adapters.pydantic_ai.output_limits import ToolOutputLimitsAdapter
 from ovid_core.adapters.pydantic_ai.pruning import ContextPruningAdapter
 from ovid_core.adapters.pydantic_ai.skills import adapt_skills_capability
@@ -36,10 +32,8 @@ from ovid_core.capabilities.integrations import (
 from ovid_core.capabilities.output_limits import ToolOutputLimitsCapability
 from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.compaction.pruning import ContextPruningCapability
-from ovid_core.credentials.resolvers import CredentialResolver
 from ovid_core.errors import AgentConstructionError
-from ovid_core.mcp.capability import MCPServerCapability, create_mcp_capability
-from ovid_core.mcp.models import MCPHTTPTransportConfig, MCPServerConfig, MCPServerInspection
+from ovid_core.mcp.capability import MCPServerCapability
 from ovid_core.skills import SkillsCapability
 
 
@@ -59,7 +53,7 @@ def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> Abstract
     if isinstance(source, ProviderCapability):
         return cast(AbstractCapability[Deps], _adapt_provider_capability(source))
     if isinstance(source, MCPServerCapability):
-        return cast(AbstractCapability[Deps], _adapt_mcp_capability(source))
+        return cast(AbstractCapability[Deps], adapt_mcp_capability(source))
     if isinstance(source, SkillsCapability):
         return cast(AbstractCapability[Deps], adapt_skills_capability(source))
     if isinstance(source, RequestBudgetCapability):
@@ -144,82 +138,3 @@ def _build_anthropic_compaction(config: AnthropicCompactionCapabilityConfig) -> 
         instructions=config.instructions,
         pause_after_compaction=config.pause_after_compaction,
     )
-
-
-async def inspect_mcp_server(
-    config: MCPServerConfig,
-    *,
-    resolver: CredentialResolver | None = None,
-) -> MCPServerInspection:
-    source = await create_mcp_capability(config, resolver=resolver)
-    try:
-        toolset = _build_mcp_toolset(source)
-        async with toolset:
-            discovered = await toolset.list_tools()
-    except Exception:
-        raise AgentConstructionError('MCP server inspection failed') from None
-
-    included = None if config.include_tools is None else frozenset(config.include_tools)
-    names = (tool.name for tool in discovered if included is None or tool.name in included)
-    prefix = '' if config.namespace is None else f'{config.namespace}_'
-    return MCPServerInspection(id=config.id, tools=tuple(f'{prefix}{name}' for name in names))
-
-
-def _adapt_mcp_capability(source: MCPServerCapability[Any]) -> AbstractCapability[Any]:
-    try:
-        adapted = _filter_and_namespace(_build_mcp_toolset(source), source)
-
-        return Capability(
-            id=source.id,
-            description=source.description,
-            defer_loading=source.defer_loading,
-            toolsets=(adapted,),
-        )
-    except Exception:
-        raise AgentConstructionError('MCP capability construction failed') from None
-
-
-def _build_mcp_toolset(source: MCPServerCapability[Any]) -> MCPToolset[Any]:
-    transport = source.config.transport
-    if isinstance(transport, MCPHTTPTransportConfig):
-        return MCPToolset(
-            str(transport.url),
-            id=source.id,
-            headers=_resolve_values(transport.headers.plain, source._resolved_headers),
-            include_instructions=source.config.include_instructions,
-        )
-
-    stdio = StdioTransport(
-        command=transport.command,
-        args=list(transport.args),
-        env=_resolve_values(transport.environment.plain, source._resolved_environment),
-        cwd=str(transport.cwd) if transport.cwd is not None else None,
-        keep_alive=False,
-    )
-    return MCPToolset(stdio, id=source.id, include_instructions=source.config.include_instructions)
-
-
-def _filter_and_namespace(
-    toolset: AbstractToolset[Any],
-    source: MCPServerCapability[Any],
-) -> AbstractToolset[Any]:
-    include_tools = source.config.include_tools
-    if include_tools is not None:
-        included = frozenset(include_tools)
-
-        def include_tool(context: RunContext[Any], tool: ToolDefinition) -> bool:
-            del context
-            return tool.name in included
-
-        toolset = toolset.filtered(include_tool)
-    if source.config.namespace is not None:
-        toolset = toolset.prefixed(source.config.namespace)
-
-    return toolset
-
-
-def _resolve_values(plain: dict[str, str], credentials: tuple[tuple[str, Any], ...]) -> dict[str, str] | None:
-    values = dict(plain)
-    values.update((name, secret.get_secret_value()) for name, secret in credentials)
-
-    return values or None

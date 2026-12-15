@@ -116,7 +116,7 @@ async def test_browser_callback_rejects_invalid_http_and_paths() -> None:
         await writer.wait_closed()
         completed = asyncio.get_running_loop().create_future()
         completed.set_result((200, 'complete'))
-        login._callback._pending.add(completed)
+        login._source._pending.add(completed)
         await login.cancel()
         await login.cancel()
 
@@ -135,7 +135,7 @@ async def test_browser_callback_is_released_when_login_is_cancelled() -> None:
         login = await auth.start_browser_login()
         query = parse_qs(urlsplit(login.authorization_url).query)
         target = f'/auth/callback?code=code&state={query["state"][0]}'
-        callback_task = asyncio.create_task(login._callback._process_target(target))
+        callback_task = asyncio.create_task(login._source._process_target(target))
         await asyncio.sleep(0)
         await login.cancel()
         status, _ = await callback_task

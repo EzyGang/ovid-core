@@ -119,6 +119,15 @@ _.validate_mode
 _.validate_strategy
 create_mcp_capability
 mcp_servers
+_.reject_defer_loading
+_.get_client_info
+_.set_client_info
+_.set_tokens
+_._initialized
+_.token_expiry_time
+create_mcp_sign_in_session
+mime_type
+uri_template
 principal
 scope
 receive

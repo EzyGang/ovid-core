@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from pydantic_ai.capabilities import Capability
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.toolsets import WrapperToolset
 from pytest_mock import MockerFixture
 
 import tests.support.integration_consumer as consumer
@@ -151,7 +152,9 @@ async def test_http_mcp_resolves_headers_and_builds_explicit_local_toolset() -> 
     adapted = adapt_integration_capability(capability)
 
     assert isinstance(adapted, Capability)
-    toolset = adapted.get_toolset()
+    guard = adapted.get_toolset()
+    assert isinstance(guard, WrapperToolset)
+    toolset = guard.wrapped
     assert isinstance(toolset, MCPToolset)
     transport = toolset.client.transport
     assert isinstance(transport, StreamableHttpTransport)
@@ -184,7 +187,7 @@ async def test_mcp_adapter_redacts_construction_failures(
     )
     capability: MCPServerCapability[None] = await create_mcp_capability(config)
     mocker.patch(
-        'ovid_core.adapters.pydantic_ai.integrations.MCPToolset',
+        'ovid_core.adapters.pydantic_ai.mcp.MCPToolset',
         side_effect=ValueError('secret backend detail'),
     )
 
