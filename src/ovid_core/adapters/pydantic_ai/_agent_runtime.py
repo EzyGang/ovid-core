@@ -182,6 +182,9 @@ def _log_run(run_id: RunId, conversation_id: ConversationId) -> Generator[None]:
     logger.info('Agent run started: run_id=%s conversation_id=%s', run_id, conversation_id)
     try:
         yield
+    except asyncio.CancelledError:
+        logger.info('Agent run cancelled: run_id=%s conversation_id=%s', run_id, conversation_id)
+        raise
     except BaseException as error:
         logger.warning(
             'Agent run failed: run_id=%s conversation_id=%s error_type=%s',

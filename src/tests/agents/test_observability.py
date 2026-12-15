@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from importlib.metadata import version
 from typing import Literal
@@ -7,7 +8,8 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pytest_mock import MockerFixture
 
@@ -99,4 +101,29 @@ async def test_runs_log_ids_and_outcome_without_content(caplog: pytest.LogCaptur
         ('INFO', f'Agent run ended: {ids}'),
         ('INFO', f'Agent run started: {ids}'),
         ('WARNING', f'Agent run failed: {ids} error_type=AgentRunError'),
+    ]
+
+
+async def test_a_cancelled_run_logs_a_cancellation_and_no_failure(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger='ovid_core')
+    ids = f'run_id={RUN_ID} conversation_id={CONVERSATION_ID}'
+    requested = asyncio.Event()
+
+    async def wait_request(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        requested.set()
+        return await asyncio.get_running_loop().create_future()
+
+    agent = await create_agent_factory({'primary': FunctionModel(wait_request, model_name='waiting')}).build(
+        _build_definition(ObservabilityConfig())
+    )
+    run = asyncio.create_task(agent.run(_PROMPT, deps=None, run_id=RUN_ID, conversation_id=CONVERSATION_ID))
+    await requested.wait()
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+    assert [(record.levelname, record.getMessage()) for record in caplog.records if record.name == 'ovid_core'] == [
+        ('INFO', f'Agent run started: {ids}'),
+        ('INFO', f'Agent run cancelled: {ids}'),
     ]
