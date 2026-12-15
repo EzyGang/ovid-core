@@ -1217,6 +1217,68 @@ definition = AgentDefinition[None, str](
 )
 ```
 
+## Prompt cache key for OpenAI
+
+OpenAI and the Codex backend cache the start of a prompt without cache marks.
+They use the `prompt_cache_key` request field to send requests with the same prefix to the same cache.
+`OpenAIPromptCacheKeyCapability[Deps]` sets this field for each request.
+Import the capability from `ovid_core.capabilities`.
+Its default ID is `openai-prompt-cache-key`, and it adds no tools and no instructions.
+
+The capability contributes the model setting `openai_prompt_cache_key` from the run context.
+The value is the SHA-256 hex digest of the conversation ID.
+All requests of one conversation use the same key, and the provider does not receive the conversation ID.
+A child run has its own conversation ID, so it uses a different key.
+Two conversations use different keys, so parallel conversations do not share a cache entry by chance.
+
+Use the capability only with the Pydantic AI OpenAI model classes, which include the Codex subscription model.
+Other model classes ignore the setting.
+OpenAI documents the key as a routing hint, so the key does not make a cache hit certain.
+
+```python
+from ovid_core import AgentDefinition
+from ovid_core.capabilities import OpenAIPromptCacheKeyCapability
+from ovid_core.routing import ModelRef
+
+definition = AgentDefinition[None, str](
+    model=ModelRef(name='gpt'),
+    deps_type=type(None),
+    output_type=str,
+    capabilities=(OpenAIPromptCacheKeyCapability[None](),),
+)
+```
+
+## Prompt prefix change log
+
+The compiler adds a capability that records which part of a request breaks the cached prefix.
+After each model request, the capability cuts the request into ordered pieces:
+
+1. The model name.
+2. The tool definitions that the model class sends, sorted, with their visibility, and the native tools.
+3. The text of the instruction parts.
+4. One piece for each message, with its kind and its parts. The piece ignores the part timestamps.
+
+The capability keeps a 16-byte BLAKE2b digest of the canonical JSON of each piece.
+It keeps the digests of the last request for each pair of conversation ID and model name, in memory, for the life of the compiled agent.
+When a request does not start with all pieces of the previous request, the capability emits one `CapabilityEvent` with the event `ovid.prompt_prefix_changed`.
+A request that only adds messages at the end emits no event.
+
+The payload has these fields:
+
+| Field | Value |
+| --- | --- |
+| `step` | The run step of the request. |
+| `piece` | The first changed piece: `model`, `tools`, `instructions` or `message`. |
+| `message_index` | The index of the changed message, or `null` for the other pieces. |
+| `role` | The kind of the changed message, `request` or `response`, or `null` for the other pieces. |
+| `input_tokens` | The input tokens of the response. |
+| `cache_read_tokens` | The cache-read tokens of the response. |
+
+The payload holds no message, tool or instruction content.
+The pieces come from the Pydantic AI request after the `before_model_request` hooks, so they include context pruning and history processors.
+A change that only the transport makes, such as the Claude billing block, does not show.
+The digests cost one JSON dump and one hash for each piece of each request, so the cost grows with the length of the history.
+
 ## Todo
 
 `TodoCapability[Deps](service=service)` has the fixed capability ID `todo` and contributes one instruction and one `todo` tool.

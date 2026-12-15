@@ -10,6 +10,7 @@ from pydantic_ai.run import AgentRunResult
 
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime
 from ovid_core.adapters.pydantic_ai._instruction_sources import convert_instructions_to_pydantic
+from ovid_core.adapters.pydantic_ai._prefix_changes import PromptPrefixChangesCapability
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryEvents
 from ovid_core.adapters.pydantic_ai._tool_collisions import OvidToolCollisionsCapability
 from ovid_core.adapters.pydantic_ai._tool_hooks import OvidToolHooksCapability
@@ -66,6 +67,7 @@ class DefaultAgentCompiler:
                     initial_delay=provider_retry.initial_delay_seconds,
                     max_delay=provider_retry.max_delay_seconds,
                 ),
+                PromptPrefixChangesCapability[Deps](),
                 *((_RouteFallback[Deps](resolved.handle, runtime),) if isinstance(runtime, _Route) else ()),
                 OvidToolCollisionsCapability[Deps](),
                 *(

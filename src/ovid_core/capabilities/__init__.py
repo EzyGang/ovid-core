@@ -26,3 +26,4 @@ from ovid_core.capabilities.integrations import XSearchCapabilityConfig as XSear
 from ovid_core.capabilities.output_limits import OutputLimitBand as OutputLimitBand
 from ovid_core.capabilities.output_limits import ToolOutputLimitsCapability as ToolOutputLimitsCapability
 from ovid_core.capabilities.prompt_cache import AnthropicPromptCacheCapability as AnthropicPromptCacheCapability
+from ovid_core.capabilities.prompt_cache import OpenAIPromptCacheKeyCapability as OpenAIPromptCacheKeyCapability

@@ -118,7 +118,7 @@ async def test_deferred_capability_tool_streams_progress_after_the_model_loads_i
 
     events = await _stream_events(agent)
 
-    (emitted,) = [event for event in events if isinstance(event, CapabilityEvent)]
+    (emitted,) = [event for event in events if isinstance(event, CapabilityEvent) and event.event == 'build.target']
     assert _get_tool_events(events)[-5:] == [
         ('tool_call', 'call-2'),
         ('tool_progress', 'call-2'),

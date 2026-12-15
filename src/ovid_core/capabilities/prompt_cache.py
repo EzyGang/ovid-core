@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
+from hashlib import sha256
 from typing import Literal
 
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions, CapabilityModelSettings
+from ovid_core.runtime.context import RunContext
 
 
 type PromptCacheRoute = Literal['anthropic', 'bedrock', 'openrouter']
@@ -30,3 +32,22 @@ class AnthropicPromptCacheCapability[Deps](BaseCapability[Deps]):
         }
         settings = CapabilityModelSettings(values=values)
         object.__setattr__(self, 'contributions', CapabilityContributions[Deps](model_settings=settings))
+
+
+def _build_cache_key_settings[Deps](ctx: RunContext[Deps]) -> CapabilityModelSettings:
+    key = sha256(str(ctx.conversation_id).encode()).hexdigest()
+    return CapabilityModelSettings(values={'openai_prompt_cache_key': key})
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpenAIPromptCacheKeyCapability[Deps](BaseCapability[Deps]):
+    """Send one OpenAI `prompt_cache_key` for each conversation.
+
+    OpenAI uses the key to route requests with the same prefix to the same cache. The key is a hash, so the
+    provider does not receive the conversation ID.
+    """
+
+    id: str = 'openai-prompt-cache-key'
+    contributions: CapabilityContributions[Deps] = field(
+        default=CapabilityContributions(model_settings=_build_cache_key_settings), init=False, repr=False
+    )

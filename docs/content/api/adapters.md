@@ -100,6 +100,12 @@ The subclass reads `_attempt` and replaces `_retry_later`.
 A test checks the exact events, so a change to these private members fails the test suite.
 `RetryOnModelErrors.for_run` copies the capability for each run, so concurrent runs do not share the attempt count or the stored hook context.
 
+The compiler also adds the prompt prefix change log to each agent.
+It emits `ovid.prompt_prefix_changed` when a request does not extend the previous request of the same conversation and model.
+See [Prompt prefix change log](extensions.md#prompt-prefix-change-log).
+The log reads the deferred tool visibility of each model class through the private Pydantic AI method `_tools_resolved_for_messages`.
+A test checks the `tools` piece after a capability load, so a change to this method fails the test suite.
+
 ## Extension adaptation
 
 Import from `ovid_core.adapters.pydantic_ai.extensions`.

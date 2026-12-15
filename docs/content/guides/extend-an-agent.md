@@ -185,6 +185,7 @@ Follow these rules:
 - Prefer values that stay the same during a run, such as the date or the working directory, over values that change on each step.
 - For text that changes during a run, use a Pydantic AI passthrough capability whose instruction function returns `InstructionPart(name=..., on_change='append')`. Pydantic AI then adds the change after the cached prompt and does not rewrite it.
 - Add `wrap_pydantic_ai_capability(WarnOnCacheBusts())` from `pydantic_ai_harness.warn_on_cache_busts` to get a warning when the cached prefix becomes shorter between requests.
+- Read the `ovid.prompt_prefix_changed` capability events of a run. Each event names the first piece of a request that differs from the previous request. See [Prompt prefix change log](../api/extensions.md#prompt-prefix-change-log).
 
 ## Add explicit Relay messaging
 For complete setup, automatic delivery, delegation, custom descriptions, and alternative connections, see

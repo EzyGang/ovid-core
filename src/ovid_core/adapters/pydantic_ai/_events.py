@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import JsonValue
 from pydantic_ai import RunContext as PydanticRunContext
@@ -49,6 +50,19 @@ class OvidProviderRetry(CapabilityEvent, namespace='ovid', name='provider_retry'
     attempt: int
     delay_seconds: float
     failure_kind: str
+
+
+type PromptPrefixPiece = Literal['model', 'tools', 'instructions', 'message']
+
+
+@dataclass(kw_only=True)
+class OvidPromptPrefixChanged(CapabilityEvent, namespace='ovid', name='prompt_prefix_changed'):
+    step: int
+    piece: PromptPrefixPiece
+    message_index: int | None
+    role: str | None
+    input_tokens: int
+    cache_read_tokens: int
 
 
 @dataclass(frozen=True, slots=True)

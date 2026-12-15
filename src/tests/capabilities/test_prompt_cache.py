@@ -1,23 +1,32 @@
 import json
+from hashlib import sha256
 from typing import Any
 
 import boto3
 import httpx2
 import pytest
 from anthropic import AsyncAnthropic
+from openai import AsyncOpenAI
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.bedrock import BedrockConverseModel
+from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.bedrock import BedrockProvider
+from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition
-from ovid_core.capabilities import AnthropicPromptCacheCapability, CapabilityModelSettings
+from ovid_core.capabilities import (
+    AnthropicPromptCacheCapability,
+    CapabilityModelSettings,
+    OpenAIPromptCacheKeyCapability,
+)
 from ovid_core.capabilities.prompt_cache import PromptCacheRoute
 from ovid_core.routing import ModelRef
+from ovid_core.runtime import ConversationId
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
 
@@ -167,3 +176,45 @@ async def test_bedrock_request_puts_cache_points_after_tools_system_prompt_and_l
     assert request['toolConfig']['tools'][-1] == cache_point
     assert request['system'][-1] == cache_point
     assert request['messages'][-1]['content'][-1] == cache_point
+
+
+async def test_openai_requests_carry_one_hashed_cache_key_for_each_conversation() -> None:
+    bodies: list[dict[str, Any]] = []
+    message = {
+        'type': 'message',
+        'id': 'msg_1',
+        'role': 'assistant',
+        'status': 'completed',
+        'content': [{'type': 'output_text', 'text': 'done', 'annotations': []}],
+    }
+    reply = httpx2.Response(
+        200,
+        json={
+            'id': 'resp_1',
+            'object': 'response',
+            'created_at': 1,
+            'model': 'gpt-5.6',
+            'status': 'completed',
+            'output': [message],
+            'parallel_tool_calls': True,
+            'tool_choice': 'auto',
+            'tools': [],
+        },
+    )
+    client = AsyncOpenAI(api_key='test', http_client=create_recording_client(reply, bodies))
+    model = OpenAIResponsesModel('gpt-5.6', provider=OpenAIProvider(openai_client=client))
+    definition = AgentDefinition[AgentDependencies, str](
+        model=ModelRef(name='primary'),
+        deps_type=AgentDependencies,
+        output_type=str,
+        capabilities=(OpenAIPromptCacheKeyCapability[AgentDependencies](),),
+    )
+    agent = await create_agent_factory({'primary': model}).build(definition)
+    first, second = ConversationId.new(), ConversationId.new()
+
+    for conversation_id in (first, first, second):
+        await agent.run('Hi.', deps=AgentDependencies(prefix='key'), conversation_id=conversation_id)
+
+    keys = [sha256(str(conversation_id).encode()).hexdigest() for conversation_id in (first, first, second)]
+    assert [body['prompt_cache_key'] for body in bodies] == keys
+    assert keys[0] != keys[2]
