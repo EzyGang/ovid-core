@@ -11,7 +11,7 @@ from ovid_core.models import BaseModel
 from ovid_core.routing.options import ModelProviderOption, SelectionOption
 
 
-_KEPT_HEADERS = frozenset({'retry-after', 'retry-after-ms', 'request-id', 'x-request-id'})
+_KEPT_HEADERS = frozenset({'retry-after', 'retry-after-ms', 'request-id', 'x-request-id', 'x-should-retry'})
 _KEPT_HEADER_PREFIXES = ('x-ratelimit-', 'anthropic-ratelimit-unified-')
 _SECRET = re.compile(r'(?i)\bbearer\s+[^\s"\',]+|\b(?:[\w-]+\.)?eyJ[\w-]+\.[\w-]+|\bsk-[\w-]+')
 _MAX_TEXT = 500

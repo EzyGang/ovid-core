@@ -49,6 +49,7 @@ class OvidProviderRetry(CapabilityEvent, namespace='ovid', name='provider_retry'
     attempt: int
     delay_seconds: float
     failure_kind: str
+    cycle: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

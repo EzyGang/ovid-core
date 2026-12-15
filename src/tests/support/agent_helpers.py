@@ -10,6 +10,7 @@ from ovid_core.routing import ModelCapabilities, ModelHandle, ModelRuntime
 
 
 RETRY_SLEEP = 'pydantic_ai.capabilities.retry_on_model_errors._agent_graph_sleep'
+FALLBACK_SLEEP = 'pydantic_ai.capabilities.model_fallback._agent_graph_sleep'
 
 
 class RuntimeFactory:

@@ -62,11 +62,18 @@ class DefaultAgentCompiler:
                 *extensions.capabilities,
                 tool_hooks,
                 ProviderRetryEvents[Deps](
-                    max_attempts=provider_retry.max_attempts,
-                    initial_delay=provider_retry.initial_delay_seconds,
-                    max_delay=provider_retry.max_delay_seconds,
+                    provider_retry,
+                    recovery_delays=() if isinstance(runtime, _Route) else provider_retry.recovery_delays_seconds,
                 ),
-                *((_RouteFallback[Deps](resolved.handle, runtime),) if isinstance(runtime, _Route) else ()),
+                *(
+                    (
+                        _RouteFallback[Deps](
+                            resolved.handle, runtime, recovery_delays=provider_retry.recovery_delays_seconds
+                        ),
+                    )
+                    if isinstance(runtime, _Route)
+                    else ()
+                ),
                 OvidToolCollisionsCapability[Deps](),
                 *(
                     (_SpanAttributes[Deps]({**observability.attributes, 'ovid.core.version': version('ovid-core')}),)

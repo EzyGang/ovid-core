@@ -209,6 +209,7 @@ class StreamEventTranslator:
             attempt=event.attempt,
             delay_seconds=event.delay_seconds,
             failure_kind=event.failure_kind,
+            cycle=event.cycle,
         )
 
     def _translate_capability_event(self, event: PydanticCapabilityEvent) -> CapabilityEvent:

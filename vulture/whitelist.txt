@@ -231,3 +231,6 @@ child_run_id
 _.cancel_all
 ImageFormatHandler
 error_code
+_._model
+_._waiting_may_help
+_._pass_delay

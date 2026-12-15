@@ -69,6 +69,7 @@ class ProviderRetryEvent(EventIdentity):
     attempt: PositiveInt
     delay_seconds: NonNegativeFloat
     failure_kind: str = Field(min_length=1)
+    cycle: PositiveInt | None = None
 
 
 class ToolDeferredEvent(EventIdentity):
