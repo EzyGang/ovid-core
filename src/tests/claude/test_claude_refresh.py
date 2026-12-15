@@ -161,9 +161,9 @@ async def test_invalid_grant_after_another_writer_saved_uses_its_tokens() -> Non
         httpx2.Response(200, json={'access_token': 'sk-ant-oat01-partial'}),
     ],
 )
-async def test_other_refresh_failures_keep_the_stored_tokens(response: httpx2.Response) -> None:
+async def test_failed_refresh_of_an_expired_token_keeps_the_stored_tokens(response: httpx2.Response) -> None:
     server = FakeClaudeServer(refresh=lambda _: response)
-    original = make_claude_tokens(expired=True)
+    original = make_claude_tokens().model_copy(update={'expires_at': time.time() - 1})
     store = await _create_store(original)
     async with (
         server.create_client() as client,

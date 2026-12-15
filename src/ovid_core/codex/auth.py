@@ -77,6 +77,9 @@ class CodexAuth(OAuthService[CodexTokens, CodexOAuthConfig]):
     def _is_expiring_soon(self, tokens: CodexTokens) -> bool:
         return is_codex_token_expiring_soon(tokens.access_token, self._config.refresh_window_seconds)
 
+    def _is_expired(self, tokens: CodexTokens) -> bool:
+        return is_codex_token_expiring_soon(tokens.access_token, 0)
+
 
 class CodexBrowserLogin(BrowserLogin[CodexTokens]):
     pass

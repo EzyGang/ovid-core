@@ -13,7 +13,7 @@ _ATTESTED_BODY = (
     '{"model":"claude-sonnet-5","max_tokens":1024,'
     '"messages":[{"role":"user","content":"Read the file README.md now."}],'
     '"system":[{"type":"text","text":"x-anthropic-billing-header: '
-    'cc_version=2.1.326.d42; cc_entrypoint=cli; cch=74955;"},'
+    'cc_version=2.1.336.e5d; cc_entrypoint=cli; cch=94172;"},'
     '{"type":"text","text":"You are Claude Code, Anthropic\'s official CLI for Claude."},'
     '{"type":"text","text":"Ovid system prompt."}],"stream":true,'
     '"metadata":{"user_id":"{\\"device_id\\":\\"9c62a4ee06d7ca23e0fd4286bf9a086f940678d27ade9dfd152b1145e6bf9259\\",'
@@ -105,7 +105,7 @@ def test_billing_suffix_reads_the_first_user_text_after_other_turns() -> None:
     assert _get_cc_version({'messages': later_text}) == _get_cc_version(
         {'messages': [{'role': 'user', 'content': text}]}
     )
-    assert 'cc_version=2.1.326.d42;' in _get_cc_version({'messages': later_text})
+    assert 'cc_version=2.1.336.e5d;' in _get_cc_version({'messages': later_text})
 
 
 def test_device_id_depends_on_install_id_and_account() -> None:
@@ -141,7 +141,7 @@ def test_headers_merge_betas_and_drop_the_long_context_beta(mocker: MockerFixtur
     ('error_text', 'adopted'),
     [
         ('claude_code_version_too_old: version 2.2.0 or newer is required', True),
-        ('claude_code_version_too_old: version 2.1.326 or newer is required', False),
+        ('claude_code_version_too_old: version 2.1.336 or newer is required', False),
         ('claude_code_version_too_old without a version', False),
         ('version 2.2.0 or newer is required', False),
     ],

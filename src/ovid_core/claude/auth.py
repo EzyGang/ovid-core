@@ -59,6 +59,9 @@ class ClaudeAuth(OAuthService[ClaudeTokens, ClaudeOAuthConfig]):
     def _is_expiring_soon(self, tokens: ClaudeTokens) -> bool:
         return tokens.is_expiring_soon(self._config.refresh_window_seconds)
 
+    def _is_expired(self, tokens: ClaudeTokens) -> bool:
+        return tokens.is_expiring_soon(0)
+
 
 class ClaudeBrowserLogin(BrowserLogin[ClaudeTokens]):
     pass

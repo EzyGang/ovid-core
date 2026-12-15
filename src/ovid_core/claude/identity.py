@@ -8,12 +8,13 @@ from uuid import uuid4
 import xxhash
 
 
-DEFAULT_CLAUDE_CODE_VERSION = '2.1.326'
+DEFAULT_CLAUDE_CODE_VERSION = '2.1.336'
 CLAUDE_CODE_SYSTEM_INSTRUCTION = "You are Claude Code, Anthropic's official CLI for Claude."
 
 _TOOL_PREFIX = '_'
 _BUILTIN_TOOL_NAMES = frozenset({'web_search', 'code_execution', 'text_editor', 'computer'})
-_REQUIRED_BETAS = ('claude-code-20250219', 'oauth-2025-04-20')
+_OAUTH_BETA = 'oauth-2025-04-20'
+_REQUIRED_BETAS = ('claude-code-20250219', _OAUTH_BETA)
 _REMOVED_BETA = 'context-1m-2025-08-07'
 _BILLING_PREFIX = 'x-anthropic-billing-header:'
 _BILLING_MARKER = f'"system":[{{"type":"text","text":"{_BILLING_PREFIX}'.encode()
@@ -23,6 +24,8 @@ _FINGERPRINT_SALT = '59cf53e54c78'
 _FINGERPRINT_INDEXES = (4, 7, 20)
 _VERSION_TOO_OLD = 'claude_code_version_too_old'
 _REQUIRED_VERSION = re.compile(r'version (\d+\.\d+\.\d+) or newer is required', re.IGNORECASE)
+_REFUSED_BETAS = re.compile(r'Unexpected value\(s\) (.+?) for the .anthropic-beta. header')
+_QUOTED_NAME = re.compile(r'`([^`]+)`')
 _STAINLESS_OS = {'darwin': 'MacOS', 'windows': 'Windows', 'linux': 'Linux', 'freebsd': 'FreeBSD'}
 _STAINLESS_ARCH = {'amd64': 'x64', 'x86_64': 'x64', 'arm64': 'arm64', 'aarch64': 'arm64', 'i386': 'x86', 'x86': 'x86'}
 
@@ -53,6 +56,7 @@ class ClaudeCodeIdentity:
     def __init__(self, *, install_id: str | None = None) -> None:
         self._install_id = install_id or str(uuid4())
         self._version = DEFAULT_CLAUDE_CODE_VERSION
+        self._refused_betas: set[str] = set()
         self._stainless = _build_stainless_headers()
         self.session_id = str(uuid4())
 
@@ -62,13 +66,14 @@ class ClaudeCodeIdentity:
 
     def build_headers(self, *, session_id: str, betas: str | None) -> dict[str, str]:
         kept = [beta.strip() for beta in (betas or '').split(',') if beta.strip() not in {'', _REMOVED_BETA}]
+        sent = [beta for beta in dict.fromkeys((*_REQUIRED_BETAS, *kept)) if beta not in self._refused_betas]
 
         return {
             **self._stainless,
             'user-agent': f'claude-cli/{self._version} (external, cli)',
             'x-app': 'cli',
             'anthropic-dangerous-direct-browser-access': 'true',
-            'anthropic-beta': ','.join(dict.fromkeys((*_REQUIRED_BETAS, *kept))),
+            'anthropic-beta': ','.join(sent),
             'x-claude-code-session-id': session_id,
         }
 
@@ -99,6 +104,15 @@ class ClaudeCodeIdentity:
 
         self._version = max(required, self._version, key=_parse_semver)
         return True
+
+    def drop_refused_betas(self, error_text: str) -> bool:
+        match = _REFUSED_BETAS.search(error_text)
+        if match is None:
+            return False
+        refused = set(_QUOTED_NAME.findall(match.group(1))) - {_OAUTH_BETA} - self._refused_betas
+
+        self._refused_betas |= refused
+        return bool(refused)
 
     def _build_billing_text(self, first_user_text: str) -> str:
         characters = ''.join(

@@ -172,3 +172,6 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
 
     @abstractmethod
     def _is_expiring_soon(self, tokens: Tokens) -> bool: ...
+
+    @abstractmethod
+    def _is_expired(self, tokens: Tokens) -> bool: ...

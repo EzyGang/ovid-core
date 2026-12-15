@@ -45,15 +45,17 @@ class _ClaudeHttpxAuth(httpx2.Auth):
         tokens = await self._auth._request_tokens()
         version = self._identity.version
         response = yield self._prepare_request(request, tokens)
-        if response.status_code == 401:
-            await response.aread()
+        error_text = await _read_error_text(response)
+        if response.status_code == 401 or (
+            response.status_code == 403 and 'OAuth token has been revoked' in error_text
+        ):
             tokens = await self._auth._request_tokens(force_refresh=True)
             response = yield self._prepare_request(request, tokens)
-        if response.status_code < 400:
-            return
+            error_text = await _read_error_text(response)
 
-        error_text = (await response.aread()).decode(errors='replace')
-        if self._identity.adopt_required_version(error_text, sent_version=version):
+        if self._identity.adopt_required_version(error_text, sent_version=version) or (
+            response.status_code == 400 and self._identity.drop_refused_betas(error_text)
+        ):
             yield self._prepare_request(request, tokens)
 
     def _prepare_request(self, request: httpx2.Request, tokens: ClaudeTokens) -> httpx2.Request:
@@ -78,6 +80,12 @@ class _ClaudeHttpxAuth(httpx2.Auth):
             content=content,
             extensions=request.extensions,
         )
+
+
+async def _read_error_text(response: httpx2.Response) -> str:
+    if response.status_code < 400:
+        return ''
+    return (await response.aread()).decode(errors='replace')
 
 
 class _ClaudeTransport(httpx2.AsyncBaseTransport):
