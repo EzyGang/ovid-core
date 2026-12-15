@@ -195,6 +195,9 @@ await server.run()
 
 The client first sends an `initialize` request to discover agents and commands. A `run` request yields zero or more event responses followed by one run result. Registered commands execute application handlers outside the agent loop but through the same authorization boundary.
 
+To send an event while no run is active, give a `ServerEventHub` as `events` and call its `publish` method.
+[Server event hub](../api/server.md#server-event-hub) describes the event responses.
+
 Use this for desktop applications, local harness workers, or language-neutral process supervision. Use direct Python calls when no process boundary exists.
 
 ## Pattern 5: AG-UI frontend

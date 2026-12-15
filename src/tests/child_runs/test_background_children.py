@@ -5,6 +5,7 @@ from pytest_mock import MockerFixture
 
 from ovid_core.child_runs import BackgroundChildFinished, ChildRunMetadata, ChildRunProgress, ChildRunStarted
 from ovid_core.runtime import ConversationId
+from ovid_core.server import ServerEventHub
 from tests.child_runs.child_helpers import (
     Call,
     ChildModel,
@@ -26,8 +27,9 @@ from tests.support.journal_consumer import TranscriptStore
 async def test_background_task_returns_at_once_and_the_parent_run_continues(mocker: MockerFixture) -> None:
     store, child, parent = TranscriptStore(), ChildModel(stall=True), StepModel((build_background_task_call(),))
     report = mocker.AsyncMock(return_value='queued')
-    service = create_background_runs(store, report=report)
-    events = service.subscribe()
+    hub = ServerEventHub()
+    service = create_background_runs(store, events=hub, report=report)
+    events = hub.subscribe()
     agent = await build_child_agent(parent, child, store, background=service)
     conversation_id = ConversationId.new()
 
@@ -46,6 +48,7 @@ async def test_background_task_returns_at_once_and_the_parent_run_continues(mock
 
     assert await service.cancel_all(conversation_id) == 1
     await service.aclose()
+    hub.close()
     finished = BackgroundChildFinished.model_validate((await wait_for_event(events, 'child_run.finished')).payload)
     assert (finished.outcome, finished.output, finished.child_conversation_id) == ('cancelled', 'child ', child_id)
     assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['cancelled']
@@ -61,8 +64,9 @@ async def test_ended_child_sends_one_report_and_collect_returns_its_full_output(
     collect: Call = ('task_collect', {'id': str(child_id), 'wait_seconds': 5}, 'c1')
     parent = StepModel((build_background_task_call(),), (collect,))
     report = mocker.AsyncMock(return_value='queued')
-    service = create_background_runs(store, report=report)
-    events = service.subscribe()
+    hub = ServerEventHub()
+    service = create_background_runs(store, events=hub, report=report)
+    events = hub.subscribe()
     agent = await build_child_agent(parent, child, store, child_tools=(SafeTool(),), background=service)
 
     await run_parent(agent, store, conversation_id)

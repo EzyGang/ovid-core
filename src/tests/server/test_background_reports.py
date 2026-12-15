@@ -16,6 +16,7 @@ from ovid_core.server import (
     AgentRunRequest,
     AuthorizationResult,
     RequestContext,
+    ServerEventHub,
     StdioRunRequest,
     create_stdio_server,
 )
@@ -49,7 +50,8 @@ class _Stdio:
     def __init__(self, parent: StepModel, child: ChildModel) -> None:
         self.parent, self.child = parent, child
         self.store = TranscriptStore()
-        self.service = create_background_runs(self.store)
+        self.events = ServerEventHub()
+        self.service = create_background_runs(self.store, events=self.events)
         self.conversation_id = ConversationId.new()
         self.frames: list[_Frame] = []
         self._lines: asyncio.Queue[bytes] = asyncio.Queue()
@@ -61,7 +63,7 @@ class _Stdio:
             id='writer', description='Write.', agent=agent, dependencies=build_dependencies
         )
         server = create_stdio_server(
-            agents=(registration,), authorize=_authorize, store=self.store, background=self.service
+            agents=(registration,), authorize=_authorize, store=self.store, background=self.service, events=self.events
         )
         self._serving = asyncio.create_task(server._serve(reader=self._read, writer=self._write))
         return self
@@ -108,7 +110,7 @@ async def test_a_child_that_ends_during_the_parent_run_reaches_the_model_in_the_
         asyncio.timeout(10),
         _Stdio(StepModel((build_background_task_call(),), delivered), ChildModel()) as stdio,
     ):
-        finished = wait_for_event(stdio.service.subscribe(), 'child_run.finished')
+        finished = wait_for_event(stdio.events.subscribe(), 'child_run.finished')
         stdio.send_prompt('r1')
         await finished
         delivered.set()

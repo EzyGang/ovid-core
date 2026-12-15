@@ -8,6 +8,7 @@ from ovid_core.persistence import ConversationStore, ConversationTreeStore
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, LifecycleCallback
 from ovid_core.server.conversation_tree import _TREE_COMMANDS
+from ovid_core.server.event_hub import ApplicationEvent, ServerEventHub
 from ovid_core.server.lifespan import _run_server_lifespan
 from ovid_core.server.models import ServerConfig
 from ovid_core.server.registry import AgentRegistry
@@ -30,8 +31,8 @@ class StdioAgentServer:
         startup: LifecycleCallback | None,
         shutdown: LifecycleCallback | None,
         background: BackgroundChildRuns | None,
+        events: ServerEventHub | None = None,
     ) -> None:
-        """The server delivers the reports of `background`, and writes its events with no request ID."""
         self._agents = agents if isinstance(agents, AgentRegistry) else tuple(agents)
         self._builtins = _TREE_COMMANDS if isinstance(store, ConversationTreeStore) else {}
         self._commands = _build_command_map(commands, self._builtins)
@@ -40,7 +41,7 @@ class StdioAgentServer:
         self._runtime = _AgentServerRuntime(agents=agents, authorize=authorize, config=config, store=store)
         self._startup = startup
         self._shutdown = shutdown
-        self._background = background
+        self._events = events
         if background is not None:
             background.bind_report(self._runtime.runs.follow_up_conversation)
 
@@ -66,8 +67,9 @@ class StdioAgentServer:
                 writer=writer,
                 tasks=tasks,
             )
-            events = None if self._background is None else self._background.subscribe()
-            forwarding = None if events is None else tasks.create_task(_write_events(connection, events))
+            forwarding = None
+            if self._events is not None:
+                forwarding = tasks.create_task(_write_events(connection, self._events.subscribe()))
             try:
                 while line := await reader(self._config.max_body_bytes + 1):
                     if len(line) > self._config.max_body_bytes:
@@ -91,6 +93,7 @@ def create_stdio_server(
     startup: LifecycleCallback | None = None,
     shutdown: LifecycleCallback | None = None,
     background: BackgroundChildRuns | None = None,
+    events: ServerEventHub | None = None,
 ) -> StdioAgentServer:
     return StdioAgentServer(
         agents=agents,
@@ -101,6 +104,7 @@ def create_stdio_server(
         startup=startup,
         shutdown=shutdown,
         background=background,
+        events=events,
     )
 
 
@@ -115,7 +119,9 @@ def _build_command_map(
     return mapped
 
 
-async def _write_events(connection: _StdioConnection, events: AsyncIterator[CapabilityEvent]) -> None:
+async def _write_events(
+    connection: _StdioConnection, events: AsyncIterator[CapabilityEvent | ApplicationEvent]
+) -> None:
     async for event in events:
         await connection.write_frame(None, event)
 
