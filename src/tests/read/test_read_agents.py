@@ -67,6 +67,33 @@ async def test_agent_run_reads_skills_and_hides_an_unloaded_deferred_capability(
     ]
 
 
+async def test_a_script_read_returns_the_text_result_and_an_image_or_a_read_error_fails_the_call() -> None:
+    image = Resource(
+        text='a.png', files=(BinaryContent(data=b'eA==', media_type='image/png'),), content_type='image/png'
+    )
+    handlers = HandlerCapability(schemes=(FakeScheme('docs', 'docs'), FakeScheme('figures', 'figure', resource=image)))
+    code = '\n'.join(
+        (
+            "results = [await read(path='docs://a')]",
+            "for path in ('figure://1', 'nope://x'):",
+            '    try:',
+            '        await read(path=path)',
+            '    except Exception as error:',
+            '        results.append(str(error))',
+            'results',
+        )
+    )
+
+    run = await run_code_mode([[call_code(code)]], capabilities=(handlers, ReadCapability[None]()))
+
+    assert ') -> ReadScriptResult:' in (run.infos[0].instructions or '')
+    assert run.get_returns(1)['rc1'].content == [
+        {'path': 'docs://a', 'text': 'scheme text', 'offset': 1, 'total': 1, 'truncated': False},
+        '`figure://1` is image/png content, and a script gets only text. Call `read` directly to see it.',
+        'Cannot read `nope://x` (unsupported): No handler reads the `nope` scheme',
+    ]
+
+
 async def test_extended_agent_routes_the_handlers_of_the_new_capabilities() -> None:
     factory = read_factory()
     prepared = await factory.prepare(read_definition())
