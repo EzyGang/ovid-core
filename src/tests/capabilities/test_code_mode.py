@@ -204,11 +204,12 @@ async def test_an_mcp_code_tool_is_only_callable_from_a_script() -> None:
 
 
 async def test_a_loaded_capability_appends_its_tools_to_the_catalog_and_keeps_the_instructions() -> None:
+    hook = EnqueueHook[None]('lookups note')
     lookups = BaseCapability[None](
         id='lookups',
         description='Lookup tools.',
         defer_loading=True,
-        contributions=CapabilityContributions(tools=(LookupTool(),)),
+        contributions=CapabilityContributions(tools=(LookupTool(),), agent_hooks=(hook,)),
     )
 
     run = await run_code_mode(
@@ -221,12 +222,15 @@ async def test_a_loaded_capability_appends_its_tools_to_the_catalog_and_keeps_th
     assert run.infos[0].instructions == run.infos[1].instructions
     assert 'async def lookup(' in str(run.requests[1][-1])
     assert run.get_returns(2)['rc1'].content == 'value of a'
+    assert 'lookups note' not in str(run.requests[1])
+    assert str(run.requests[2][-1]).count('lookups note') == 2
 
 
-async def test_a_hook_on_a_nested_call_can_enqueue_content_for_the_next_model_request() -> None:
+async def test_an_agent_hook_of_a_capability_without_tools_can_enqueue_from_a_nested_call() -> None:
     hook = EnqueueHook[None]('nested note')
+    plugin = BaseCapability[None](id='plugin', contributions=CapabilityContributions(agent_hooks=(hook,)))
 
-    run = await run_code_mode([[call_code("await lookup(key='a')")]], tools=(LookupTool(),), hooks=(hook,))
+    run = await run_code_mode([[call_code("await lookup(key='a')")]], capabilities=(plugin,), tools=(LookupTool(),))
 
     assert len(hook.enqueue_ids) == 2
     assert None not in hook.enqueue_ids

@@ -345,7 +345,8 @@ class ToolAuditHook(BaseToolHook[AppDeps]):
 Hooks run for every tool of the agent: Ovid tools, MCP tools, and tools from a Pydantic AI capability passthrough.
 
 Pass hooks directly through `AgentDefinition.hooks` when they apply to the entire agent.
-Contribute them from one capability when they apply only to the tools of that capability.
+Contribute them from one capability in `CapabilityContributions.hooks` when they apply only to the tools of that capability.
+Contribute them in `CapabilityContributions.agent_hooks` when a capability must see every tool call of the agent, for example a plugin capability.
 
 A hook can change a call:
 

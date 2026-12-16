@@ -6,6 +6,7 @@ from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
 
 from ovid_core import AgentDefinition, AgentRunInputError, BaseModel
 from ovid_core.adapters.pydantic_ai import convert_message_to_pydantic
+from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.errors import ProviderError, RunNotActiveError
 from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
 from ovid_core.persistence import RunJournal
@@ -154,25 +155,35 @@ async def test_tool_enqueue_goes_next_to_the_tool_return() -> None:
     assert direct.enqueue('no run') is None
 
 
-async def test_an_after_tool_hook_enqueue_reaches_the_next_model_request() -> None:
-    hook = EnqueueHook[None]('hook note')
+async def test_tool_hooks_run_in_agent_then_capability_agent_then_owner_order_and_can_enqueue() -> None:
+    agent_hook, plugin_a, plugin_b, owner = (EnqueueHook[None](text) for text in ('agent', 'a', 'b', 'owner'))
     model = ScriptedModel(('note', {}, 'call-1'))
     definition = AgentDefinition[None, str](
         model=ModelRef(name='primary'),
         deps_type=type(None),
         output_type=str,
-        toolsets=(_NoteToolset(_NoteTool()),),
-        hooks=(hook,),
+        capabilities=(
+            BaseCapability[None](id='plugin', contributions=CapabilityContributions(agent_hooks=(plugin_a,))),
+            BaseCapability[None](
+                id='notes',
+                contributions=CapabilityContributions(
+                    toolsets=(_NoteToolset(_NoteTool()),), hooks=(owner,), agent_hooks=(plugin_b,)
+                ),
+            ),
+        ),
+        hooks=(agent_hook,),
     )
     agent = await create_agent_factory({'primary': model.build_model()}).build(definition)
 
     async with agent.stream('Go.', deps=None) as stream:
         events = [event async for event in stream]
 
-    [hook_id] = hook.enqueue_ids
-    assert hook_id is not None
-    assert ('UserPromptPart', 'hook note') in _get_sent_parts(model.requests[1])
-    assert hook_id in _get_enqueued_ids(events)
+    hook_ids = [enqueue_id for hook in (agent_hook, plugin_a, plugin_b, owner) for enqueue_id in hook.enqueue_ids]
+    assert _get_sent_parts(model.requests[1]) == [
+        ('ToolReturnPart', 'noted'),
+        *(('UserPromptPart', text) for text in ('check the logs', 'agent', 'a', 'b', 'owner')),
+    ]
+    assert _get_enqueued_ids(events)[1:] == hook_ids
 
 
 async def test_app_entries_stay_in_history_and_never_reach_the_model() -> None:

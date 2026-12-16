@@ -37,6 +37,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
     """Run Ovid tool hooks around the execution of every tool: Ovid, MCP, and upstream tools.
 
     Agent hooks apply to every tool. Capability hooks apply only to the tools that the capability owns.
+    The agent hooks of a deferred capability apply only after the model loaded it, the same as its tools.
     """
 
     def __init__(
@@ -48,6 +49,11 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
     ) -> None:
         self.id = 'ovid_core.tool_hooks'
         self._hooks = hooks
+        self._agent_hooks = tuple(
+            (capability.id if capability.defer_loading else None, capability.contributions.agent_hooks)
+            for capability in capabilities
+            if capability.contributions.agent_hooks
+        )
         self._capability_hooks: dict[str | None, tuple[BaseToolHook[Deps], ...]] = {
             capability.id: capability.contributions.hooks for capability in capabilities
         }
@@ -65,7 +71,13 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         metadata = tool_def.metadata or {}
         owner = metadata.get('ovid_capability_id', tool_def.capability_id)
         capability_id = owner if isinstance(owner, str) else None
-        hooks = (*self._hooks, *self._capability_hooks.get(capability_id, ()))
+        agent_hooks = (
+            hook
+            for deferred_id, capability_hooks in self._agent_hooks
+            if deferred_id is None or deferred_id in ctx.loaded_capability_ids
+            for hook in capability_hooks
+        )
+        hooks = (*self._hooks, *agent_hooks, *self._capability_hooks.get(capability_id, ()))
         hooked = _HookedCall.start(ctx, call, tool_def, args, hooks, capability_id, self._retries) if hooks else None
         if hooked is None:
             return await handler(args)

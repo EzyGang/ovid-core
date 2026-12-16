@@ -164,6 +164,7 @@ Capabilities can add these values:
 
 The compiler also adds direct toolsets and the agent hooks.
 The agent hooks apply to every tool, and capability hooks apply only to the tools of their capability.
+A capability can also contribute agent hooks with `CapabilityContributions.agent_hooks`. These hooks apply to every tool, as the hooks of `AgentDefinition.hooks` do.
 [Tool hooks](extensions.md#tool-hooks) describes the rules.
 
 ### Ovid tool approval
