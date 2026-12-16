@@ -38,6 +38,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
     args_type = TaskArgs
     result_type = ChildRunResult
     effect = ToolEffect(kind='external', replay='unsafe')
+    scriptable = False
 
     def __init__(
         self,

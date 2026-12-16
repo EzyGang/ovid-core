@@ -180,6 +180,8 @@ def _build_tool_definition(
         'ovid_approval': approval.model_dump(mode='json'),
         'ovid_effect': tool.effect.model_dump(mode='json'),
     }
+    if not tool.scriptable:
+        metadata['ovid_scriptable'] = False
     if capability_id is not None:
         metadata['ovid_capability_id'] = capability_id
     if presentation.input_format != 'json' or presentation.grammar is not None:
@@ -190,10 +192,14 @@ def _build_tool_definition(
             'definition': presentation.grammar.definition,
         }
 
+    script_result = tool.script_result_type
+
     return ToolDefinition(
         name=_get_wire_name(tool),
         description=tool.description,
         parameters_json_schema=tool.args_type.model_json_schema(),
+        # `{}` is any JSON value. Pydantic AI sends no return schema to the provider without an opt-in.
+        return_schema={} if script_result is None else script_result.model_json_schema(mode='serialization'),
         kind='unapproved' if approval.required else 'function',
         metadata=metadata,
         timeout=tool.timeout_seconds,

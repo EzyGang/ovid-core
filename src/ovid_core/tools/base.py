@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal, Protocol, Self, cast
+from typing import Any, ClassVar, Literal, Protocol, Self, cast
 
 from pydantic import JsonValue
 
@@ -44,6 +44,7 @@ class ToolExecutionContext[Deps]:
     approved: bool = False
     approval_metadata: JsonValue = None
     events: ToolEventSink | None = None
+    script_call: bool = False
 
     async def report_progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
         if self.events is not None:
@@ -71,6 +72,9 @@ class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
     timeout_seconds: float | None = None
     defer_loading: bool = False
     presentation: ToolPresentation = ToolPresentation()
+    scriptable: ClassVar[bool] = True
+    # A tool that sets this returns `content=<instance>.model_dump(mode='json')` when `context.script_call` is true.
+    script_result_type: ClassVar[type[BaseModel] | None] = None
 
     def build_descriptor(
         self,

@@ -128,7 +128,7 @@ Import the entry models from `ovid_core.journal`.
 | --- | --- | --- |
 | `RunStartedEntry` | `run_started` | `run_id`, `at`, `client_request_id` (optional) |
 | `StepCommittedEntry` | `step_committed` | `run_id`, `messages` (one or more) |
-| `ToolIntentEntry` | `tool_intent` | `run_id`, `tool_call_id`, `tool_name`, `arguments`, `effect`, `idempotency_key`, `started_at` |
+| `ToolIntentEntry` | `tool_intent` | `run_id`, `tool_call_id`, `tool_name`, `arguments`, `effect`, `idempotency_key`, `parent_tool_call_id` (optional), `started_at` |
 | `ToolSettledEntry` | `tool_settled` | `run_id`, `tool_call_id`, `status`, `outcome`, `ended_at` |
 | `RunEndedEntry` | `run_ended` | `run_id`, `outcome` |
 
@@ -139,6 +139,9 @@ A durable store can keep `entry.model_dump_json()` and read it with `TypeAdapter
 - `arguments` holds the arguments that the model sent, as a JSON object.
 - `effect` is the [`ToolEffect`](extensions.md) that `resolve_effect` gives for the tool definition. This includes passthrough Pydantic AI tools and MCP tools.
 - `idempotency_key` comes from `BaseTool.get_idempotency_key` for an Ovid tool. It is `None` for other tools and for arguments that are not valid.
+- `parent_tool_call_id` is the ID of the `run_code` call for a call that a code mode script makes. It is `None` for a call from the model.
+
+An inline approval runs a call again with the same `tool_call_id`, so the journal can hold two intents for one call.
 
 **Warning:** The journal stores tool arguments without redaction, the same as transcripts. Arguments can contain secrets.
 
@@ -235,6 +238,19 @@ The request holds a `ToolReturnPart` with `outcome='interrupted'` for each tool 
 
 - A call with an intent for a tool whose effect is not `read`: `[Recovery: <tool> may have executed before the process stopped; its effect is UNKNOWN. Inspect current state before retrying.]`
 - A call with an intent for a `read` tool, or a call without an intent: `[Recovery: <tool> did not run.]`
+
+A `run_code` call with script calls in the journal gets more lines after this text.
+The lines list the script calls in start order:
+
+```text
+Tool calls made before the process stopped:
+- <tool>: finished
+- <tool>: failed
+- <tool>: did not finish
+```
+
+A script call that has no result, or that the process interrupted, did not finish.
+Recovery does not close a script call as a separate tool call.
 
 A call in `pending` waits for a deferred answer and stays open.
 The exception is a call that an open run started to execute after an approval or an answer. Recovery closes that call.

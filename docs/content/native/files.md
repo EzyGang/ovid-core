@@ -168,6 +168,8 @@ The handler keeps the text within the `output_chars` limit of `ReadCapability`:
 A line that does not fit ends the read with a continuation selector.
 The receipt covers only the returned lines, so an edit of a line after the cut fails.
 The router does not cut this text again.
+A [`run_code` script](../guides/code-mode.md) read of one file gets the plain line text, without the `[path#TAG]` line, line prefixes, or notices.
+A path, selector, or workspace read error then fails the script call with a `ResourceReadError`.
 
 The handler returns expected path, selector, and workspace read errors as diagnostic text in a successful result.
 Each requested target has its own diagnostic text, thus one bad target does not hide the other targets.

@@ -1,6 +1,6 @@
-from pydantic import Field, JsonValue, PositiveInt
+from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt
 
-from ovid_core.errors import ToolApprovalRequired
+from ovid_core.errors import ToolApprovalRequired, ToolExecutionError
 from ovid_core.models import BaseModel
 from ovid_core.read.errors import ResourceReadError
 from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest
@@ -28,12 +28,21 @@ class ReadArguments(BaseModel):
     operation: str | None = Field(default=None, description='An operation of the content format handler.')
 
 
+class ReadScriptResult(BaseModel):
+    path: str = Field(description='The path or URL without its line selector.')
+    text: str
+    offset: PositiveInt | None = Field(description='The first line, page, or row of `text`, counted from 1.')
+    total: NonNegativeInt | None = Field(description='The number of lines, pages, or rows, when known.')
+    truncated: bool = Field(description='Whether a read limit cut `text`.')
+
+
 class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
     id = 'read'
     description = READ_DESCRIPTION
     args_type = ReadArguments
     result_type = ToolResult
     effect = ToolEffect(kind='read', replay='safe')
+    script_result_type = ReadScriptResult
 
     def __init__(self, router: ResourceRouter, limits: ResourceLimits) -> None:
         self._router = router
@@ -49,10 +58,25 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
                 raise ToolApprovalRequired({'scheme': target.scheme, 'url': arguments.path})
             resource = await self._router.read(target, self._limits, context)
         except ResourceReadError as error:
-            return ToolResult(
-                content=f'Cannot read `{arguments.path}` ({error.kind}): {error}',
-                metadata={'url': arguments.path, 'error': error.kind},
+            message = f'Cannot read `{arguments.path}` ({error.kind}): {error}'
+            if context.script_call:
+                raise ToolExecutionError(message) from error
+            return ToolResult(content=message, metadata={'url': arguments.path, 'error': error.kind})
+
+        if context.script_call and (resource.files or resource.dropped_files):
+            raise ToolExecutionError(
+                f'`{target.path}` is {resource.content_type} content, and a script gets only text. '
+                'Call `read` directly to see it.'
             )
+        if context.script_call:
+            script_result = ReadScriptResult(
+                path=target.path,
+                text=resource.text,
+                offset=resource.offset,
+                total=resource.total,
+                truncated=resource.truncated,
+            )
+            return ToolResult(content=script_result.model_dump(mode='json'))
 
         return ToolResult(
             content=self._format_text(target, resource),

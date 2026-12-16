@@ -9,12 +9,14 @@ from pydantic_ai.models.test import TestModel
 from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.errors import ExtensionCollisionError
-from ovid_core.read import ReadArguments, ReadCapability, ReadTool, ResourceLimits, ResourceRouter
+from ovid_core.messages.content import BinaryContent
+from ovid_core.read import ReadArguments, ReadCapability, ReadTool, Resource, ResourceLimits, ResourceRouter
 from ovid_core.routing.models import ModelRef
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.skills import SkillLibraryConfig, SkillsCapability
 from ovid_core.tools import ToolPresentation
 from tests.support.agent_helpers import create_agent_factory
+from tests.support.code_mode_consumer import call_code, run_code_mode
 from tests.support.resource_consumer import (
     FakeScheme,
     HandlerCapability,
@@ -62,6 +64,33 @@ async def test_agent_run_reads_skills_and_hides_an_unloaded_deferred_capability(
     assert returns == [
         f'URL: skill://demo\nContent type: text/markdown\nWindow: from 1 of 5\n\n{SKILL}',
         'Cannot read `lazy://a` (unsupported): The `lazy` scheme needs the capability `lazy`. Load it first.',
+    ]
+
+
+async def test_a_script_read_returns_the_text_result_and_an_image_or_a_read_error_fails_the_call() -> None:
+    image = Resource(
+        text='a.png', files=(BinaryContent(data=b'eA==', media_type='image/png'),), content_type='image/png'
+    )
+    handlers = HandlerCapability(schemes=(FakeScheme('docs', 'docs'), FakeScheme('figures', 'figure', resource=image)))
+    code = '\n'.join(
+        (
+            "results = [await read(path='docs://a')]",
+            "for path in ('figure://1', 'nope://x'):",
+            '    try:',
+            '        await read(path=path)',
+            '    except Exception as error:',
+            '        results.append(str(error))',
+            'results',
+        )
+    )
+
+    run = await run_code_mode([[call_code(code)]], capabilities=(handlers, ReadCapability[None]()))
+
+    assert ') -> ReadScriptResult:' in (run.infos[0].instructions or '')
+    assert run.get_returns(1)['rc1'].content == [
+        {'path': 'docs://a', 'text': 'scheme text', 'offset': 1, 'total': 1, 'truncated': False},
+        '`figure://1` is image/png content, and a script gets only text. Call `read` directly to see it.',
+        'Cannot read `nope://x` (unsupported): No handler reads the `nope` scheme',
     ]
 
 

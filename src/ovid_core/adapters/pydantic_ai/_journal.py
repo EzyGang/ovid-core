@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessage, ToolCallPart
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.tools import ToolDefinition
 
+from ovid_core.adapters.pydantic_ai._code_mode import current_code_parent
 from ovid_core.adapters.pydantic_ai._usage_tracking import UsageTrackingCapability
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect
 from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic
@@ -85,6 +86,7 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
         tools = ctx.tool_manager.tools if ctx.tool_manager is not None else None
         tool = tools.get(call.tool_name) if tools is not None else None
         toolset = tool.toolset if tool is not None else None
+        parent = current_code_parent.get()
         intent = ToolIntentEntry(
             run_id=self._run_id,
             tool_call_id=call.tool_call_id,
@@ -96,6 +98,7 @@ class TranscriptJournalCapability[Deps](AbstractCapability[Deps]):
                 if isinstance(toolset, PydanticAIToolsetAdapter)
                 else None
             ),
+            parent_tool_call_id=parent if parent != call.tool_call_id else None,
             started_at=datetime.now(UTC),
         )
         await self._append(intent)

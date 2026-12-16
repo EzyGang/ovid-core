@@ -13,6 +13,7 @@ from ovid_core.capabilities.history import MessageHistoryProcessor as MessageHis
 from ovid_core.capabilities.integrations import (
     AnthropicCompactionCapabilityConfig as AnthropicCompactionCapabilityConfig,
 )
+from ovid_core.capabilities.integrations import CodeModeCapabilityConfig as CodeModeCapabilityConfig
 from ovid_core.capabilities.integrations import ImageGenerationCapabilityConfig as ImageGenerationCapabilityConfig
 from ovid_core.capabilities.integrations import OpenAICompactionCapabilityConfig as OpenAICompactionCapabilityConfig
 from ovid_core.capabilities.integrations import ProviderCapability as ProviderCapability

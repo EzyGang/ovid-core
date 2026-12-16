@@ -158,10 +158,12 @@ Frozen dataclass with:
 - `approved: bool = False`
 - `approval_metadata: JsonValue = None`
 - `events: ToolEventSink | None = None`
+- `script_call: bool = False`
 
 `approved` is `True` when the application approved this call with `ToolCallApproved` or a Pydantic AI capability approved it.
 `approval_metadata` holds the metadata that a Pydantic AI capability supplies with an approval.
 An Ovid resume supplies no approval metadata, so the value is `None`.
+`script_call` is `True` when a `run_code` script made the call.
 
 The context has two async methods that send events into the stream of the run:
 
@@ -215,6 +217,8 @@ class MyTool(BaseTool[Deps, ArgsModel, ResultModel]):
     timeout_seconds: float | None = None
     defer_loading: bool = False
     presentation: ToolPresentation = ToolPresentation()
+    scriptable: ClassVar[bool] = True
+    script_result_type: ClassVar[type[BaseModel] | None] = None
 
     def get_idempotency_key(self, arguments: ArgsModel) -> str | None: ...
 
@@ -235,6 +239,8 @@ JSON schema input remains the fallback when the provider or supported Pydantic A
 `build_descriptor(source=..., approval=...)` returns the effective `AgentToolDescriptor` used during agent preparation.
 The descriptor applies the effective wire name and optional agent-wide approval override.
 It also copies `effect`.
+A tool with `scriptable = False` is never callable from a `run_code` script. The adapter then sets the tool metadata key `ovid_scriptable` to `False`. See [Run tools from code](../guides/code-mode.md).
+A tool with a `script_result_type` returns `ToolResult(content=<model>.model_dump(mode='json'))` when `context.script_call` is `True`, and the `run_code` catalog shows the model as the return type. See [Structured script results](../guides/code-mode.md#structured-script-results).
 
 The adapter validates tool input and output. It also applies approval policy, timeouts, and tool failure results.
 [Tool hooks](#tool-hooks) run around every tool of the agent.
@@ -1310,6 +1316,7 @@ Import from `ovid_core.capabilities.integrations`.
 | `ImageGenerationCapabilityConfig` | optional `action` (`generate`, `edit`, `auto`), `output_format`, `quality`, and supported `size`. |
 | `XSearchCapabilityConfig` | optional allowed/excluded handles, date range, image/video understanding, and output inclusion. |
 | `ToolSearchCapabilityConfig` | optional `strategy` (`keywords`, `bm25`, `regex`) and `max_results=10`. |
+| `CodeModeCapabilityConfig` | `max_tool_calls=100`, `max_duration_seconds=30` and `max_memory_bytes=268435456`. All values must be positive. Adds the `run_code` tool. See [Run tools from code](../guides/code-mode.md). |
 | `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. |
 | `AnthropicCompactionCapabilityConfig` | `token_threshold=150000` with minimum 50000, optional instructions, and `pause_after_compaction=False`. |
 
@@ -1405,7 +1412,7 @@ Import transport values from `ovid_core.mcp.models`.
 | `include_tools` | `None` |
 | `namespace` | `None`. The value must be non-empty when present. |
 | `include_instructions` | `True` |
-| `exposure` | `'direct'`. One of `'direct'`, `'deferred'` and `'hidden'`. |
+| `exposure` | `'direct'`. One of `'direct'`, `'deferred'`, `'code'` and `'hidden'`. |
 | `description` | `None` |
 
 ### Configuration construction
@@ -1437,6 +1444,7 @@ Missing resolver support raises `CredentialError`.
 
 - `direct`: the server tools reach the model at once.
 - `deferred`: the server tools reach the model after `load_capability` loads the server.
+- `code`: the server tools are callable only from a `run_code` script. They are not direct tools. Without code mode, the tools are direct tools.
 - `hidden`: the agent gets no tools of the server. `inspect_mcp_server` still connects to the server.
 
 A settings value with the removed `defer_loading` field fails validation. The error names `exposure`.
