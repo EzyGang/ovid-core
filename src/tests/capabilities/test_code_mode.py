@@ -1,7 +1,9 @@
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from pydantic_ai.messages import ToolCallPart
 
 from ovid_core.artifacts import FileArtifactStore
@@ -35,10 +37,7 @@ async def test_a_tool_is_direct_and_scriptable_and_a_gather_of_ten_returns_one_r
     lookup = LookupTool()
 
     run = await run_code_mode(
-        [
-            [ToolCallPart('lookup', {'key': 'direct'}, tool_call_id='d1'), call_code(_GATHER)],
-            [call_code("await lookup(key='workers')", 'rc2')],
-        ],
+        [[ToolCallPart('lookup', {'key': 'direct'}, tool_call_id='d1'), call_code(_GATHER)]],
         tools=(lookup, PromptTool(), WriteTool()),
     )
 
@@ -64,7 +63,13 @@ async def test_a_tool_is_direct_and_scriptable_and_a_gather_of_ten_returns_one_r
         ]
     }
     assert lookup.script_calls[:11] == [('d1', False), *((f'rc1__{index}', True) for index in range(1, 11))]
-    assert run.get_returns(2)['rc2'].content >= 1
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='The process check uses the POSIX ps command')
+async def test_monty_workers_run_during_a_script_and_end_with_the_run() -> None:
+    run = await run_code_mode([[call_code("await lookup(key='workers')")]], tools=(LookupTool(),))
+
+    assert run.get_returns(1)['rc1'].content >= 1
     assert list_monty_children() == []
 
 
