@@ -453,7 +453,9 @@ The capability wraps the execution of each tool with `wrap_tool_execute`.
 `context` is the `ToolExecutionContext` of the call.
 The adapter builds it for every tool source.
 `context.approved` is `True` when the application approved the call.
-`context.events` is `None` in a hook, so `report_progress` and `emit` do nothing there.
+`context.events` is the same kind of `ToolEventSink` that the tool gets for the call.
+Thus a hook can call `report_progress`, `emit`, and `enqueue`, also for a nested call of a `run_code` script.
+`context.enqueue` returns `None` when no run receives the content.
 
 `call` is a `ToolCall` with these fields:
 

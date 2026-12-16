@@ -26,7 +26,7 @@ from tests.support.code_mode_consumer import (
     list_monty_children,
     run_code_mode,
 )
-from tests.support.hook_consumer import DecisionHook
+from tests.support.hook_consumer import DecisionHook, EnqueueHook
 
 
 _MCP_SERVER = Path(__file__).parents[1] / 'mcp' / 'mcp_server.py'
@@ -221,3 +221,13 @@ async def test_a_loaded_capability_appends_its_tools_to_the_catalog_and_keeps_th
     assert run.infos[0].instructions == run.infos[1].instructions
     assert 'async def lookup(' in str(run.requests[1][-1])
     assert run.get_returns(2)['rc1'].content == 'value of a'
+
+
+async def test_a_hook_on_a_nested_call_can_enqueue_content_for_the_next_model_request() -> None:
+    hook = EnqueueHook[None]('nested note')
+
+    run = await run_code_mode([[call_code("await lookup(key='a')")]], tools=(LookupTool(),), hooks=(hook,))
+
+    assert len(hook.enqueue_ids) == 2
+    assert None not in hook.enqueue_ids
+    assert str(run.requests[1][-1]).count('nested note') == 2

@@ -13,6 +13,7 @@ from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import to_json, to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import HOOK_APPROVAL_KEY
+from ovid_core.adapters.pydantic_ai._events import PydanticAIToolEvents
 from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
 from ovid_core.adapters.pydantic_ai._tool_execution import (
     convert_tool_result_from_pydantic,
@@ -123,7 +124,11 @@ class _HookedCall[Deps]:
             source='ovid' if ovid_tool is not None else 'mcp' if mcp else 'external',
         )
 
-        return cls(hooks, build_tool_context_from_pydantic(ctx, events=None), tool_call, tool, ovid_tool, retries)
+        events = PydanticAIToolEvents(
+            ctx=ctx, capability_id=capability_id, deferred_capability_id=tool_def.capability_id
+        )
+
+        return cls(hooks, build_tool_context_from_pydantic(ctx, events=events), tool_call, tool, ovid_tool, retries)
 
     async def run_before_hooks(
         self,

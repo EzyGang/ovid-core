@@ -16,6 +16,7 @@ from ovid_core.runtime.events import AgentEvent, MessagesEnqueuedEvent, TextDelt
 from ovid_core.tools import BaseTool, BaseToolset, ToolExecutionContext, ToolResult
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import ScriptedModel
+from tests.support.hook_consumer import EnqueueHook
 from tests.support.journal_consumer import TranscriptStore
 from tests.support.progress_consumer import BuildTool, BuildToolset
 
@@ -151,6 +152,27 @@ async def test_tool_enqueue_goes_next_to_the_tool_return() -> None:
     ]
     assert _get_enqueued_ids(events) == [tool.enqueue_id]
     assert direct.enqueue('no run') is None
+
+
+async def test_an_after_tool_hook_enqueue_reaches_the_next_model_request() -> None:
+    hook = EnqueueHook[None]('hook note')
+    model = ScriptedModel(('note', {}, 'call-1'))
+    definition = AgentDefinition[None, str](
+        model=ModelRef(name='primary'),
+        deps_type=type(None),
+        output_type=str,
+        toolsets=(_NoteToolset(_NoteTool()),),
+        hooks=(hook,),
+    )
+    agent = await create_agent_factory({'primary': model.build_model()}).build(definition)
+
+    async with agent.stream('Go.', deps=None) as stream:
+        events = [event async for event in stream]
+
+    [hook_id] = hook.enqueue_ids
+    assert hook_id is not None
+    assert ('UserPromptPart', 'hook note') in _get_sent_parts(model.requests[1])
+    assert hook_id in _get_enqueued_ids(events)
 
 
 async def test_app_entries_stay_in_history_and_never_reach_the_model() -> None:
