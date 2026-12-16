@@ -1,6 +1,7 @@
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from pydantic_ai import RunContext as PydanticRunContext
 
+from ovid_core.adapters.pydantic_ai._code_mode import current_code_parent
 from ovid_core.errors import ToolExecutionError
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.identifiers import ConversationId, RunId
@@ -30,6 +31,7 @@ def build_tool_context_from_pydantic[Deps](
         approved=ctx.tool_call_approved,
         approval_metadata=metadata,
         events=events,
+        script_call=current_code_parent.get() not in (None, ctx.tool_call_id),
     )
 
 

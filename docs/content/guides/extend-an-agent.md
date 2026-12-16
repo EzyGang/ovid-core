@@ -468,7 +468,7 @@ For stdio MCP, set `kind = "stdio"` with `command`, `args`, `cwd`, and `environm
 
 Use `include_tools` to keep the exposed surface narrow. Use `namespace` to prevent collisions with local tools.
 
-Set `exposure` to `'direct'`, `'deferred'` or `'hidden'`. A hidden server gives the agent no tools, but `inspect_mcp_server` can still check it.
+Set `exposure` to `'direct'`, `'deferred'`, `'code'` or `'hidden'`. A hidden server gives the agent no tools, but `inspect_mcp_server` can still check it. A `code` server gives its tools only to `run_code` scripts. See [Run tools from code](code-mode.md).
 
 For a hosted server that uses OAuth, set no `Authorization` header. Pass `mcp_token_stores` to `AgentFactory` and sign in once with `ovid_core.mcp.sign_in.create_mcp_sign_in_session`. A run with a server that needs sign-in starts without its tools and emits an `ovid.mcp_sign_in_required` event.
 

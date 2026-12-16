@@ -9,12 +9,14 @@ from pydantic_ai.models.test import TestModel
 from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.errors import ExtensionCollisionError
-from ovid_core.read import ReadArguments, ReadCapability, ReadTool, ResourceLimits, ResourceRouter
+from ovid_core.messages.content import BinaryContent
+from ovid_core.read import ReadArguments, ReadCapability, ReadTool, Resource, ResourceLimits, ResourceRouter
 from ovid_core.routing.models import ModelRef
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.skills import SkillLibraryConfig, SkillsCapability
 from ovid_core.tools import ToolPresentation
 from tests.support.agent_helpers import create_agent_factory
+from tests.support.code_mode_consumer import call_code, run_code_mode
 from tests.support.resource_consumer import (
     FakeScheme,
     HandlerCapability,

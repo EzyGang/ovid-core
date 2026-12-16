@@ -24,7 +24,7 @@ dependencies = [
     "genai-prices>=0.2.5,<0.4.0",
     "keyring>=25.6.0,<26.0.0",
     "packaging>=25.0,<27.0",
-    "pydantic-ai-harness[skills]>=0.81.0,<0.82.0",
+    "pydantic-ai-harness[codemode,skills]>=0.81.0,<0.82.0",
     "pydantic-ai-slim[anthropic,bedrock,bedrock-mantle,cohere,google,groq,huggingface,mcp,mistral,openai,openrouter,xai,zai]>=2.81.0,<3",
     "xxhash>=4.1.0,<5.0.0",
 ]

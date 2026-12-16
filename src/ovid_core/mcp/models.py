@@ -55,7 +55,7 @@ type MCPTransportConfig = Annotated[
     Field(discriminator='kind'),
 ]
 
-type MCPExposure = Literal['direct', 'deferred', 'hidden']
+type MCPExposure = Literal['direct', 'deferred', 'code', 'hidden']
 
 
 class MCPServerConfig(BaseModel):

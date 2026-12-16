@@ -36,6 +36,7 @@ class _ToolCallIntent(BaseModel):
     arguments: dict[str, JsonValue]
     effect: ToolEffect
     idempotency_key: str | None = None
+    parent_tool_call_id: str | None = None
     started_at: datetime
 
 

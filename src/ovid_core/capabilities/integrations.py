@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, PositiveFloat, PositiveInt, model_validator
 
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.models import BaseModel
@@ -91,6 +91,13 @@ class ToolSearchCapabilityConfig(BaseModel):
     max_results: int = Field(default=10, ge=1)
 
 
+class CodeModeCapabilityConfig(BaseModel):
+    kind: Literal['code_mode'] = 'code_mode'
+    max_tool_calls: PositiveInt = 100
+    max_duration_seconds: PositiveFloat = 30
+    max_memory_bytes: PositiveInt = 268_435_456
+
+
 class OpenAICompactionCapabilityConfig(BaseModel):
     kind: Literal['openai_compaction'] = 'openai_compaction'
     stateless: bool | None = None
@@ -130,6 +137,7 @@ type ProviderCapabilityConfig = Annotated[
     | ImageGenerationCapabilityConfig
     | XSearchCapabilityConfig
     | ToolSearchCapabilityConfig
+    | CodeModeCapabilityConfig
     | OpenAICompactionCapabilityConfig
     | AnthropicCompactionCapabilityConfig,
     Field(discriminator='kind'),

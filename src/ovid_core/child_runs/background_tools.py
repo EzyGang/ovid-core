@@ -28,6 +28,7 @@ class TaskCollectArgs(TaskIdArgs):
 
 
 class _BackgroundTool[Deps, Args: BaseModel](BaseTool[Deps, Args, ToolResult]):
+    scriptable = False
     result_type = ToolResult
 
     def __init__(self, background: BackgroundChildRuns) -> None:

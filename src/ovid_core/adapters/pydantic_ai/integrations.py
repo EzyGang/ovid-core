@@ -4,6 +4,7 @@ from typing import Any, cast
 from pydantic_ai.capabilities import AbstractCapability, ImageGeneration, Thinking, ToolSearch, XSearch
 from pydantic_core import to_jsonable_python
 
+from ovid_core.adapters.pydantic_ai._code_mode import CodeModeAdapter
 from ovid_core.adapters.pydantic_ai._deferred_tools import adapt_deferred_answer_capability
 from ovid_core.adapters.pydantic_ai.budget import adapt_request_budget_capability
 from ovid_core.adapters.pydantic_ai.capabilities import _unwrap_pydantic_ai_capability
@@ -20,6 +21,7 @@ from ovid_core.capabilities.deferred import DeferredToolAnswerCapability
 from ovid_core.capabilities.history import HistoryProcessorCapability
 from ovid_core.capabilities.integrations import (
     AnthropicCompactionCapabilityConfig,
+    CodeModeCapabilityConfig,
     ImageGenerationCapabilityConfig,
     OpenAICompactionCapabilityConfig,
     ProviderCapability,
@@ -93,6 +95,8 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
         )
     elif isinstance(config, ToolSearchCapabilityConfig):
         capability = ToolSearch(strategy=config.strategy, max_results=config.max_results)
+    elif isinstance(config, CodeModeCapabilityConfig):
+        capability = CodeModeAdapter[Any](config=config)
     elif isinstance(config, OpenAICompactionCapabilityConfig):
         capability = _build_openai_compaction(config)
     else:

@@ -189,6 +189,8 @@ def _filter_and_namespace(
         toolset = toolset.filtered(include_tool)
     if source.config.namespace is not None:
         toolset = toolset.prefixed(source.config.namespace)
+    if source.config.exposure == 'code':
+        toolset = toolset.with_metadata(ovid_mcp_exposure='code')
 
     return toolset
 

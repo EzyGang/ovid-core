@@ -102,6 +102,8 @@ Ovid Core never sends `metadata` to the model.
 In the plain presentation, the model receives the full structured result as JSON content, without notice lines.
 In both presentations, `metadata` holds the receipts of the editable lines under `observations`.
 Refer to [Restore observations after a restart](files.md#restore-observations-after-a-restart).
+A [`run_code` script](../guides/code-mode.md) call of `ast_grep` returns `AstSearchToolContent`, without Hashline tags, notice lines, or `metadata`.
+`ast_edit_preview` returns `AstRewritePreviewToolContent` in a script and in a direct call.
 
 ## Select workspace files
 

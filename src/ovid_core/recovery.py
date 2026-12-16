@@ -1,7 +1,14 @@
 from datetime import UTC, datetime
 from itertools import takewhile
 
-from ovid_core.journal import ConversationJournal, JournalEntry, JournalToolCall, RunEndedEntry, StepCommittedEntry
+from ovid_core.journal import (
+    ConversationJournal,
+    JournalEntry,
+    JournalToolCall,
+    RunEndedEntry,
+    StepCommittedEntry,
+    ToolSettledOutcome,
+)
 from ovid_core.messages.models import (
     AgentMessage,
     RetryPromptPart,
@@ -36,7 +43,7 @@ def close_orphaned_tool_calls(
         if isinstance(part, ToolReturnPart | RetryPromptPart)
     }
     orphans = tuple(
-        (owner, _build_recovery_return(part, intents.get(part.tool_call_id)))
+        (owner, _build_recovery_return(part, intents.get(part.tool_call_id), journal.tool_calls))
         for message in journal.messages
         for part in message.parts
         if isinstance(part, ToolCallPart) and part.tool_call_id not in answered and part.tool_call_id not in replayable
@@ -100,10 +107,23 @@ def _find_owner(
     return None
 
 
-def _build_recovery_return(call: ToolCallPart, intent: JournalToolCall | None) -> ToolReturnPart:
+def _build_recovery_return(
+    call: ToolCallPart,
+    intent: JournalToolCall | None,
+    tool_calls: tuple[JournalToolCall, ...],
+) -> ToolReturnPart:
     content = f'[Recovery: {call.tool_name} did not run.]'
     if intent is not None and intent.effect.kind != 'read':
         content = format_unknown_effect_text(call.tool_name)
+    states: dict[ToolSettledOutcome | None, str] = {'success': 'finished', 'failed': 'failed', 'retried': 'failed'}
+    # An inline approval runs a call again under the same ID, so the journal can hold two intents for one call.
+    nested = {
+        inner.tool_call_id: f'- {inner.tool_name}: {states.get(inner.outcome, "did not finish")}'
+        for inner in tool_calls
+        if inner.parent_tool_call_id == call.tool_call_id
+    }
+    if nested:
+        content = '\n'.join((content, 'Tool calls made before the process stopped:', *nested.values()))
 
     return ToolReturnPart(
         tool_name=call.tool_name,
