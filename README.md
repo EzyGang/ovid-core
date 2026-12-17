@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.14%2B-blue" alt="Python 3.14 or newer"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/version-0.2.0-indigo" alt="Version 0.2.0"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/version-0.3.0-indigo" alt="Version 0.3.0"></a>
   <a href="https://github.com/EzyGang/ovid-core/actions/workflows/ci.yml"><img src="https://github.com/EzyGang/ovid-core/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
