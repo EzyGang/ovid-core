@@ -9,7 +9,7 @@ Declare each capability profile the application uses:
 ```toml
 [project]
 dependencies = [
-  "ovid-native[ast,fff,files,search]>=0.2.0,<0.3.0",
+  "ovid-native[ast,fff,files,search]>=0.3.0,<0.4.0",
 ]
 ```
 
@@ -18,7 +18,7 @@ Use the aggregate profile when the application needs every shipped integration:
 ```toml
 [project]
 dependencies = [
-  "ovid-native[all]>=0.2.0,<0.3.0",
+  "ovid-native[all]>=0.3.0,<0.4.0",
 ]
 ```
 
