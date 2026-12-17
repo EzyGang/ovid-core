@@ -13,6 +13,7 @@ from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import to_json, to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import HOOK_APPROVAL_KEY
+from ovid_core.adapters.pydantic_ai._events import PydanticAIToolEvents
 from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
 from ovid_core.adapters.pydantic_ai._tool_execution import (
     convert_tool_result_from_pydantic,
@@ -36,6 +37,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
     """Run Ovid tool hooks around the execution of every tool: Ovid, MCP, and upstream tools.
 
     Agent hooks apply to every tool. Capability hooks apply only to the tools that the capability owns.
+    The agent hooks of a deferred capability apply only after the model loaded it, the same as its tools.
     """
 
     def __init__(
@@ -47,6 +49,11 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
     ) -> None:
         self.id = 'ovid_core.tool_hooks'
         self._hooks = hooks
+        self._agent_hooks = tuple(
+            (capability.id if capability.defer_loading else None, capability.contributions.agent_hooks)
+            for capability in capabilities
+            if capability.contributions.agent_hooks
+        )
         self._capability_hooks: dict[str | None, tuple[BaseToolHook[Deps], ...]] = {
             capability.id: capability.contributions.hooks for capability in capabilities
         }
@@ -64,7 +71,13 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         metadata = tool_def.metadata or {}
         owner = metadata.get('ovid_capability_id', tool_def.capability_id)
         capability_id = owner if isinstance(owner, str) else None
-        hooks = (*self._hooks, *self._capability_hooks.get(capability_id, ()))
+        agent_hooks = (
+            hook
+            for deferred_id, capability_hooks in self._agent_hooks
+            if deferred_id is None or deferred_id in ctx.loaded_capability_ids
+            for hook in capability_hooks
+        )
+        hooks = (*self._hooks, *agent_hooks, *self._capability_hooks.get(capability_id, ()))
         hooked = _HookedCall.start(ctx, call, tool_def, args, hooks, capability_id, self._retries) if hooks else None
         if hooked is None:
             return await handler(args)
@@ -123,7 +136,11 @@ class _HookedCall[Deps]:
             source='ovid' if ovid_tool is not None else 'mcp' if mcp else 'external',
         )
 
-        return cls(hooks, build_tool_context_from_pydantic(ctx, events=None), tool_call, tool, ovid_tool, retries)
+        events = PydanticAIToolEvents(
+            ctx=ctx, capability_id=capability_id, deferred_capability_id=tool_def.capability_id
+        )
+
+        return cls(hooks, build_tool_context_from_pydantic(ctx, events=events), tool_call, tool, ovid_tool, retries)
 
     async def run_before_hooks(
         self,

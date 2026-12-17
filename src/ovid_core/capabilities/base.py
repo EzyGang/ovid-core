@@ -43,6 +43,7 @@ class CapabilityContributions[Deps]:
     tools: tuple[BaseTool[Deps, Any, Any], ...] = ()
     toolsets: tuple[BaseToolset[Deps], ...] = ()
     hooks: tuple[BaseToolHook[Deps], ...] = ()
+    agent_hooks: tuple[BaseToolHook[Deps], ...] = ()
     model_settings: ModelSettingsSource[Deps] = CapabilityModelSettings()
     resource_schemes: tuple[SchemeHandler, ...] = ()
     content_formats: tuple[FormatHandler, ...] = ()

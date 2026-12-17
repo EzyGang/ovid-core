@@ -31,6 +31,22 @@ class DecisionHook[Deps](BaseToolHook[Deps]):
         return decision
 
 
+class EnqueueHook[Deps](BaseToolHook[Deps]):
+    """Enqueue `text` after each call, and record each `enqueue_id` that the context returns."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.enqueue_ids: list[str | None] = []
+
+    async def handle_after_tool(
+        self, context: ToolExecutionContext[Deps], call: ToolCall, result: ToolResult
+    ) -> ToolResult | None:
+        del call, result
+        self.enqueue_ids.append(context.enqueue(self.text, priority='asap'))
+
+        return None
+
+
 class ResultHook(BaseToolHook[AgentDependencies]):
     """Give each result to `rewrite`, and record each result that the hook receives."""
 

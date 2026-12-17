@@ -52,7 +52,8 @@ async def test_stream_partial_records_policy_timeout_and_completed_stream_has_no
         if len(calls) == 1:
             await asyncio.sleep(10)
 
-    slow = (await build_registration(stream, policy=AgentRunPolicy(timeout_seconds=0.1))).agent
+    # The second run must finish within the same limit, and a slow CI runner can pause it for a few tenths of a second.
+    slow = (await build_registration(stream, policy=AgentRunPolicy(timeout_seconds=1.0))).agent
     deps = AgentDependencies(prefix='partial')
 
     with pytest.raises(AgentTimeoutError):

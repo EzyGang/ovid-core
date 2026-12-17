@@ -154,7 +154,7 @@ def build_diagnostics[Deps, Output](
         )
         extensions.extend(
             AgentExtensionProvenance(kind='hook', id=type(hook).__qualname__, source=capability.id)
-            for hook in contributions.hooks
+            for hook in (*contributions.hooks, *contributions.agent_hooks)
         )
 
     extensions.extend(

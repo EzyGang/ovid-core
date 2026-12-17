@@ -161,6 +161,7 @@ For the opt-in contract, see [Capabilities from configuration](extensions.md#cap
 
 A plugin that ships a Pydantic AI capability wraps it with `wrap_pydantic_ai_capability()` before it registers it.
 The capability hooks in `CapabilityContributions.hooks` apply only to the tools of that capability.
+To see every tool call of the agent, the plugin capability puts its hooks in `CapabilityContributions.agent_hooks`.
 
 The registrar keeps all registrations in a buffer.
 The host commits the buffer only when `register` returns without an exception.

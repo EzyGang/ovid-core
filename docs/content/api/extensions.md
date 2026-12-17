@@ -453,7 +453,9 @@ The capability wraps the execution of each tool with `wrap_tool_execute`.
 `context` is the `ToolExecutionContext` of the call.
 The adapter builds it for every tool source.
 `context.approved` is `True` when the application approved the call.
-`context.events` is `None` in a hook, so `report_progress` and `emit` do nothing there.
+`context.events` is the same kind of `ToolEventSink` that the tool gets for the call.
+Thus a hook can call `report_progress`, `emit`, and `enqueue`, also for a nested call of a `run_code` script.
+`context.enqueue` returns `None` when no run receives the content.
 
 `call` is a `ToolCall` with these fields:
 
@@ -494,8 +496,11 @@ class TransferLimitHook(BaseToolHook[AppDeps]):
 ### Hook scope and order
 
 - Hooks in `AgentDefinition.hooks` apply to every tool.
+- Hooks in `CapabilityContributions.agent_hooks` apply to every tool. A plugin capability uses them to see every tool call, also when the capability has no tools.
 - Hooks in `CapabilityContributions.hooks` apply only to the tools of that capability.
-- A tool without a capability gets only the agent hooks.
+- A tool without a capability gets only the hooks that apply to every tool.
+
+The `agent_hooks` of a deferred capability apply only after the model loaded the capability, the same as its tools.
 
 The adapter finds the capability of a tool with these rules:
 
@@ -504,9 +509,11 @@ The adapter finds the capability of a tool with these rules:
 3. A tool from `AgentDefinition.toolsets` has no capability.
 
 A passthrough or MCP capability does not contribute Ovid hooks.
-Thus only the agent hooks run for its tools, and `call.capability_id` names the capability.
+Thus only the hooks that apply to every tool run for its tools, and `call.capability_id` names the capability.
 
-The agent hooks run first, and then the capability hooks.
+The hooks of `AgentDefinition.hooks` run first.
+Then the `agent_hooks` of each capability run, in the order of the capabilities.
+Then the `hooks` of the capability that owns the tool run.
 Each group runs in registration order, so the order of the hooks is deterministic.
 
 ### Decisions of `handle_before_tool`
@@ -609,6 +616,7 @@ type ModelSettingsSource[Deps] = CapabilityModelSettings | Callable[[RunContext[
 - `tools: tuple[BaseTool[Deps, Any, Any], ...] = ()`
 - `toolsets: tuple[BaseToolset[Deps], ...] = ()`
 - `hooks: tuple[BaseToolHook[Deps], ...] = ()`
+- `agent_hooks: tuple[BaseToolHook[Deps], ...] = ()`
 - `model_settings: ModelSettingsSource[Deps] = CapabilityModelSettings()`
 - `resource_schemes: tuple[SchemeHandler, ...] = ()`
 - `content_formats: tuple[FormatHandler, ...] = ()`
