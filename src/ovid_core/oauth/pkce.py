@@ -6,10 +6,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True, slots=True)
 class PkceSecrets:
-    """Hold the OAuth `state` and the PKCE verifier of one login.
-
-    The `state` is a separate random value and never the verifier.
-    """
+    """The `state` is a separate random value and never the verifier."""
 
     state: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
     code_verifier: str = field(default_factory=lambda: secrets.token_urlsafe(64), repr=False)

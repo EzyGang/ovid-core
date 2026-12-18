@@ -13,8 +13,6 @@ _PROMPT_CHARS = 200
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RecoveredChild:
-    """A background child that an earlier process started. Its journal gives its state and its output."""
-
     child_conversation_id: ConversationId
     parent_conversation_id: ConversationId
     parent_run_id: RunId | None
@@ -76,7 +74,6 @@ class RecoveredChild:
 async def load_recovered_children(
     history_store: ConversationStore, parent_conversation_id: ConversationId
 ) -> dict[ConversationId, RecoveredChild]:
-    """Read the background starts from the `task` results in the parent history."""
     children: dict[ConversationId, RecoveredChild] = {}
     for message in await history_store.load(parent_conversation_id):
         for part in message.parts:
@@ -96,7 +93,7 @@ async def load_recovered_children(
 
 
 def _get_state(journal: ConversationJournal) -> RunEndOutcome:
-    """The last journal outcome. An open run has no task in this process, so it is lost."""
+    """An open run has no task in this process, so it is lost."""
     return (journal.runs[-1].outcome if journal.runs else None) or 'lost'
 
 

@@ -102,7 +102,7 @@ class ChildReportQueued(BaseModel):
 
 
 class BackgroundChildRecord(BaseModel):
-    """A background child. A record that the service rebuilt after a restart has no start and end times."""
+    """A record that the service rebuilt after a restart has no start and end times."""
 
     child_conversation_id: ConversationId
     parent_conversation_id: ConversationId

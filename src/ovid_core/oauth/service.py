@@ -32,8 +32,6 @@ class OAuthServiceConfig(Protocol):
 
 
 class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
-    """Own the login, the token refresh, the logout and the HTTP client of one OAuth subscription."""
-
     _errors: ClassVar[OAuthErrors]
     _keyring_service: ClassVar[str]
 

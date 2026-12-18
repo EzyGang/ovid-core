@@ -64,8 +64,6 @@ def create_claude_code_authentication_flow(*, auth: ClaudeAuth) -> ClaudeAuthent
 
 
 class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](ABC):
-    """Show the login warning first, and start the login only after the user submits `accept`."""
-
     _manual_input: ClassVar[Literal['callback_url', 'authorization_code']]
 
     def __init__(self, *, auth: ClaudeAuth) -> None:

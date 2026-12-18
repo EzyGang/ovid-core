@@ -12,10 +12,10 @@ _logger = logging.getLogger(__name__)
 
 
 class _PendingQueues:
-    """Keep content for the next run of each conversation, at most 32 contents for each conversation.
+    """Steer content and background child reports share one queue and one limit.
 
-    Steer content and background child reports share one queue and one limit. Each entry keeps its kind, because a
-    `continue_pending` run sends only the reports and the steer content waits for the next prompt.
+    Each entry keeps its kind, because a `continue_pending` run sends only the reports and the steer content waits
+    for the next prompt.
     """
 
     def __init__(self) -> None:
@@ -28,7 +28,7 @@ class _PendingQueues:
         queue.append((content, is_report))
 
     def add_report(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
-        """Keep a report of a background child. A full queue drops it, and the child state still shows the end."""
+        """A full queue drops the report, but the child state still shows the end."""
         try:
             self.add(conversation_id, content, is_report=True)
         except _SteerQueueFullError:
@@ -56,10 +56,7 @@ class _PendingQueues:
         return reports
 
     def forget_sent(self, conversation_id: ConversationId, pending: PendingContent | None) -> None:
-        """Remove the content that a model request carried. Content that arrived during the run stays queued.
-
-        The conversation lock keeps other runs from changing the queue during the run, so the run carried a prefix.
-        """
+        """The conversation lock stops other runs from changing the queue, so the run carried a prefix."""
         if pending is None or not pending.sent:
             return
 

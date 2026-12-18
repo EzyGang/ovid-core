@@ -71,11 +71,6 @@ async def wait_for_event(events: AsyncIterator[CapabilityEvent | ApplicationEven
 
 
 class ChildModel:
-    """Call the given tools on the first request, then answer `child <answer>` in two text deltas.
-
-    A stalling child sends the first delta, sets `stalled` and waits until the test sets `release`.
-    """
-
     def __init__(
         self, *calls: Call, stall: bool = False, pause: float = 0, answer: str = 'answer', holds: tuple[str, ...] = ()
     ) -> None:
@@ -117,8 +112,6 @@ class ChildModel:
 
 
 class StepModel:
-    """Call the tools of the next step on each request. A step that is an event waits for it, then answers text."""
-
     def __init__(self, *steps: tuple[Call, ...] | asyncio.Event) -> None:
         self.steps = list(steps)
         self.requests: list[list[ModelMessage]] = []

@@ -55,8 +55,6 @@ def build_bootstrap_payload() -> dict[str, JsonValue]:
 
 @dataclass
 class FakeClaudeServer:
-    """Answer the Claude token, refresh and bootstrap endpoints, and record each request."""
-
     token: Responder = field(default=lambda _: httpx2.Response(200, json=build_token_payload()))
     refresh: Responder = field(default=lambda _: httpx2.Response(200, json=build_token_payload(suffix='refreshed')))
     bootstrap: Responder = field(default=lambda _: httpx2.Response(200, json=build_bootstrap_payload()))

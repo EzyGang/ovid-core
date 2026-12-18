@@ -47,7 +47,6 @@ async def deliver_callback(
     redirect_uri: str,
     errors: OAuthErrors,
 ) -> httpx2.Response:
-    """Send a pasted callback URL to the local callback server of the pending login."""
     parse_redirect_url(callback_url, redirect_uri=redirect_uri, errors=errors)
 
     return await http_client.get(callback_url)

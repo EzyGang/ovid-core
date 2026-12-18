@@ -46,8 +46,6 @@ async def _authorize(context: RequestContext, resource_id: str) -> Authorization
 
 
 class _Stdio:
-    """Serve one stdio connection of a server with background children, and keep the frames that it wrote."""
-
     def __init__(self, parent: StepModel, child: ChildModel) -> None:
         self.parent, self.child = parent, child
         self.store = TranscriptStore()

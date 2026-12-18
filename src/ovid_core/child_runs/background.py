@@ -75,7 +75,6 @@ class BackgroundChildRuns:
         prompt: str,
         running: asyncio.Semaphore,
     ) -> ChildRunStarted:
-        """Start the child in its own task, and announce it in the stream of the parent run."""
         parent = context.run.conversation_id
         child = BackgroundChild(
             context,
@@ -104,10 +103,6 @@ class BackgroundChildRuns:
         return started
 
     def _admit(self, parent: ConversationId, profile: ChildProfile[Any]) -> UsageTracker:
-        """Refuse a start above the limits, or return the child tracker.
-
-        The child tracker keeps the profile limits, and it forwards each delta to the conversation tracker.
-        """
         if self._closed:
             raise ToolExecutionError('Background tasks are closed.')
         active = sum(child.active for child in self._children.values() if child.parent_conversation_id == parent)
@@ -135,7 +130,6 @@ class BackgroundChildRuns:
             await self._reports.send(group, child)
 
     async def list_records(self, parent_conversation_id: ConversationId) -> tuple[BackgroundChildRecord, ...]:
-        """Return the children in start order. The first call for a conversation rebuilds the earlier children."""
         store = self._store_for(parent_conversation_id)
 
         return tuple(
@@ -152,7 +146,6 @@ class BackgroundChildRuns:
         *,
         wait_seconds: float = 0,
     ) -> ChildRunResult | None:
-        """Return the output of an ended child, or `None` when the child does not end within `wait_seconds`."""
         known = await self._list_known_children(parent_conversation_id)
         child = next((child for child in known if child.child_conversation_id == child_conversation_id), None)
         if child is None:
@@ -175,7 +168,7 @@ class BackgroundChildRuns:
         return [self._children.get(key) or recovered[key] for key in dict.fromkeys((*recovered, *started))]
 
     async def cancel(self, child_conversation_id: ConversationId) -> bool:
-        """Cancel an active child of this process, and wait until its partial commit ends."""
+        """Only a child of this process can be cancelled."""
         child = self._children.get(child_conversation_id)
         if child is None or not child.active:
             return False
@@ -200,7 +193,6 @@ class BackgroundChildRuns:
         await asyncio.gather(*tasks)
 
     def answer(self, child_conversation_id: ConversationId, *, approved: bool) -> None:
-        """Answer the whole batch of pending calls of a child that waits for an approval."""
         child = self._children.get(child_conversation_id)
         if child is None or child.answer is None:
             raise BackgroundChildError(f'Background task {child_conversation_id} does not wait for an answer')
@@ -208,7 +200,7 @@ class BackgroundChildRuns:
         child.answer.set_result(approved)
 
     async def aclose(self) -> None:
-        """Refuse new starts, cancel the children, and wait for their partial commits within the grace time."""
+        """Partial commits of the cancelled children get only the grace time."""
         self._closed = True
         self._reports.close()
         children = tuple(child for child in self._children.values() if child.active)

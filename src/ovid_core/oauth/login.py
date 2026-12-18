@@ -47,8 +47,6 @@ class OAuthLogin(ABC):
 
 
 class CodeLogin[Tokens: BaseModel](OAuthLogin):
-    """Wait for one authorization code, exchange it for tokens and save them."""
-
     def __init__(
         self,
         *,
@@ -103,8 +101,6 @@ class CodeLogin[Tokens: BaseModel](OAuthLogin):
 
 
 class BrowserLogin[Tokens: BaseModel](CodeLogin[Tokens]):
-    """Receive the authorization code through a local callback server."""
-
     def __init__(
         self,
         *,

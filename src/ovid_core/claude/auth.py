@@ -85,7 +85,6 @@ class ClaudeCodeLogin(CodeLogin[ClaudeTokens]):
         )
 
     async def submit(self, value: str) -> None:
-        """Accept a redirect URL, a `code#state` value, a `code=` query or a bare code."""
         if self._finished:
             raise CLAUDE_ERRORS('login is not pending')
         code, state = _parse_pasted_code(value)
