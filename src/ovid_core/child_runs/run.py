@@ -31,8 +31,6 @@ _FORWARDED = (ToolCallEvent, ToolResultEvent, ToolDeferredEvent, UsageUpdateEven
 
 
 class ChildRun[Deps]:
-    """One child conversation. `forward` receives the child tool, usage and retry events."""
-
     def __init__(
         self,
         deps: Deps,
@@ -81,7 +79,6 @@ class ChildRun[Deps]:
     async def run_until_approval(
         self, prompt: str | None, resume: DeferredToolResume | None
     ) -> DeferredToolRequests | str:
-        """A child pending call that only the application could answer gets a failed answer at once."""
         ended = await self.stream(prompt, resume)
         while isinstance(ended, DeferredToolRequests) and all(call.kind != 'approval' for call in ended.calls):
             self.run_id = RunId.new()
@@ -92,7 +89,6 @@ class ChildRun[Deps]:
     async def resolve_outcome(
         self, segment: Awaitable[DeferredToolRequests | str]
     ) -> tuple[RunEndOutcome, str] | DeferredToolRequests:
-        """Return the outcome and the output, or the pending calls that wait for an approval."""
         try:
             ended = await segment
         except TimeoutError:

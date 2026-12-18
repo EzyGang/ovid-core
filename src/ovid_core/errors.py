@@ -63,7 +63,7 @@ class ClaudeAuthError(AuthenticationError):
 
 
 class ClaudeLoginRejectedError(ClaudeAuthError):
-    """Report a Claude login that the user or the authorization server rejected."""
+    pass
 
 
 class ProviderError(OvidCoreError):

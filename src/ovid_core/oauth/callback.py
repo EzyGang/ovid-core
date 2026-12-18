@@ -28,8 +28,6 @@ class CodeSubmission:
 
 
 class CodeSubmissions:
-    """Deliver authorization codes to a waiting login and report the result to each sender."""
-
     def __init__(self, *, errors: OAuthErrors) -> None:
         self._errors = errors
         self._submissions: asyncio.Queue[CodeSubmission | AuthenticationError] = asyncio.Queue()

@@ -32,8 +32,6 @@ _USER_DENIAL = 'The user denied this call.'
 
 
 class BackgroundChild[Deps]:
-    """A background child of this process. One task runs it until it ends, and waits while it waits for an answer."""
-
     def __init__(
         self,
         context: ToolExecutionContext[Deps],
@@ -78,7 +76,6 @@ class BackgroundChild[Deps]:
         return self.state in ('running', 'deferred')
 
     async def drive(self, running: asyncio.Semaphore) -> None:
-        """Run the child until it ends. A cancellation ends the child with `cancelled`."""
         began = monotonic()
         try:
             self.outcome, self.output = await self._run_to_outcome(running)
@@ -113,7 +110,6 @@ class BackgroundChild[Deps]:
     async def _run_segment(
         self, running: asyncio.Semaphore, prompt: str | None, resume: DeferredToolResume | None
     ) -> DeferredToolRequests | str:
-        """Hold a running slot for one part of the run. The timeout counts only the time in this state."""
         async with running:
             began = monotonic()
             try:

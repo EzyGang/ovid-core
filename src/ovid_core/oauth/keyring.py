@@ -23,10 +23,7 @@ _RECORD_ADAPTER = TypeAdapter(dict[str, JsonValue])
 
 
 class KeyringTokenStore[Tokens: BaseModel]:
-    """Store tokens with a revision in one system keyring record under a process-shared file lock.
-
-    A record without a `revision` key is a flat token record with revision zero.
-    """
+    """A record without a `revision` key is a flat token record with revision zero."""
 
     def __init__(self, *, token_type: type[Tokens], service: str, account: str, errors: OAuthErrors) -> None:
         self._token_type = token_type

@@ -47,11 +47,7 @@ def _build_stainless_headers() -> dict[str, str]:
 
 
 class ClaudeCodeIdentity:
-    """Request parts that present a Claude subscription request as a Claude Code request.
-
-    One instance keeps the adopted Claude Code version for the life of the process.
-    Pass a stored `install_id`, because a new ID changes `device_id` in `metadata.user_id`.
-    """
+    """Pass a stored `install_id`, because a new ID changes `device_id` in `metadata.user_id`."""
 
     def __init__(self, *, install_id: str | None = None) -> None:
         self._install_id = install_id or str(uuid4())

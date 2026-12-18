@@ -196,7 +196,6 @@ class _ActiveRuns:
         return _build_continued_prompt(self._pending.pop_reports(conversation_id))
 
     async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
-        """Send the content to the active run of the conversation, or keep it for the next run of the conversation."""
         stream = next(
             (run.stream for run in self._runs.values() if run.conversation_id == conversation_id and run.stream),
             None,

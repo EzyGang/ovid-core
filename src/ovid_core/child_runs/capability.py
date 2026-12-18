@@ -26,8 +26,6 @@ _BACKGROUND_INSTRUCTIONS = (
 
 
 class _TaskToolset[Deps](BaseToolset[Deps]):
-    """The tools for background tasks exist only in the top-level run."""
-
     id = 'child_runs'
 
     def __init__(self, tools: tuple[BaseTool[Deps, Any, Any], ...], max_depth: int) -> None:
@@ -45,11 +43,6 @@ class _TaskToolset[Deps](BaseToolset[Deps]):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ChildRunCapability[Deps](BaseCapability[Deps]):
-    """`store_for` returns the store of the child conversations of one parent conversation.
-
-    With `background`, the `task` tool can start background children, and the background task tools exist.
-    """
-
     id: str = field(default='child_runs', init=False)
     description: str = field(default='Child agent runs for self-contained tasks', init=False)
     defer_loading: bool = field(default=False, init=False)
