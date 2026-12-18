@@ -26,14 +26,14 @@ Import from `ovid_core.server.models`.
 - `answers`: a non-empty object that maps a pending tool call ID to an answer, or `null`.
 - `conversation_id`: optional.
 - `resume`: `true` to continue an interrupted run. The default is `false`.
-- `continue_pending`: `true` to send the pending background child reports of the conversation as the only new input. The default is `false`.
+- `continue_pending`: `true` to send the pending reports of the conversation as the only new input. The default is `false`.
 - `client_request_id`: an optional key from 1 to 128 characters. A client sends the same key again when it retries the same request. [Client request IDs](#client-request-ids) describes the check.
 
 A request needs a `prompt`, `answers`, or both, unless it sets `resume` or `continue_pending`.
 A request with `resume` or `continue_pending` cannot contain other run input.
 A request with `answers`, `resume`, or `continue_pending` needs a `conversation_id`.
 A `continue_pending` request on a conversation without pending reports gets `nothing_pending`, and no run starts.
-[Background child runs](child_runs.md#background-child-runs) describes the reports that use `continue_pending`.
+[Report sources](#report-sources) describes the reports that use `continue_pending`.
 [Deferred tool calls](#deferred-tool-calls) describes the answers.
 [Resume](#resume) describes `resume`.
 [User content items](runtime.md#user-content-items) lists each item and its JSON fields.
@@ -260,7 +260,7 @@ The run stream then emits a `messages_enqueued` event with the same `enqueue_id`
 For a run that ended, the server keeps the content for the next run of the conversation and returns `queued=True`:
 
 - The server remembers the last 1024 runs that ended.
-- Each conversation keeps at most 32 pending contents. Steer contents and background child reports share this limit. Another steer request gets `steer_queue_full`.
+- Each conversation keeps at most 32 pending contents. Steer contents and reports share this limit. Another steer request gets `steer_queue_full`.
 - The next run of the conversation that does not set `continue_pending`, on any connection, puts all pending contents into its first model request, before the prompt, in arrival order.
 - A `continue_pending` run sends only the pending reports. It removes them from the queue when it starts. The steer contents stay queued, in order, for the next run that does not set `continue_pending`.
 - The journal records them in that request. `steer` and `follow_up` contents are delivered in the same way.
@@ -560,7 +560,7 @@ server = create_stdio_server(
     store=None,
     startup=None,
     shutdown=None,
-    background=None,
+    report_sources=(),
     events=None,
 )
 await server.run()
@@ -607,8 +607,26 @@ events.publish(ApplicationEvent(event='build.status', payload={'text': 'passed'}
 - A subscription has no size limit, so each subscriber must read its events.
 - `ApplicationEvent` has `kind='application_event'`, a non-empty `event` name and a JSON `payload`. It has no `run_id`, `conversation_id` or `sequence`.
 - `BackgroundChildRuns` publishes the events of [background child runs](child_runs.md#events) to the hub that it gets.
-- `background` gives the server the `BackgroundChildRuns` service whose reports the server delivers. It does not select the events that the server writes.
+- `report_sources` gives the server the services whose reports the server delivers. It does not select the events that the server writes.
 - The native HTTP server and the AG-UI app do not use the hub.
+
+### Report sources
+
+Import `ReportDelivery`, `ReportSink` and `ReportSource` from `ovid_core.reports`.
+A report source is a service that sends text reports into a conversation, for example `BackgroundChildRuns`.
+
+```python
+class ReportSource(Protocol):
+    def bind_report(self, report: ReportSink) -> None: ...
+```
+
+- `create_stdio_server(report_sources=...)` takes a sequence of sources. The default is `()`.
+- The server calls `bind_report` once on each source when the server is created. The sink that it gives delivers into the run queue of the server.
+- A `ReportSink` is an async callable with the arguments `conversation_id` and `content`. It returns a `ReportDelivery`.
+- `delivered`: an active run of the conversation got the report as a follow-up.
+- `queued`: no run of the conversation was active, so the report waits in the pending queue. A `continue_pending` request sends it.
+- `dropped`: the pending queue of the conversation was full, so the report is lost.
+- [Background child runs](child_runs.md#background-child-runs) describes the reports of `BackgroundChildRuns`.
 
 ### Stdio request models
 

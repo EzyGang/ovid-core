@@ -10,8 +10,9 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 
 from ovid_core import AgentDefinition, AgentRunPolicy, AgentUsageLimits, OvidAgent
 from ovid_core.capabilities import BaseCapability
-from ovid_core.child_runs import BackgroundChildRuns, ChildProfile, ChildReport, ChildRunCapability, ChildRunMetadata
+from ovid_core.child_runs import BackgroundChildRuns, ChildProfile, ChildRunCapability, ChildRunMetadata
 from ovid_core.persistence import InMemoryConversationStore
+from ovid_core.reports import ReportSink
 from ovid_core.routing import ModelRef
 from ovid_core.runs import RunCoordinator
 from ovid_core.runtime import AgentEvent, ConversationId, DeferredRunResult, RunResult
@@ -149,7 +150,7 @@ def create_background_runs(
     store: InMemoryConversationStore,
     *,
     events: ServerEventHub | None = None,
-    report: ChildReport | None = None,
+    report: ReportSink | None = None,
     max_background: int = 4,
     background_limits: AgentUsageLimits | None = None,
     sibling_wait_seconds: float = 1.0,

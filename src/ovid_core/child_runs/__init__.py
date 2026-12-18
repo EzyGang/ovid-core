@@ -8,8 +8,6 @@ from ovid_core.child_runs.models import BackgroundTaskArgs as BackgroundTaskArgs
 from ovid_core.child_runs.models import ChildApproval as ChildApproval
 from ovid_core.child_runs.models import ChildPendingCall as ChildPendingCall
 from ovid_core.child_runs.models import ChildProfile as ChildProfile
-from ovid_core.child_runs.models import ChildReport as ChildReport
-from ovid_core.child_runs.models import ChildReportDelivery as ChildReportDelivery
 from ovid_core.child_runs.models import ChildReportQueued as ChildReportQueued
 from ovid_core.child_runs.models import ChildRunFinished as ChildRunFinished
 from ovid_core.child_runs.models import ChildRunMetadata as ChildRunMetadata

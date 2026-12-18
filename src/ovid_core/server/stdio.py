@@ -3,8 +3,8 @@ import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
-from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.persistence import ConversationStore, ConversationTreeStore
+from ovid_core.reports import ReportSource
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, LifecycleCallback
 from ovid_core.server.conversation_tree import _TREE_COMMANDS
@@ -30,7 +30,7 @@ class StdioAgentServer:
         store: ConversationStore | None,
         startup: LifecycleCallback | None,
         shutdown: LifecycleCallback | None,
-        background: BackgroundChildRuns | None,
+        report_sources: Sequence[ReportSource],
         events: ServerEventHub | None = None,
     ) -> None:
         self._agents = agents if isinstance(agents, AgentRegistry) else tuple(agents)
@@ -42,8 +42,8 @@ class StdioAgentServer:
         self._startup = startup
         self._shutdown = shutdown
         self._events = events
-        if background is not None:
-            background.bind_report(self._runtime.runs.follow_up_conversation)
+        for source in report_sources:
+            source.bind_report(self._runtime.runs.follow_up_conversation)
 
     async def run(self) -> None:
         await self._serve(reader=_read_stdin, writer=_write_stdout)
@@ -92,7 +92,7 @@ def create_stdio_server(
     store: ConversationStore | None = None,
     startup: LifecycleCallback | None = None,
     shutdown: LifecycleCallback | None = None,
-    background: BackgroundChildRuns | None = None,
+    report_sources: Sequence[ReportSource] = (),
     events: ServerEventHub | None = None,
 ) -> StdioAgentServer:
     return StdioAgentServer(
@@ -103,7 +103,7 @@ def create_stdio_server(
         store=store,
         startup=startup,
         shutdown=shutdown,
-        background=background,
+        report_sources=report_sources,
         events=events,
     )
 

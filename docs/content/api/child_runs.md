@@ -153,7 +153,9 @@ background = BackgroundChildRuns(
     background_limits=AgentUsageLimits(requests=200),
     shutdown_grace_seconds=3,
 )
-server = create_stdio_server(agents=agents, authorize=authorize, store=store, background=background, events=events)
+server = create_stdio_server(
+    agents=agents, authorize=authorize, store=store, report_sources=(background,), events=events
+)
 ```
 
 | Method | Effect |

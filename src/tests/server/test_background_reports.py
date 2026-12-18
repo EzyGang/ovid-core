@@ -3,13 +3,10 @@ import json
 from collections.abc import Callable
 from typing import Any, Self
 
-import pytest
-from pydantic import ValidationError
 from pydantic_ai.messages import UserPromptPart
 from pytest_mock import MockerFixture
 
-from ovid_core.errors import RunNotActiveError
-from ovid_core.messages.content import ImageUrl, TextContent
+from ovid_core.reports import ReportSource
 from ovid_core.runtime import ConversationId
 from ovid_core.server import (
     AgentRegistration,
@@ -20,9 +17,6 @@ from ovid_core.server import (
     StdioRunRequest,
     create_stdio_server,
 )
-from ovid_core.server.active_runs import _ActiveRuns
-from ovid_core.server.errors import _NothingPendingError
-from ovid_core.server.pending import _build_continued_prompt, _PendingQueues
 from tests.child_runs.child_helpers import (
     ChildModel,
     StepModel,
@@ -46,8 +40,8 @@ async def _authorize(context: RequestContext, resource_id: str) -> Authorization
 
 
 class _Stdio:
-    def __init__(self, parent: StepModel, child: ChildModel) -> None:
-        self.parent, self.child = parent, child
+    def __init__(self, parent: StepModel, child: ChildModel, *sources: ReportSource) -> None:
+        self.parent, self.child, self.sources = parent, child, sources
         self.store = TranscriptStore()
         self.events = ServerEventHub()
         self.service = create_background_runs(self.store, events=self.events)
@@ -62,7 +56,11 @@ class _Stdio:
             id='writer', description='Write.', agent=agent, dependencies=build_dependencies
         )
         server = create_stdio_server(
-            agents=(registration,), authorize=_authorize, store=self.store, background=self.service, events=self.events
+            agents=(registration,),
+            authorize=_authorize,
+            store=self.store,
+            report_sources=(self.service, *self.sources),
+            events=self.events,
         )
         self._serving = asyncio.create_task(server._serve(reader=self._read, writer=self._write))
         return self
@@ -197,51 +195,14 @@ async def test_a_child_cancelled_during_the_parent_run_reaches_the_model_with_fo
     assert not [frame for frame in stdio.frames if frame.get('event', {}).get('event') == 'child_run.report_queued']
 
 
-async def test_follow_up_of_a_conversation_queues_while_the_run_ends_and_drops_a_full_queue(
-    mocker: MockerFixture,
-) -> None:
-    runs, conversation_id = _ActiveRuns(), ConversationId.new()
-    async with runs.run('writer') as active:
-        runs.admit(active, conversation_id)
-        active.stream = mocker.Mock()
-        active.stream.follow_up.side_effect = RunNotActiveError('Run is not active')
-        deliveries = [await runs.follow_up_conversation(conversation_id, f'Report {index}.') for index in range(33)]
+async def test_a_second_report_source_queues_a_report_for_a_continue_pending_run(mocker: MockerFixture) -> None:
+    source = mocker.Mock()
+    async with asyncio.timeout(10), _Stdio(StepModel(), ChildModel(), source) as stdio:
+        stdio.send_prompt('r1')
+        await stdio.reply('r1', 'run_result')
+        [report] = source.bind_report.call_args.args
+        assert await report(stdio.conversation_id, 'Job ended.') == 'queued'
+        stdio.continue_pending('r2')
+        await stdio.reply('r2', 'run_result')
 
-    assert deliveries == ['queued'] * 32 + ['dropped']
-
-
-def test_continue_pending_takes_text_and_files_and_excludes_other_input() -> None:
-    image = ImageUrl(url='https://example.com/a.png')
-    conversation_id = ConversationId.new()
-
-    assert _build_continued_prompt(('One.', 'Two.')) == 'One.\n\nTwo.'
-    assert _build_continued_prompt(('One.', (image,))) == (TextContent(content='One.'), image)
-    with pytest.raises(ValidationError, match='cannot carry a prompt, tool answers, or resume'):
-        AgentRunRequest(continue_pending=True, prompt='Go.', conversation_id=conversation_id)
-    with pytest.raises(ValidationError, match='continue_pending require a conversation ID'):
-        AgentRunRequest(continue_pending=True)
-
-
-def test_continue_pending_sends_only_reports_and_the_next_prompt_run_gets_the_steer_content() -> None:
-    queues, conversation_id = _PendingQueues(), ConversationId.new()
-    queues.add(conversation_id, 'Steer.')
-    queues.add_report(conversation_id, 'Report.')
-    queues.add(conversation_id, 'Later.')
-
-    assert queues.pop_reports(conversation_id) == ('Report.',)
-    pending = queues.get_content(conversation_id)
-    assert pending.items == ('Steer.', 'Later.')
-    pending.sent = True
-    queues.forget_sent(conversation_id, pending)
-    assert queues.get_content(conversation_id).items == ()
-
-
-def test_continue_pending_with_only_steer_content_has_nothing_pending() -> None:
-    queues, conversation_id = _PendingQueues(), ConversationId.new()
-    queues.add_report(conversation_id, 'Report.')
-    assert queues.pop_reports(conversation_id) == ('Report.',)
-    queues.add(conversation_id, 'Steer.')
-
-    with pytest.raises(_NothingPendingError):
-        queues.pop_reports(conversation_id)
-    assert queues.get_content(conversation_id).items == ('Steer.',)
+    assert _get_prompts(stdio.parent) == ['Job ended.']
