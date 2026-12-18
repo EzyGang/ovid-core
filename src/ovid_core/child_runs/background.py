@@ -10,7 +10,6 @@ from ovid_core.child_runs.background_reports import BackgroundReports, ReportGro
 from ovid_core.child_runs.models import (
     BackgroundChildRecord,
     ChildProfile,
-    ChildReport,
     ChildRunResult,
     ChildRunStarted,
     ChildRunStore,
@@ -20,6 +19,7 @@ from ovid_core.child_runs.run import in_background_child
 from ovid_core.errors import OvidCoreError, ToolExecutionError, UsageLimitError
 from ovid_core.persistence import ConversationStore
 from ovid_core.policy import AgentUsageLimits
+from ovid_core.reports import ReportSink
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.tools.base import ToolExecutionContext
 from ovid_core.usage.tracking import UsageTracker
@@ -42,7 +42,7 @@ class BackgroundChildRuns:
         history_store: ConversationStore,
         store_for: Callable[[ConversationId], ChildRunStore],
         events: ServerEventHub,
-        report: ChildReport | None = None,
+        report: ReportSink | None = None,
         max_background: PositiveInt = 4,
         background_limits: AgentUsageLimits | None = None,
         shutdown_grace_seconds: float,
@@ -59,7 +59,7 @@ class BackgroundChildRuns:
         self._trackers: dict[ConversationId, UsageTracker] = {}
         self._closed = False
 
-    def bind_report(self, report: ChildReport) -> None:
+    def bind_report(self, report: ReportSink) -> None:
         self._reports.report = report
 
     def is_active(self, child_conversation_id: ConversationId) -> bool:

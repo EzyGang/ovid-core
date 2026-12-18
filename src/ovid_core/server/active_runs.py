@@ -7,9 +7,9 @@ from functools import partial
 from typing import Any, cast
 
 from ovid_core.agent_runtime import AgentStream, PendingContent
-from ovid_core.child_runs.models import ChildReportDelivery
 from ovid_core.errors import RunNotActiveError
 from ovid_core.messages.content import UserContent
+from ovid_core.reports import ReportDelivery
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.contracts import AuthorizationResult
 from ovid_core.server.errors import _ConversationBusyError
@@ -195,7 +195,7 @@ class _ActiveRuns:
         """Give a `continue_pending` run only the queued reports. Steer content waits for the next prompt run."""
         return _build_continued_prompt(self._pending.pop_reports(conversation_id))
 
-    async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
+    async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ReportDelivery:
         stream = next(
             (run.stream for run in self._runs.values() if run.conversation_id == conversation_id and run.stream),
             None,

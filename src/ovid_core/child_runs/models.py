@@ -1,4 +1,3 @@
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -17,8 +16,6 @@ from ovid_core.usage.models import Usage
 
 type ChildRunOutcome = RunEndOutcome | Literal['started']
 type BackgroundChildState = Literal['running'] | RunEndOutcome
-type ChildReportDelivery = Literal['delivered', 'queued', 'dropped']
-type ChildReport = Callable[[ConversationId, str], Awaitable[ChildReportDelivery]]
 
 
 class ChildRunStore(ConversationJournalStore, DeferredToolRequestStore, Protocol):

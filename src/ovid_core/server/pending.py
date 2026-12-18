@@ -1,8 +1,8 @@
 import logging
 
 from ovid_core.agent_runtime import PendingContent
-from ovid_core.child_runs.models import ChildReportDelivery
 from ovid_core.messages.content import TextContent, UserContent
+from ovid_core.reports import ReportDelivery
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.server.errors import _NothingPendingError, _SteerQueueFullError
 from ovid_core.server.models import RequestContent
@@ -12,7 +12,7 @@ _logger = logging.getLogger(__name__)
 
 
 class _PendingQueues:
-    """Steer content and background child reports share one queue and one limit.
+    """Steer content and reports share one queue and one limit.
 
     Each entry keeps its kind, because a `continue_pending` run sends only the reports and the steer content waits
     for the next prompt.
@@ -27,8 +27,8 @@ class _PendingQueues:
             raise _SteerQueueFullError
         queue.append((content, is_report))
 
-    def add_report(self, conversation_id: ConversationId, content: str) -> ChildReportDelivery:
-        """A full queue drops the report, but the child state still shows the end."""
+    def add_report(self, conversation_id: ConversationId, content: str) -> ReportDelivery:
+        """A full queue drops the report, but the source keeps its own state."""
         try:
             self.add(conversation_id, content, is_report=True)
         except _SteerQueueFullError:

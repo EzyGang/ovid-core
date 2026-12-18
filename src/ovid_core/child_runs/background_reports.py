@@ -3,7 +3,8 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from ovid_core.child_runs.background_child import BackgroundChild, build_joined_report
-from ovid_core.child_runs.models import ChildReport, ChildReportQueued
+from ovid_core.child_runs.models import ChildReportQueued
+from ovid_core.reports import ReportSink
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 
@@ -19,7 +20,7 @@ class BackgroundReports:
     """The parallel `task` calls of one model response share a run step, so the parent run ID and the step identify the
     children that report together."""
 
-    def __init__(self, *, events: ServerEventHub, report: ChildReport | None, sibling_wait_seconds: float) -> None:
+    def __init__(self, *, events: ServerEventHub, report: ReportSink | None, sibling_wait_seconds: float) -> None:
         self.report = report
         self._events = events
         self._sibling_wait_seconds = sibling_wait_seconds
