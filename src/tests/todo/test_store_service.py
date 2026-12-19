@@ -131,6 +131,49 @@ async def test_service_checks_explicit_revision_and_never_retries_conflicts(mock
     assert store.load.await_count == 2
 
 
+async def test_service_applies_concurrent_calls_of_one_conversation_in_order(mocker: MockerFixture) -> None:
+    store = InMemoryTodoStore()
+    load = store.load
+
+    async def load_then_yield(conversation_id: ConversationId) -> TodoState | None:
+        state = await load(conversation_id)
+        await asyncio.sleep(0)
+        return state
+
+    mocker.patch.object(store, 'load', side_effect=load_then_yield)
+    save = mocker.spy(store, 'save')
+    service = TodoService(store=store)
+    conversation_id = ConversationId.new()
+    await service.apply(conversation_id, TodoArgs(op='init', phase='Plan', items=('One', 'Two', 'Three')))
+
+    await asyncio.gather(
+        *(service.apply(conversation_id, TodoArgs(op='done', task=task)) for task in ('One', 'Two', 'Three'))
+    )
+
+    state = await service.view(conversation_id)
+    assert [task.status for task in state.phases[0].tasks] == [TodoStatus.COMPLETED] * 3
+    assert save.await_count == 4
+
+
+async def test_service_retries_a_conflict_without_caller_revision(mocker: MockerFixture) -> None:
+    store = create_store_double(mocker)
+    conversation_id = ConversationId.new()
+    loaded = TodoState(phases=(TodoPhase(name='Plan'),), revision='current')
+    committed = TodoState(revision='new')
+    store.load.return_value = loaded
+    store.save.side_effect = (TodoConflictError('backend conflict'), committed)
+    service = TodoService(store=store)
+
+    assert await service.apply(conversation_id, TodoArgs(op='rm')) is committed
+    assert store.load.await_count == 2
+
+    store.save.reset_mock()
+    store.save.side_effect = TodoConflictError('backend conflict')
+    with pytest.raises(TodoConflictError, match='backend conflict'):
+        await service.apply(conversation_id, TodoArgs(op='rm'))
+    assert store.save.await_count == 4
+
+
 async def test_service_view_operation_never_saves_and_store_errors_propagate(mocker: MockerFixture) -> None:
     store = create_store_double(mocker)
     conversation_id = ConversationId.new()

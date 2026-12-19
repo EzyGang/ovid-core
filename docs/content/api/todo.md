@@ -93,7 +93,7 @@ updated = await service.apply(
 )
 ```
 
-`view` never writes. `apply` loads once, validates an optional caller revision, reduces the operation, and saves using the loaded revision. It never reloads or retries after a conflict because another writer may have replaced the plan and changed the operation's meaning.
+`view` never writes. `apply` loads the state, validates an optional caller revision, reduces the operation, and saves using the loaded revision. One service applies the calls of one conversation one after the other, so concurrent calls in one process do not conflict. When the caller gives no revision and the save reports a conflict from another writer, `apply` loads the state again and applies the operation again, at most 3 times. Operations find tasks by their text, so a repeated operation gives the same result as a sequential order. When the caller gives a revision, `apply` never retries and a mismatch raises `TodoConflictError`.
 
 Applications and plugins may retain the service and use the same API for UI, commands, synchronization, and administrative correction.
 
