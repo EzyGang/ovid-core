@@ -28,7 +28,7 @@ async def build(root: Path) -> None:
 
 A request has these limits:
 
-- `cwd` must resolve to a directory in the workspace.
+- `cwd` must resolve to an existing directory. The directory can be outside the workspace root.
 - `timeout_seconds` is between 1 and 3600 seconds.
 - `max_output_bytes` limits the output that the result keeps.
 - `owner_tag` is an optional opaque text of 1 to 128 characters. The process records keep it. See [Reap orphaned processes](#reap-orphaned-processes).
@@ -66,7 +66,7 @@ started = await jobs.start(WorkspaceCommandJobRequest(command='python -m http.se
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `command` | required | The command text |
-| `cwd` | workspace root | A directory in the workspace |
+| `cwd` | workspace root | An existing directory, inside or outside the workspace root |
 | `env` | empty | Variables that replace or add to the host environment |
 | `timeout_seconds` | `None` | Stops the job after 1 to 86400 seconds. `None` sets no limit |
 | `pty` | `False` | Runs the job on a pseudoterminal |
@@ -126,7 +126,7 @@ A command can write files, but Ovid Native does not know which files changed. Ea
 
 - Each foreground run increases the workspace revision. This also occurs when the command fails, times out, or is cancelled.
 - `WorkspaceCommandResult.workspace_revision` holds the new revision.
-- The session publishes one `WorkspaceChangeEvent` with `operation='invalidate'`. Its `path` is the working directory relative to the workspace root. The root is `.`.
+- The session publishes one `WorkspaceChangeEvent` with `operation='invalidate'`. Its `path` is the working directory relative to the workspace root. The root is `.`. A working directory outside the root gives the path `.`.
 - The end of a command job also increases the revision. The first `start`, `poll`, `wait`, or `list` call that reports the end publishes the `invalidate` event.
 
 An `invalidate` event means that any file under `path` can have changed. Its `generation` is always `1`, because no single file generation applies. Do not compare file generations for `invalidate` events. A subscriber can do more work than necessary for an `invalidate` event, for example reload a complete directory.

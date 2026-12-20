@@ -229,7 +229,9 @@ Set `exclude_directories=()` to search `node_modules`.
 - operation timeouts
 
 Requests can choose lower values.
-A request above an engine ceiling raises `SearchLimitError` before native work begins.
+The grep request model bounds `file_limit`, `matches_per_file`, `context_before`, `context_after`, and `timeout_seconds` by the default `SearchLimits`.
+A value above the default ceiling fails request validation.
+A request above a lower application ceiling raises `SearchLimitError` before native work begins.
 
 Cancelling the awaiting task signals the native operation.
 Native traversal, reads, and match collection check the same cancellation state.

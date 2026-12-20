@@ -103,7 +103,8 @@ The unguessable four-hex tag identifies one retained observation for this sessio
 Each two-hex line hash is a compact locator.
 Authorization also checks the retained full digest for every referenced line.
 The ledger retains no historical source snapshot.
-Evicted tags never become valid again.
+An evicted tag cannot authorize an edit again.
+An edit with an evicted tag gets a `HashlineRejected` result with the current rows and tag.
 
 Empty ranges request a bounded full-file presentation.
 You can request several non-overlapping ranges together.
@@ -115,13 +116,24 @@ Reads reject these inputs:
 
 - URLs, archives, and SSH paths
 - binary content and invalid UTF-8
-- absolute paths and root traversal
+- relative paths with `..` that leave the workspace root
 - descendant symlink traversal
 
 Direct workspace provider calls raise typed exceptions, and cancellation propagates.
 
 Accepted `.` components and both path separators use one normalized `/`-separated identity.
 The ledger, result, event, and conflict use this identity.
+
+Read, write, edit, Hashline `MV`, replace, and apply-patch accept absolute paths outside the workspace root.
+These paths use the same observation guard as workspace paths.
+The identity of an outside path is its lexically normalized absolute path with `/` separators.
+Ovid Native does not resolve symlinks in this identity.
+Thus `/tmp/x` and `/private/tmp/x` are two paths, and each path needs its own read.
+A directory read names entries outside the root by their absolute paths.
+A change outside the root publishes no change event.
+A move across the root publishes `delete` or `create` for the workspace side only.
+Native grep, glob, and AST search keep the workspace scope.
+The extension capsule ABI accepts workspace-relative paths only.
 
 Large files remain bounded.
 A file above `max_observation_file_bytes` cannot produce an authorizing observation.
@@ -225,6 +237,7 @@ replaced = await workspace.files.replace_file(
 ```
 
 Creation rejects an existing path.
+The error tells you to read the file and then send `write` with the `replace` operation and the tag as `expected_observation`.
 Parent creation requires `create_parents=True`.
 It also requires `EditPolicy.create_parent_directories=True`.
 Replacement requires a current and complete observation of the regular text file.
@@ -339,7 +352,25 @@ It rejects unseen, changed, shifted, missing, duplicate, overlapping, or ambiguo
 It does not relocate a locator.
 A concurrent change can coexist when it occurs outside every referenced line.
 The referenced line numbers and retained full digests must still match.
+
+The input can have one or more `*** Begin Patch` and `*** End Patch` envelopes, or no envelope.
+One envelope can hold the sections of several files.
+Blank lines before and after envelopes and sections are allowed.
+A header path can contain an unescaped `]`.
+A header path also accepts the escapes `\[`, `\]`, and `\\`.
+Every parse failure raises `WorkspacePatchError`.
 A parse error gives the line, the column, the expected tokens, and the first 120 characters of that input line.
+A `PUT` that ends with a colon and has no body rows names the statement and tells you to use `CUT` to delete lines.
+An overlap error names the two overlapping statements and their line ranges.
+
+Some tag errors return a `HashlineRejected` rejection, not an exception:
+
+- a tag that the session did not issue, with the message "this session did not issue PATH#TAG"
+- a tag issued for another path, with the message "PATH#TAG was issued for OTHER, not for PATH"
+- an evicted tag
+
+The rejection contains the current rows and the current tag of the file.
+These rows and this tag authorize a resend without another read.
 
 Remove and move also bind the file identity during the check.
 They stage the exact source in its directory.
@@ -486,7 +517,7 @@ The journal has these limits:
 
 The observation ledger is in memory.
 A new workspace session starts with an empty ledger.
-Thus, after a restart, an old `[path#TAG]` anchor fails with "observation was not retained".
+Thus, after a restart, an old `[path#TAG]` anchor gets a `HashlineRejected` rejection with the current rows and tag.
 `read`, `grep`, FFF `grep`, `multi_grep`, `ast_grep`, and edit results keep their receipts in the tool result `metadata`.
 The key is `observations`, and it holds a list of objects with these fields:
 
