@@ -19,11 +19,15 @@ All counters default to zero:
 - `cache_audio_read_tokens`
 - `provider_details`
 
+`model_name: str | None = None` is the name of the model that served the response.
+
 The `total_tokens` property adds `input_tokens` and `output_tokens`. It does not add cache and audio counters again.
 
 ### `Usage`
 
-Adds `request_count` and `tool_calls` to the same token and provider-detail fields. Public operations:
+Adds `request_count` and `tool_calls` to the same token and provider-detail fields.
+`models: dict[str, NonNegativeInt]` maps each serving model name to its response count. A request without `model_name` is not in `models`.
+Public operations:
 
 ```text
 Usage.from_requests(requests: Iterable[RequestUsage] = (), *, tool_calls: int = 0) -> Usage
@@ -33,7 +37,7 @@ usage + other -> Usage
 usage.compute_delta_since(previous) -> Usage
 ```
 
-`from_requests` counts and aggregates every request. Addition and delta operations apply to scalar counters and nested provider details. Values are immutable.
+`from_requests` counts and aggregates every request. Addition and delta operations apply to scalar counters, nested provider details, and `models`. Values are immutable.
 
 ## `UsageTracker`
 
