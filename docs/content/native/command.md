@@ -50,6 +50,11 @@ When the runner cannot create or write the file, it stops writing the file and t
 
 Each command owns a process scope. The scope is a Job Object on Windows and one process group on Unix. When the command completes, times out, or is cancelled, Ovid Native stops every process in the scope. A later session can stop the processes that a lost host left. See [Reap orphaned processes](#reap-orphaned-processes).
 
+The command returns when its shell ends and its output closes. A process outside the scope can keep the output open, for example a server that a `nohup` command starts in its own session. So the command returns at most 250 ms after the shell ends, or after the timeout or the cancellation stops the scope.
+
+- `output_open` is `True` when a process still held the output at the return. The result then does not contain the output that the process writes later.
+- `output_open` is `False` when the output closed before the return.
+
 ## Start a command job
 
 `NativeWorkspaceSession.command_jobs` starts and controls command jobs. The `WorkspaceOperation.COMMAND_JOBS` operation enables it. Native sessions enable the operation by default.

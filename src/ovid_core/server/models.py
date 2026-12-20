@@ -31,7 +31,7 @@ class ServerConfig(BaseModel):
     host: str = Field(default='127.0.0.1', min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
     max_body_bytes: PositiveInt = 1_048_576
-    request_timeout_seconds: float = Field(default=60.0, gt=0)
+    request_timeout_seconds: float | None = Field(default=60.0, gt=0)
     max_concurrency: PositiveInt = 32
     allowed_origins: tuple[str, ...] = ()
     shutdown_grace_seconds: PositiveInt = 10
