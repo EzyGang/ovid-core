@@ -46,7 +46,7 @@ class UnsupportedMediaTypeError(Exception):
     pass
 
 
-async def read_json_body(request: Request, *, max_body_bytes: int, timeout_seconds: float) -> bytes:
+async def read_json_body(request: Request, *, max_body_bytes: int, timeout_seconds: float | None) -> bytes:
     async with asyncio.timeout(timeout_seconds):
         return await _read_json_body(request, max_body_bytes)
 

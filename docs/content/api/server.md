@@ -13,12 +13,17 @@ Import from `ovid_core.server.models`.
 | `host` | `127.0.0.1` | non-empty |
 | `port` | `8000` | 1–65535 |
 | `max_body_bytes` | `1048576` | positive |
-| `request_timeout_seconds` | `60.0` | positive |
+| `request_timeout_seconds` | `60.0` | positive or `None` |
 | `max_concurrency` | `32` | positive |
 | `allowed_origins` | `()` | exact CORS origins |
 | `shutdown_grace_seconds` | `10` | positive |
 | `resume_restart_limit` | `3` | positive |
 | `session_hook_timeout_seconds` | `10.0` | positive |
+
+A run ends at the smaller of `request_timeout_seconds` and the `timeout_seconds` of the agent policy.
+When one of the two values is `None`, the run uses the other value.
+When both values are `None`, the run has no deadline. The client can still cancel the run.
+A command and an HTTP request body use `request_timeout_seconds`. With `None`, the server sets no deadline for them.
 
 `AgentRunRequest` contains these fields:
 
@@ -153,7 +158,7 @@ The stored outcome agrees with the error that the server sends for each stop tha
 
 | Stop | Error code | Boundary text |
 | --- | --- | --- |
-| `request_timeout_seconds` | `timeout` | `[Run ended: timeout: Request timed out]` |
+| `request_timeout_seconds` or agent policy `timeout_seconds` | `timeout` | `[Run ended: timeout: Request timed out]` |
 | Shutdown or stdin EOF | `run_cancelled` | `[Run ended: cancelled: Run cancelled]` |
 | Client cancellation request | `run_cancelled` | `[Run ended: cancelled: Run cancelled]` |
 | HTTP client disconnect | `run_cancelled`, not delivered | `[Run ended: cancelled: Run cancelled]` |

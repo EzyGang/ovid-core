@@ -234,10 +234,7 @@ class _AgentServerRuntime:
 
         return registration
 
-    def _get_timeout(self, registration: AgentRegistration[Any, Any]) -> float:
-        agent_timeout = registration.agent.diagnostics.policy.timeout_seconds
+    def _get_timeout(self, registration: AgentRegistration[Any, Any]) -> float | None:
+        timeouts = (registration.agent.diagnostics.policy.timeout_seconds, self._config.request_timeout_seconds)
 
-        if agent_timeout is None:
-            return self._config.request_timeout_seconds
-
-        return min(agent_timeout, self._config.request_timeout_seconds)
+        return min((timeout for timeout in timeouts if timeout is not None), default=None)
