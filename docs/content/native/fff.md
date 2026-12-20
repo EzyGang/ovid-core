@@ -246,6 +246,9 @@ It waits up to the initial scan timeout.
 With `watch=True`, the picker applies later filesystem events to the same index.
 
 Requests can choose values at or below `FffLimits`.
+The grep and multi-grep tools bound `limit`, `matches_per_file`, `context_before`, `context_after`, and `timeout_seconds` by the default `FffLimits`.
+The tool schema shows each bound as its maximum, and a model value above it fails tool argument validation.
+The engine request models have no such bound, so an application can set higher `FffLimits`.
 A request above an engine ceiling raises `FffLimitError` before search.
 Cancelling an awaiting grep signals the native abort state.
 Cancelling a readiness wait leaves the shared index running.
