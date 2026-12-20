@@ -17,10 +17,16 @@ _TOKEN_FIELDS = (
 )
 
 
-def convert_request_usage_from_pydantic(value: PydanticRequestUsage, *, provider_namespace: str) -> RequestUsage:
+def convert_request_usage_from_pydantic(
+    value: PydanticRequestUsage,
+    *,
+    provider_namespace: str,
+    model_name: str | None,
+) -> RequestUsage:
     details = {key: item for key, item in value.details.items() if item is not None}
     payload = {field: getattr(value, field) for field in _TOKEN_FIELDS}
     payload['provider_details'] = {provider_namespace: details} if details else {}
+    payload['model_name'] = model_name
 
     try:
         return RequestUsage.model_validate(payload)

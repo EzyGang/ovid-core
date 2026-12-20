@@ -372,7 +372,7 @@ Import from `ovid_core.adapters.pydantic_ai.usage`.
 
 | Function | Contract |
 | --- | --- |
-| `convert_request_usage_from_pydantic(value, provider_namespace=...)` | Normalizes one request, preserving provider details under the supplied namespace. |
+| `convert_request_usage_from_pydantic(value, provider_namespace=..., model_name=...)` | Normalizes one request, preserving provider details under the supplied namespace and the name of the serving model. |
 | `convert_usage_from_pydantic(value, requests)` | Aggregates normalized requests and rejects disagreement with upstream run totals. |
 | `convert_aggregate_usage_from_pydantic(value)` | Converts aggregate counters when request detail is unavailable. |
 

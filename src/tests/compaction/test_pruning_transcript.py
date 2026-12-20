@@ -20,7 +20,7 @@ def _build_prior_messages(conversation_id: ConversationId) -> tuple[AgentMessage
     call = ToolCallPart(tool_name='read', arguments={'path': 'mem://b0.py'}, tool_call_id='p0')
     metadata = {'url': 'mem://b0.py', 'scheme': 'mem', 'offset': 1, 'next_offset': None, 'truncated': False}
     result = ToolReturnPart(tool_name='read', content=LARGE, tool_call_id='p0', metadata=metadata)
-    usage = RequestUsage()
+    usage = RequestUsage(model_name='reader')
     return tuple(
         message.model_copy(update={'conversation_id': conversation_id})
         for message in (

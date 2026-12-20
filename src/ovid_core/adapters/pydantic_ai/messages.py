@@ -50,6 +50,7 @@ def convert_message_from_pydantic(value: ModelMessage) -> AgentMessage:
             request_usage=convert_request_usage_from_pydantic(
                 value.usage,
                 provider_namespace=value.provider_name or 'pydantic_ai',
+                model_name=value.model_name,
             ),
             model_name=value.model_name,
             provider_name=value.provider_name,
@@ -167,4 +168,4 @@ def _convert_request_usage_to_pydantic(value: RequestUsage) -> PydanticRequestUs
 
     details = next(iter(value.provider_details.values()), {})
 
-    return PydanticRequestUsage(**value.model_dump(exclude={'provider_details'}), details=details)
+    return PydanticRequestUsage(**value.model_dump(exclude={'provider_details', 'model_name'}), details=details)

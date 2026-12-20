@@ -192,6 +192,7 @@ async def test_factory_compiles_exact_inputs_fallback_diagnostics_and_continuati
     assert result.run_id == RUN_ID
     assert result.conversation_id == CONVERSATION_ID
     assert result.usage.request_count == 2
+    assert result.usage.models == {'working': 2}
     assert deps.events == ['before:add', 'consumer:add', 'after:add']
     assert agent.diagnostics.provider == 'test'
     assert agent.diagnostics.model == 'failing'

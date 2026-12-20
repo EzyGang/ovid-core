@@ -66,6 +66,33 @@ def test_usage_aggregates_and_merges_without_request_snapshots() -> None:
     )
 
 
+def test_usage_counts_the_responses_of_each_named_model() -> None:
+    requests = (
+        RequestUsage(model_name='claude-opus-5-5'),
+        RequestUsage(model_name='claude-opus-4-8'),
+        RequestUsage(model_name='claude-opus-5-5'),
+        RequestUsage(),
+    )
+
+    usage = Usage.from_requests(requests)
+
+    assert usage.request_count == 4
+    assert usage.models == {'claude-opus-5-5': 2, 'claude-opus-4-8': 1}
+
+
+def test_usage_adds_and_subtracts_model_counts() -> None:
+    first = Usage.from_requests((RequestUsage(model_name='primary'),))
+    second = Usage.from_requests((RequestUsage(model_name='primary'), RequestUsage(model_name='fallback')))
+
+    merged = first + second
+
+    assert merged.models == {'primary': 2, 'fallback': 1}
+    assert merged.compute_delta_since(first) == second
+    assert merged.compute_delta_since(merged).models == {}
+    with pytest.raises(ValueError, match='model counts cannot decrease'):
+        Usage(models={'primary': 1}).compute_delta_since(Usage(models={'fallback': 1}))
+
+
 def test_usage_rejects_negative_values() -> None:
     with pytest.raises(ValidationError, match='greater than or equal to 0'):
         RequestUsage(input_tokens=-1)
@@ -85,7 +112,7 @@ def test_pydantic_request_usage_adapter_maps_upstream_fields_directly() -> None:
         details={'reasoning_tokens': 4, 'missing': None},
     )
 
-    request = convert_request_usage_from_pydantic(upstream, provider_namespace='openai')
+    request = convert_request_usage_from_pydantic(upstream, provider_namespace='openai', model_name='gpt-5')
 
     assert request.model_dump(exclude={'provider_details'}) == {
         'input_tokens': 20,
@@ -95,17 +122,24 @@ def test_pydantic_request_usage_adapter_maps_upstream_fields_directly() -> None:
         'input_audio_tokens': 3,
         'output_audio_tokens': 1,
         'cache_audio_read_tokens': 1,
+        'model_name': 'gpt-5',
     }
     assert request.provider_details == {'openai': {'reasoning_tokens': 4}}
 
 
 def test_pydantic_request_usage_adapter_handles_missing_details() -> None:
-    assert convert_request_usage_from_pydantic(PydanticRequestUsage(), provider_namespace='provider') == RequestUsage()
+    request = convert_request_usage_from_pydantic(
+        PydanticRequestUsage(), provider_namespace='provider', model_name=None
+    )
+
+    assert request == RequestUsage()
 
 
 def test_pydantic_usage_adapter_rejects_invalid_or_inconsistent_values() -> None:
     with pytest.raises(ProviderError, match='invalid usage data') as request_error:
-        convert_request_usage_from_pydantic(PydanticRequestUsage(input_tokens=-1), provider_namespace='provider')
+        convert_request_usage_from_pydantic(
+            PydanticRequestUsage(input_tokens=-1), provider_namespace='provider', model_name=None
+        )
     assert isinstance(request_error.value.__cause__, ValidationError)
 
     request = make_request_usage(input_tokens=10, output_tokens=5)
@@ -120,7 +154,7 @@ def test_pydantic_usage_adapter_rejects_invalid_or_inconsistent_values() -> None
 def test_pydantic_usage_adapter_aggregates_request_usage() -> None:
     first = make_request_usage(input_tokens=2, output_tokens=1)
     upstream_request = PydanticRequestUsage(input_tokens=3, output_tokens=4)
-    second = convert_request_usage_from_pydantic(upstream_request, provider_namespace='test')
+    second = convert_request_usage_from_pydantic(upstream_request, provider_namespace='test', model_name='test')
     upstream_run = PydanticRunUsage(requests=2, input_tokens=5, output_tokens=5, tool_calls=1)
 
     usage = convert_usage_from_pydantic(upstream_run, (first, second))
