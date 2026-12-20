@@ -55,11 +55,12 @@ def convert_message_from_pydantic(value: ModelMessage) -> AgentMessage:
             model_name=value.model_name,
             provider_name=value.provider_name,
             provider_response_id=value.provider_response_id,
-            provider_details=(
-                {'compaction': True}
-                if value.provider_details and bool(value.provider_details.get('compaction'))
-                else None
-            ),
+            provider_details={
+                key: True if key == 'compaction' else detail
+                for key, detail in (value.provider_details or {}).items()
+                if key in {'compaction', 'fallback', 'input_transformations'} and detail
+            }
+            or None,
             finish_reason=value.finish_reason,
             state=value.state,
         )

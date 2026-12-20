@@ -194,7 +194,7 @@ The adapter restores a base Pydantic AI tool part without `tool_kind='tool-searc
 `ThinkingPart`, `NativeToolCallPart`, `NativeToolReturnPart`, `FilePart`, and a typed `UserPromptPart` keep all other fields.
 A request `SystemPromptPart` or `CompactionPart` with a field that the typed part does not hold becomes an `OpaqueRequestPart`.
 
-`AgentMessage.provider_details` keeps only the compaction marker of a Pydantic AI response.
+`AgentMessage.provider_details` keeps only these values of a Pydantic AI response: the compaction marker, `input_transformations` and `fallback`.
 `AgentMessage` does not keep the `metadata` of a Pydantic AI message.
 Thus a stored history does not keep the Pydantic AI marker of a deferred pause.
 [Deferred runs](agents.md#deferred-runs) gives the rule that Ovid applies to a new prompt instead.

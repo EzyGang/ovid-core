@@ -20,6 +20,19 @@ handle = await factory.build(model_id=model_id, config=model_config)
 The factory passes `provider:model` to upstream model inference.
 The built-in test model maps to `test`.
 
+For the `anthropic` provider, the factory builds an Anthropic model that keeps the boundary of a server-side fallback.
+The model uses the same provider, settings and profile as upstream model inference.
+In a server-side fallback, a `fallback` block marks where one model stops and the next model continues in the same response.
+After the final `fallback` block, the model changes the response as follows:
+
+- It removes the thinking parts and the tool call parts from before the block. Anthropic rejects these parts in the next request.
+- It keeps the text parts.
+- It sets `model_name` to the model after the block.
+- It sets `provider_details['fallback']` to the `from`, `to` and `trigger` values of the block.
+
+A non-streamed response does not include the `fallback` block in its parts.
+The Claude subscription factory uses the same model.
+
 The factory:
 
 - merges model settings

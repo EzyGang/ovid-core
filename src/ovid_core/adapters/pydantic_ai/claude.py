@@ -10,10 +10,10 @@ from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import ModelRequestParameters, StreamedResponse
-from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.settings import ModelSettings
 
+from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
 from ovid_core.adapters.pydantic_ai._claude_http import (
     SESSION_HEADER,
     _ClaudeHttpxAuth,
@@ -128,7 +128,7 @@ class ClaudeSubscriptionModelFactory:
         return tuple(sorted(model.id for model in listed.data))
 
 
-class _ClaudeModel(ClientClosingModel, AnthropicModel):
+class _ClaudeModel(ClientClosingModel, FallbackBoundaryAnthropicModel):
     async def request(
         self,
         messages: list[ModelMessage],

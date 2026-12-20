@@ -197,7 +197,9 @@ handle = await factory.build(model_id='claude', config=ModelConfig(provider='cla
 Use `provider='claude-subscription'` in `ModelConfig`.
 The factory sends other providers to `fallback`.
 
-The factory builds an `AnthropicModel` with an `httpx2` client.
+The factory builds a model that keeps the boundary of a server-side fallback, as [`DefaultModelFactory`](adapters.md#defaultmodelfactory) gives.
+
+The factory builds an Anthropic model with an `httpx2` client.
 Each request of this client gets these changes:
 
 - `Authorization: Bearer <access token>` from `ClaudeAuth`, and no `x-api-key` header.

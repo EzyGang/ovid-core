@@ -1,6 +1,7 @@
 convert_message_to_pydantic
 DefaultModelFactory
 _._settings
+_.__class__
 get_known_models
 convert_result_from_pydantic
 request_limit
