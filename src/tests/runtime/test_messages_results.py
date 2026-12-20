@@ -120,6 +120,25 @@ def test_response_message_adapter_round_trip_with_usage() -> None:
     assert normalized.request_usage.input_tokens == 8
 
 
+def test_response_conversion_keeps_input_transformations_and_fallback_details() -> None:
+    kept = {
+        'input_transformations': [{'type': 'thinking_dropped', 'reason': 'prefix_binding_mismatch'}],
+        'fallback': {'from': {'model': 'model-a'}, 'to': {'model': 'model-b'}, 'trigger': {'type': 'refusal'}},
+    }
+    upstream = ModelResponse(
+        parts=(PydanticTextPart('answer'),),
+        usage=PydanticRequestUsage(input_tokens=1, output_tokens=1),
+        provider_details={**kept, 'speed': 'fast'},
+    )
+
+    normalized = convert_message_from_pydantic(upstream)
+    restored = convert_message_to_pydantic(normalized)
+
+    assert normalized.provider_details == kept
+    assert isinstance(restored, ModelResponse)
+    assert restored.provider_details == kept
+
+
 def test_message_adapter_accepts_native_parts_and_rejects_invalid_identifiers_and_payloads() -> None:
     native = convert_message_from_pydantic(
         ModelResponse(

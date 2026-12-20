@@ -4,15 +4,17 @@ from typing import cast
 import pytest
 from pydantic import SecretStr
 from pydantic_ai import Agent
-from pydantic_ai.models import Model
+from pydantic_ai.models import Model, infer_model
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 from pytest_mock import MockerFixture
 
 from ovid_core import DefaultModelFactory, ModelResolutionError
 from ovid_core.adapters.pydantic_ai import get_known_models
+from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.errors import CredentialError
 from ovid_core.routing import ModelRef, ModelRouter
@@ -58,6 +60,26 @@ async def test_default_factory_discovers_context_window_from_model_metadata(mock
         )
 
     assert handle.context_window == 1_050_000
+
+
+@pytest.mark.asyncio
+async def test_anthropic_route_keeps_the_inferred_provider_settings_and_profile() -> None:
+    async def resolve_provider_api_key(_model_id: str, _provider: str) -> SecretStr:
+        return SecretStr('anthropic-key')
+
+    handle = await DefaultModelFactory(provider_api_key=resolve_provider_api_key).build(
+        model_id='primary',
+        config=ModelConfig(provider='anthropic', model='claude-sonnet-4-5', settings={'max_tokens': 512}),
+    )
+    model = handle._runtime
+    assert isinstance(model, FallbackBoundaryAnthropicModel)
+    inferred = infer_model('anthropic:claude-sonnet-4-5', provider_factory=lambda _name: model.provider)
+
+    async with model:
+        assert isinstance(model.provider, AnthropicProvider)
+        assert model.client.api_key == 'anthropic-key'
+        assert model.settings == {'max_tokens': 512}
+        assert model.profile == inferred.profile
 
 
 @pytest.mark.asyncio

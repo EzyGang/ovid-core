@@ -14,6 +14,7 @@ from pydantic_ai.providers import Provider, infer_provider, infer_provider_class
 from pydantic_ai.providers.gateway import gateway_provider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
+from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
 from ovid_core.config.models import ModelConfig
 from ovid_core.credentials.resolvers import ProviderAPIKeyResolver
 from ovid_core.errors import CredentialError, ModelResolutionError
@@ -72,11 +73,13 @@ class DefaultModelFactory:
 
 
 def _build_configured_model(api_key: SecretStr | None, *, config: ModelConfig) -> Model:
-    identifier = _get_model_identifier(config)
-    if api_key is None:
-        runtime = infer_model(identifier, provider_factory=_build_provider_from_environment)
+    provider_factory = (
+        _build_provider_from_environment if api_key is None else partial(_build_provider_with_api_key, api_key=api_key)
+    )
+    if config.provider == 'anthropic':
+        runtime = FallbackBoundaryAnthropicModel(config.model, provider=provider_factory(config.provider))
     else:
-        runtime = infer_model(identifier, provider_factory=partial(_build_provider_with_api_key, api_key=api_key))
+        runtime = infer_model(_get_model_identifier(config), provider_factory=provider_factory)
     if config.settings:
         runtime._settings = merge_model_settings(runtime.settings, cast(ModelSettings, config.settings))
     return runtime

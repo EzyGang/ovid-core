@@ -27,8 +27,8 @@ def _build_message(content: list[dict[str, Any]], stop_reason: str | None) -> di
     }
 
 
-def build_message_response(block: dict[str, Any], *, stop_reason: str = 'end_turn') -> httpx2.Response:
-    return httpx2.Response(200, json=_build_message([block], stop_reason))
+def build_message_response(*blocks: dict[str, Any], stop_reason: str = 'end_turn') -> httpx2.Response:
+    return httpx2.Response(200, json=_build_message(list(blocks), stop_reason))
 
 
 def build_text_block(text: str) -> dict[str, Any]:
@@ -46,11 +46,33 @@ def build_message_stream_response(block: dict[str, Any], *, stop_reason: str = '
     else:
         start = {'type': 'text', 'text': ''}
         delta = {'type': 'text_delta', 'text': block['text']}
-    events = (
-        {'type': 'message_start', 'message': _build_message([], None)},
+    return _build_stream_response(
         {'type': 'content_block_start', 'index': 0, 'content_block': start},
         {'type': 'content_block_delta', 'index': 0, 'delta': delta},
         {'type': 'content_block_stop', 'index': 0},
+        stop_reason=stop_reason,
+    )
+
+
+def build_blocks_stream_response(*blocks: dict[str, Any], stop_reason: str = 'end_turn') -> httpx2.Response:
+    """Stream each block whole in its `content_block_start` event."""
+    return _build_stream_response(
+        *(
+            event
+            for index, block in enumerate(blocks)
+            for event in (
+                {'type': 'content_block_start', 'index': index, 'content_block': block},
+                {'type': 'content_block_stop', 'index': index},
+            )
+        ),
+        stop_reason=stop_reason,
+    )
+
+
+def _build_stream_response(*block_events: dict[str, Any], stop_reason: str) -> httpx2.Response:
+    events = (
+        {'type': 'message_start', 'message': _build_message([], None)},
+        *block_events,
         {'type': 'message_delta', 'delta': {'stop_reason': stop_reason, 'stop_sequence': None}, 'usage': _USAGE},
         {'type': 'message_stop'},
     )
