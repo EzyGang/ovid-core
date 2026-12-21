@@ -152,9 +152,38 @@ The message gives the stop reason, for example `The model ended the response ear
 | `finish_reason` | The normalized finish reason: `length` or `content_filter`. |
 | `stop_reason` | The stop reason that the provider sent, for example `max_tokens`. |
 | `category` | The category of a content filter stop, when the provider sends one. |
+| `output_tokens` | The number of output tokens of the stopped response, when the provider reports more than 0. |
 
-A value is in `details` only when it has 1 to 40 characters, and each character is a lowercase letter, a digit, or an underscore.
+A text value is in `details` only when it has 1 to 40 characters, and each character is a lowercase letter, a digit, or an underscore.
 The error never contains the explanation of the provider, the response body, or the text of the model.
+
+### Recovery after the output token limit
+
+A response can reach the output token limit while the model still thinks.
+When such a response has only thinking parts, or no parts, the run does not stop at once.
+The run sends one follow-up request instead.
+This request tells the model to make the next tool call or give the answer, and to split the remaining work into smaller steps.
+
+The follow-up request is a normal model request.
+The request limit, the usage limits, and the usage of the run include it.
+For this request only, the run lowers the `thinking` effort by one level:
+
+- `max` becomes `xhigh`.
+- `xhigh` becomes `high`.
+- `high` becomes `medium`.
+- `medium` becomes `low`.
+- `low`, `minimal`, `True`, and `False` do not change.
+
+Before the follow-up request, the stream emits a `CapabilityEvent` with the event `ovid.output_limit_recovery`.
+Its `payload` has the keys `finish_reason` and `effort`, for example `{"finish_reason": "length", "effort": "medium"}`.
+`effort` is the `thinking` setting of the follow-up request, or `null` when the agent has no `thinking` setting.
+
+The run history keeps the stopped response, so the stored conversation contains it.
+No request sends a thinking-only response that stopped at the output token limit to the provider again, because its thinking can lack a provider signature.
+The follow-up instruction is a Pydantic AI `RetryFeedbackPart`, which becomes an `OpaqueRequestPart` in an Ovid message.
+
+The run raises `ModelStopError` when the follow-up response also stops at the output token limit with only thinking.
+A response with text or a tool call that stops at the output token limit gets no follow-up request.
 
 ## Tool errors and the agent run
 
