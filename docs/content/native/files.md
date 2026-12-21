@@ -133,6 +133,8 @@ A directory read names entries outside the root by their absolute paths.
 A change outside the root publishes no change event.
 A move across the root publishes `delete` or `create` for the workspace side only.
 Native grep, glob, and AST search keep the workspace scope.
+FFF `find_files`, `grep`, and `multi_grep` also search outside paths.
+Refer to [FFF](fff.md).
 The extension capsule ABI accepts workspace-relative paths only.
 
 Large files remain bounded.
@@ -151,7 +153,7 @@ Thus the router does not change the selector, and the handler parses it:
 | `:N` or `:N-` | The lines from line `N`. An open range shows at most 300 lines. |
 | `:N-M` | Lines `N` to `M`. |
 | `:N+K` | `K` lines from line `N`. |
-| `:N-M,P-Q` | Several ranges that do not overlap. |
+| `:N-M,P-Q` | Several ranges. Overlapping ranges merge, in line order. An open range before another range shows at most 300 lines. |
 
 Semicolons separate targets, for example `src/a.py:1-20; src/b.py`.
 One call reads at most 32 targets and 3,000 lines.
@@ -340,6 +342,9 @@ Locators support these forms:
 - gaps with `<N:HH` and `>N:HH`
 - block-end gaps with `>N:HH*`
 - file boundaries with `<^` and `>$`
+
+An anchor can be `N` without `:HH` when the section tag names the current file content.
+With another tag, the rejection gives each statement with its current hashes, the current rows, and the current tag.
 
 `CUT` captures source in an anonymous or named register.
 A later `PUT` can paste the source across sections.
