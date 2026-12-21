@@ -48,8 +48,8 @@ After the load, `FffCapability` contributes these essential-read tools:
 
 | Tool | Default timeout | Effect | Purpose |
 | --- | --- | --- | --- |
-| `find_files` | 10 seconds | `read`, `safe` | Rank indexed files or directories by approximate path |
-| `grep` | 10 seconds | `read`, `safe` | Search indexed content with plain, regex, fuzzy, or automatic matching |
+| `find_files` | 10 seconds | `read`, `safe` | Rank files or directories by approximate path |
+| `grep` | 10 seconds | `read`, `safe` | Search content with plain, regex, fuzzy, or automatic matching |
 | `multi_grep` | 10 seconds | `read`, `safe` | Search several literal naming variants with OR semantics |
 
 The table shows the default wire names.
@@ -124,12 +124,13 @@ for match in result.matches:
 Modes:
 
 - `plain` performs literal text matching.
-- `regex` validates the expression before native search. Invalid expressions raise `FffPatternError`.
+- `regex` validates the expression before native search. An invalid expression raises `FffPatternError`. The error message tells the model to send mode `plain` or to escape the special characters.
 - `fuzzy` performs approximate content matching and marks results as approximate.
-- `auto` selects plain or regex from the query, then retries with fuzzy matching when the selected mode produces no page.
+- `auto` searches a valid regular expression as regex and other text as plain text, then retries with fuzzy matching when the selected mode produces no page.
 
 `actual_mode`, `fallback_from`, and `approximate` report how the query ran.
 Matches use one-based line and column values.
+`byte_offset` is the zero-based byte offset of the matched line.
 `match_ranges` contains zero-based byte ranges in the matched line.
 
 In Hashline mode, FFF content tools send exact indexed lines to the observation service.
@@ -253,8 +254,16 @@ A request above an engine ceiling raises `FffLimitError` before search.
 Cancelling an awaiting grep signals the native abort state.
 Cancelling a readiness wait leaves the shared index running.
 
-FFF uses the canonical workspace root and relative model-facing paths.
-It applies repository ignore rules.
+FFF uses the canonical workspace root and relative model-facing paths for workspace files.
+`find_files`, `grep`, and `multi_grep` also accept absolute `constraints.include` paths.
+An absolute path inside the workspace root uses the index.
+An absolute file, folder, or glob outside the root is searched directly, after the workspace results, with absolute result paths.
+`grep` and `multi_grep` match outside files with plain or regex matching.
+`find_files` builds a temporary index of an outside folder for each call.
+It does not search the file system root or the home folder.
+Exclude paths and `git_status` apply only to workspace files.
+An exclude path outside the root raises `FffQueryError`, and a missing outside path raises `FffPathError`.
+The index applies repository ignore rules.
 It does not traverse symlinks outside the root.
 It excludes ignored, binary, and oversized content from the searchable universe.
 
