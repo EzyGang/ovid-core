@@ -28,6 +28,7 @@ from ovid_core.errors import CredentialError as CredentialError
 from ovid_core.errors import DeferredToolAnswerError as DeferredToolAnswerError
 from ovid_core.errors import ExtensionCollisionError as ExtensionCollisionError
 from ovid_core.errors import ModelResolutionError as ModelResolutionError
+from ovid_core.errors import ModelStopError as ModelStopError
 from ovid_core.errors import NothingToResumeError as NothingToResumeError
 from ovid_core.errors import OvidCoreError as OvidCoreError
 from ovid_core.errors import PersistenceConflictError as PersistenceConflictError

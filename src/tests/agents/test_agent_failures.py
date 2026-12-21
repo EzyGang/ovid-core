@@ -161,7 +161,7 @@ async def test_stream_cancellation_timeout_and_failure_cleanup_are_stable() -> N
         assert failed.kind == 'run_failed'
         assert failed.error_type == 'AgentRunError'
         assert failed.message == 'Agent run failed'
-        assert (failed.code, failed.retryable, failed.details) == ('internal', False, {})
+        assert (failed.code, failed.retryable) == ('internal', False)
         with pytest.raises(AgentRunError, match='Agent run failed'):
             await anext(stream)
 

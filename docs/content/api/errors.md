@@ -23,6 +23,7 @@ OvidCoreError
 │   └── ExtensionCollisionError
 ├── AgentRunError
 │   ├── AgentTimeoutError (also TimeoutError)
+│   ├── ModelStopError
 │   ├── UsageLimitError
 │   ├── RunNotActiveError
 │   └── AgentRunInputError
@@ -69,8 +70,9 @@ OvidCoreError
 | `ModelResolutionError` | Unknown selectors, alias collisions, provider construction, Codex catalog, or incompatible model settings. |
 | `AgentConstructionError` | Agent or adapter extension compilation failures, and invalid Agent Skills libraries at run start. |
 | `ExtensionCollisionError` | Duplicate capability, tool, or toolset IDs, and a tool name that two toolsets share. Server code `extension_collision`. |
-| `AgentRunError` | Normalized agent execution failures. |
+| `AgentRunError` | Normalized agent execution failures. For an unexpected exception, the message is `Agent run failed` and `details` contains only `cause`, the class name of the exception. |
 | `AgentTimeoutError` | Whole-run timeout. Catch this error as `AgentRunError` or built-in `TimeoutError`. |
+| `ModelStopError` | A model response that ended without output that the run can use, for example at the output token limit or at a provider content filter. Its code is `model_stopped`, and its server error code is `agent_run_failed`. |
 | `UsageLimitError` | Preflight or post-update aggregate usage limit violation. |
 | `AgentRunInputError` | A run with neither a prompt nor resume input, or a prompt together with `InterruptedRunResume`. Steering content without an item. |
 | `CompactionUnavailableError` | `OvidAgent.compact` for an agent without a `CompactionCapability`. |
@@ -133,10 +135,26 @@ A `RunFailedEvent` contains the code and the `retryable` value of the error that
 | `extension_collision` | No | `ExtensionCollisionError` |
 | `run_not_active` | No | `RunNotActiveError` |
 | `steer_queue_full` | Yes | The server `steer_queue_full` conflict. The queue empties when the next run sends its content. |
+| `model_stopped` | No | `ModelStopError` |
 | `internal` | No | All other errors |
 
 Server error responses keep their own codes, for example `provider_error` and `agent_run_failed`.
 The codes `nothing_to_resume`, `resume_limit_exceeded`, `duplicate_request`, `extension_collision`, `run_not_active`, and `steer_queue_full` have the same value in both places.
+
+## Model stops
+
+A run raises `ModelStopError` when a model response stops without output that the run can use.
+The message gives the stop reason, for example `The model ended the response early (stop reason: max_tokens)`.
+`details` contains only these short values:
+
+| Key | Meaning |
+| --- | --- |
+| `finish_reason` | The normalized finish reason: `length` or `content_filter`. |
+| `stop_reason` | The stop reason that the provider sent, for example `max_tokens`. |
+| `category` | The category of a content filter stop, when the provider sends one. |
+
+A value is in `details` only when it has 1 to 40 characters, and each character is a lowercase letter, a digit, or an underscore.
+The error never contains the explanation of the provider, the response body, or the text of the model.
 
 ## Tool errors and the agent run
 
