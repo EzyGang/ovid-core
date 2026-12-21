@@ -1,5 +1,14 @@
-from pydantic import ValidationError
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UsageLimitExceeded
+import re
+
+from pydantic import JsonValue, ValidationError
+from pydantic_ai.exceptions import (
+    ContentFilterError,
+    ModelAPIError,
+    ModelHTTPError,
+    OutputTokenLimitExceeded,
+    UsageLimitExceeded,
+)
+from pydantic_ai.messages import ModelResponse
 
 from ovid_core.adapters.pydantic_ai._provider_errors import classify_provider_failure, is_context_window_error
 from ovid_core.errors import (
@@ -8,11 +17,16 @@ from ovid_core.errors import (
     AuthenticationError,
     ContextWindowError,
     CredentialError,
+    ModelStopError,
     OvidCoreError,
     ProviderError,
     UsageLimitError,
 )
 from ovid_core.policy import ProviderFailureKind
+
+
+# Provider values can hold free text from the model or the prompt. Only short tokens are safe to report.
+_STOP_TOKEN = re.compile(r'[a-z0-9_]{1,40}')
 
 
 def normalize_run_error(error: Exception) -> OvidCoreError:
@@ -33,8 +47,10 @@ def normalize_run_error(error: Exception) -> OvidCoreError:
         return UsageLimitError('Agent usage limit exceeded')
     if isinstance(error, ValidationError):
         return AgentRunError('Pydantic AI returned invalid agent data')
+    if isinstance(error, OutputTokenLimitExceeded | ContentFilterError):
+        return _build_model_stop_error(error)
     if not isinstance(error, ModelAPIError):
-        return AgentRunError('Agent run failed')
+        return AgentRunError('Agent run failed', details={'cause': type(error).__name__})
 
     kind = classify_provider_failure(error)
     status_code = error.status_code if isinstance(error, ModelHTTPError) else None
@@ -51,3 +67,21 @@ def normalize_run_error(error: Exception) -> OvidCoreError:
         provider_code=error.provider_error_code,
         retry_after_seconds=error.retry_after,
     )
+
+
+def _build_model_stop_error(error: OutputTokenLimitExceeded | ContentFilterError) -> ModelStopError:
+    finish_reason = 'content_filter' if isinstance(error, ContentFilterError) else 'length'
+    messages = error.conversation.messages if error.conversation is not None else []
+    response = next((message for message in reversed(messages) if isinstance(message, ModelResponse)), None)
+    provider = (response.provider_details if response is not None else None) or {}
+    values = {
+        'finish_reason': finish_reason,
+        'stop_reason': provider.get('finish_reason'),
+        'category': provider.get('refusal_category'),
+    }
+    details: dict[str, JsonValue] = {
+        key: value for key, value in values.items() if isinstance(value, str) and _STOP_TOKEN.fullmatch(value)
+    }
+    stop_reason = details.get('stop_reason', finish_reason)
+
+    return ModelStopError(f'The model ended the response early (stop reason: {stop_reason})', details=details)

@@ -23,6 +23,7 @@ class ErrorCode(StrEnum):
     EXTENSION_COLLISION = 'extension_collision'
     RUN_NOT_ACTIVE = 'run_not_active'
     STEER_QUEUE_FULL = 'steer_queue_full'
+    MODEL_STOPPED = 'model_stopped'
 
     @property
     def retryable(self) -> bool:
@@ -37,9 +38,9 @@ class ErrorCode(StrEnum):
 class OvidCoreError(Exception):
     code: ErrorCode = ErrorCode.INTERNAL
 
-    @property
-    def details(self) -> dict[str, JsonValue]:
-        return {}
+    def __init__(self, *args: object, details: dict[str, JsonValue] | None = None) -> None:
+        super().__init__(*args)
+        self.details: dict[str, JsonValue] = details or {}
 
 
 class ConfigurationError(OvidCoreError):
@@ -76,7 +77,15 @@ class ProviderError(OvidCoreError):
         provider_code: str | None = None,
         retry_after_seconds: float | None = None,
     ) -> None:
-        super().__init__(message)
+        super().__init__(
+            message,
+            details={
+                'failure_kind': failure_kind.value,
+                'status_code': status_code,
+                'provider_code': provider_code,
+                'retry_after_seconds': retry_after_seconds,
+            },
+        )
         self.failure_kind = failure_kind
         self.status_code = status_code
         self.provider_code = provider_code
@@ -89,15 +98,6 @@ class ProviderError(OvidCoreError):
             ProviderFailureKind.INVALID_REQUEST: ErrorCode.PROVIDER_INVALID_REQUEST,
             ProviderFailureKind.UNKNOWN: ErrorCode.PROVIDER_ERROR,
         }[failure_kind]
-
-    @property
-    def details(self) -> dict[str, JsonValue]:
-        return {
-            'failure_kind': self.failure_kind.value,
-            'status_code': self.status_code,
-            'provider_code': self.provider_code,
-            'retry_after_seconds': self.retry_after_seconds,
-        }
 
 
 class PersistenceError(OvidCoreError):
@@ -122,6 +122,10 @@ class AgentRunError(OvidCoreError):
 
 class AgentTimeoutError(AgentRunError, TimeoutError):
     code = ErrorCode.TIMEOUT
+
+
+class ModelStopError(AgentRunError):
+    code = ErrorCode.MODEL_STOPPED
 
 
 class UsageLimitError(AgentRunError):
