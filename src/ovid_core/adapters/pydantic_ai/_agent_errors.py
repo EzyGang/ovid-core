@@ -74,6 +74,7 @@ def _build_model_stop_error(error: OutputTokenLimitExceeded | ContentFilterError
     messages = error.conversation.messages if error.conversation is not None else []
     response = next((message for message in reversed(messages) if isinstance(message, ModelResponse)), None)
     provider = (response.provider_details if response is not None else None) or {}
+    output_tokens = response.usage.output_tokens if response is not None else 0
     values = {
         'finish_reason': finish_reason,
         'stop_reason': provider.get('finish_reason'),
@@ -82,6 +83,8 @@ def _build_model_stop_error(error: OutputTokenLimitExceeded | ContentFilterError
     details: dict[str, JsonValue] = {
         key: value for key, value in values.items() if isinstance(value, str) and _STOP_TOKEN.fullmatch(value)
     }
+    if output_tokens > 0:
+        details['output_tokens'] = output_tokens
     stop_reason = details.get('stop_reason', finish_reason)
 
     return ModelStopError(f'The model ended the response early (stop reason: {stop_reason})', details=details)

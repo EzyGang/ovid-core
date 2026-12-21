@@ -135,6 +135,12 @@ See [Prompt prefix change log](extensions.md#prompt-prefix-change-log).
 The log reads the deferred tool visibility of each model class through the private Pydantic AI method `_tools_resolved_for_messages`.
 A test checks the `tools` piece after a capability load, so a change to this method fails the test suite.
 
+The compiler also adds the output limit recovery to each agent.
+See [Recovery after the output token limit](errors.md#recovery-after-the-output-token-limit).
+Its `after_node_run` hook replaces the `CallToolsNode` of a thinking-only response at the output token limit with a `ModelRequestNode` for the follow-up request.
+Thus the follow-up request does not use the output retry budget of the agent.
+Its `before_model_request` hook removes these responses from each request and lowers the `thinking` setting of the follow-up request.
+
 ## Extension adaptation
 
 Import from `ovid_core.adapters.pydantic_ai.extensions`.

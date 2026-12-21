@@ -1,25 +1,43 @@
+import json
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from typing import Any
 
 import pytest
-from pydantic_ai.messages import FinishReason, ModelMessage, ModelResponse, ModelResponseStreamEvent
+from pydantic import JsonValue
+from pydantic_ai.messages import (
+    FinishReason,
+    ModelMessage,
+    ModelResponse,
+    ModelResponsePart,
+    ModelResponseStreamEvent,
+    TextPart,
+    ThinkingPart,
+)
 from pydantic_ai.models.function import (
     AgentInfo,
     DeltaThinkingCalls,
     DeltaThinkingPart,
+    DeltaToolCall,
+    DeltaToolCalls,
     FunctionModel,
     FunctionStreamedResponse,
 )
+from pydantic_ai.profiles import ModelProfile
+from pydantic_ai.settings import ThinkingLevel
 from pytest_mock import MockerFixture
 
-from ovid_core import AgentDefinition, AgentRunError, OvidCoreError
+from ovid_core import AgentDefinition, AgentRunError, ModelStopError, OvidCoreError
+from ovid_core.capabilities import ProviderCapability, ThinkingCapabilityConfig
 from ovid_core.routing import ModelRef
-from ovid_core.runtime.events import AgentEvent, RunFailedEvent
+from ovid_core.runtime.events import AgentEvent, CapabilityEvent, RunFailedEvent
+from ovid_core.runtime.results import RunResult
+from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
 
 
 _DEFINITION = AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
+_FOLLOW_UP = 'Your last response reached the output token limit before it gave an answer or a tool call.'
 
 
 async def _think(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[DeltaThinkingCalls]:
@@ -34,19 +52,24 @@ async def _think(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator
             'length',
             {'finish_reason': 'max_tokens'},
             'The model ended the response early (stop reason: max_tokens)',
-            {'finish_reason': 'length', 'stop_reason': 'max_tokens'},
+            {'finish_reason': 'length', 'stop_reason': 'max_tokens', 'output_tokens': 2},
         ),
         (
             'content_filter',
             {'finish_reason': 'provider_stop', 'refusal_category': 'policy', 'refusal': 'Secret explanation.'},
             'The model ended the response early (stop reason: provider_stop)',
-            {'finish_reason': 'content_filter', 'stop_reason': 'provider_stop', 'category': 'policy'},
+            {
+                'finish_reason': 'content_filter',
+                'stop_reason': 'provider_stop',
+                'category': 'policy',
+                'output_tokens': 2,
+            },
         ),
         (
             'content_filter',
             {'finish_reason': 'Stopped: secret text', 'refusal_category': 'x' * 41},
             'The model ended the response early (stop reason: content_filter)',
-            {'finish_reason': 'content_filter'},
+            {'finish_reason': 'content_filter', 'output_tokens': 2},
         ),
     ),
 )
@@ -55,7 +78,7 @@ async def test_a_stop_without_output_reports_only_short_provider_tokens(
     finish_reason: FinishReason,
     provider_details: dict[str, Any],
     message: str,
-    details: dict[str, str],
+    details: dict[str, JsonValue],
 ) -> None:
     stream_events = FunctionStreamedResponse._get_event_iterator
 
@@ -77,6 +100,97 @@ async def test_a_stop_without_output_reports_only_short_provider_tokens(
     assert isinstance(failure, RunFailedEvent)
     assert (failure.error_type, failure.code, failure.retryable) == ('ModelStopError', 'model_stopped', False)
     assert (failure.message, failure.details) == (message, details)
+
+
+async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(mocker: MockerFixture) -> None:
+    replies: list[DeltaThinkingCalls | DeltaToolCalls | str] = [
+        {0: DeltaThinkingPart(content='Long thinking.')},
+        {0: DeltaToolCall(name='add', json_args=json.dumps({'left': 1, 'right': 2}), tool_call_id='add-1')},
+        'Three.',
+    ]
+    sent: list[tuple[list[ModelMessage], ThinkingLevel | None]] = []
+
+    async def respond(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[DeltaThinkingCalls | DeltaToolCalls | str]:
+        sent.append((messages, info.model_request_parameters.thinking))
+        yield replies.pop(0)
+
+    stream_events = FunctionStreamedResponse._get_event_iterator
+
+    async def stop(response: FunctionStreamedResponse) -> AsyncIterator[ModelResponseStreamEvent]:
+        async for event in stream_events(response):
+            yield event
+        if all(isinstance(part, ThinkingPart) for part in response.get().parts):
+            response.finish_reason = 'length'
+
+    mocker.patch.object(FunctionStreamedResponse, '_get_event_iterator', stop)
+    model = FunctionModel(stream_function=respond, profile=ModelProfile(supports_thinking=True))
+    definition = AgentDefinition[AgentDependencies, str](
+        model=ModelRef(name='primary'),
+        deps_type=AgentDependencies,
+        output_type=str,
+        toolsets=(ConsumerToolset((AddTool(),)),),
+        capabilities=(ProviderCapability(id='thinking', config=ThinkingCapabilityConfig(effort='high')),),
+    )
+    agent = await create_agent_factory({'primary': model}).build(definition)
+    async with agent.stream('Add.', deps=AgentDependencies(prefix='prefix')) as stream:
+        events = [event async for event in stream]
+
+    result = stream.result
+    assert isinstance(result, RunResult)
+    recoveries = [
+        event.payload
+        for event in events
+        if isinstance(event, CapabilityEvent) and event.event == 'ovid.output_limit_recovery'
+    ]
+    follow_up = sent[1][0]
+    assert (result.output, recoveries) == ('Three.', [{'finish_reason': 'length', 'effort': 'medium'}])
+    assert [effort for _, effort in sent] == ['high', 'medium', 'high']
+    assert not any(isinstance(message, ModelResponse) for message in follow_up)
+    assert _FOLLOW_UP in str(follow_up[-1].parts[-1].content)
+    assert [message.finish_reason for message in result.messages if message.role == 'response'][0] == 'length'
+
+
+@pytest.mark.parametrize(
+    ('parts', 'details'),
+    (
+        ([ThinkingPart('Long thinking.')], {'finish_reason': 'length', 'output_tokens': 3}),
+        ([], {'finish_reason': 'length'}),
+    ),
+)
+async def test_a_second_length_stop_after_the_follow_up_ends_the_run(
+    parts: list[ModelResponsePart], details: dict[str, JsonValue]
+) -> None:
+    sent: list[list[ModelMessage]] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del info
+        sent.append(messages)
+        return ModelResponse(parts=list(parts), finish_reason='length')
+
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(_DEFINITION)
+
+    with pytest.raises(ModelStopError) as stopped:
+        await agent.run('Hello.', deps=None)
+
+    assert (len(sent), stopped.value.details) == (2, details)
+
+
+async def test_a_length_stop_with_text_ends_the_run_with_that_text() -> None:
+    calls: list[AgentInfo] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        calls.append(info)
+        return ModelResponse(parts=[ThinkingPart('Thinking.'), TextPart('Partial.')], finish_reason='length')
+
+    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(_DEFINITION)
+
+    result = await agent.run('Hello.', deps=None)
+
+    assert isinstance(result, RunResult)
+    assert (result.output, len(calls)) == ('Partial.', 1)
 
 
 async def test_an_unexpected_error_reports_only_its_class_name() -> None:

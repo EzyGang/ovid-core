@@ -281,7 +281,7 @@ A stream that runs without a server always emits `persisted=False`.
 `RunFailedEvent.code` is an `ErrorCode` value, and `retryable` is the `retryable` property of that code.
 `details` contains safe structured data about the failure.
 For a `ProviderError`, it contains `failure_kind`, `status_code`, `provider_code`, and `retry_after_seconds`.
-For a `ModelStopError`, it contains `finish_reason` and, when available, `stop_reason` and `category`.
+For a `ModelStopError`, it contains `finish_reason` and, when available, `stop_reason`, `category`, and `output_tokens`.
 For an unexpected exception, it contains `cause`, the class name of the exception.
 For other failures, it is empty.
 The event removes each `details` key that identifies a secret value, with the key filter of `ResultMetadataEntry`.

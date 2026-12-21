@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic import JsonValue
 from pydantic_ai import RunContext as PydanticRunContext
-from pydantic_ai.messages import CapabilityEvent, CustomEvent
+from pydantic_ai.messages import CapabilityEvent, CustomEvent, FinishReason
+from pydantic_ai.settings import ThinkingLevel
 
 from ovid_core.adapters.pydantic_ai._user_content import convert_enqueue_content_to_pydantic
 from ovid_core.messages.content import UserContent
@@ -64,6 +65,12 @@ class OvidPromptPrefixChanged(CapabilityEvent, namespace='ovid', name='prompt_pr
     role: str | None
     input_tokens: int
     cache_read_tokens: int
+
+
+@dataclass(kw_only=True)
+class OvidOutputLimitRecovery(CapabilityEvent, namespace='ovid', name='output_limit_recovery'):
+    finish_reason: FinishReason
+    effort: ThinkingLevel | None
 
 
 @dataclass(frozen=True, slots=True)
