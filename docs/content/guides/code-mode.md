@@ -1,6 +1,6 @@
 # Run tools from code
 
-Code mode gives the model one more tool, `run_code`. The model writes a short Python script, and the script calls the agent tools as functions. Every tool also stays a direct tool. Use code mode when the model must make many read calls and combine their results.
+Code mode gives the model one more tool, `run_code`. The model writes a short Python script, and the script calls the agent tools as functions. Every tool also stays a direct tool. Use code mode when the model must make many calls and combine their results.
 
 Code mode is an explicit provider capability. Installing Ovid Core does not add it to an agent.
 
@@ -19,21 +19,26 @@ Add `code_mode` to `AgentDefinition.capabilities`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
+| `tools` | `'read_only'` | The tools that a script can call. `'read_only'` selects the tools that only read. `'no_approval'` also selects the tools that change files or run commands, when they need no approval. |
 | `max_tool_calls` | `100` | The maximum number of tool calls in one script. |
 | `max_duration_seconds` | `30` | The maximum run time of one script. The time that the script waits for a tool does not count. |
 | `max_memory_bytes` | `268435456` | The maximum memory of the sandbox, 256 MiB. |
 
-All values must be positive.
+The three limits must be positive.
 
 ## Tools that a script can call
 
 A script can call a tool when all these conditions are true:
 
 - The tool kind is `function`. A tool that requires approval has the kind `unapproved`, so a script cannot call it.
-- The tool effect is `ToolEffect(kind='read', replay='safe')`. An MCP tool gets this effect from its `readOnlyHint` and `idempotentHint` annotations.
 - The tool metadata does not set `ovid_scriptable` to `False`.
+- With `tools='read_only'`, the tool effect is `ToolEffect(kind='read', replay='safe')`. An MCP tool gets this effect from its `readOnlyHint` and `idempotentHint` annotations. With `tools='no_approval'`, the effect does not matter.
 
 A tool that a script can call is also a direct tool. The model sees it as a tool, and the `run_code` catalog in the instructions lists its name as a Python function.
+
+With `tools='no_approval'`, `AgentDefinition.tool_approval` controls which Ovid tools a script can call. A tool that requires approval stays out of the scripts, so an agent that asks for each change keeps read-only scripts.
+
+The sandbox stays closed with both values. A script has no direct access to files, the network or the environment, and it reaches them only through the tools.
 
 ### The catalog and `api`
 
@@ -73,7 +78,7 @@ Set `scriptable = False` on a tool that waits for the user, on a tool that retur
 
 ### MCP tools for scripts only
 
-Set `exposure='code'` on an `MCPServerConfig`. The server tools are then callable only from a script. They are not direct tools, and their effect does not matter. Without code mode, the tools are direct tools.
+Set `exposure='code'` on an `MCPServerConfig`. The server tools are then callable only from a script, with both values of `tools`. They are not direct tools, and their effect does not decide if a script can call them. Without code mode, the tools are direct tools.
 
 A `code` server is not deferred. Its functions are in the `run_code` catalog from the first request. The catalog is an instruction block that Pydantic AI appends to the history when it changes, so the cached prompt prefix stays the same. To defer a server, set `exposure='deferred'`. A deferred tool joins the catalog after `load_capability` or a tool search reveals it.
 
@@ -88,6 +93,36 @@ Each tool call from a script goes through the same path as a direct call:
 - Approval answerers and usage limits apply.
 
 A script gets each tool result in full. Only the `run_code` result goes through `ToolOutputLimitsCapability`, so a long script result is saved as an `artifact://` file with a preview.
+
+### Order of the calls
+
+A function whose tool has the effect kind `read` is asynchronous. The script calls it with `await`, and `asyncio.gather` runs several calls at the same time.
+
+Each other function is synchronous, and the script calls it without `await`. The call first waits for all calls that the script started before it. Then it runs alone, and the next line of the script starts after it. Changes thus keep the order of the script:
+
+```python
+import asyncio
+
+first, second = await asyncio.gather(read(path='a.py'), read(path='b.py'))
+write(path='c.py', content=first['text'] + second['text'])
+await read(path='c.py')
+```
+
+- The catalog lists the functions that the script calls without `await`. The `api` signature of such a function starts with `def`, not with `async def`.
+- The rule applies only to script calls. Direct calls of the same tool can still run at the same time.
+- An MCP tool without the annotation `readOnlyHint` is synchronous.
+
+### Calls that need an approval
+
+A tool can ask for an approval during a call, for example when a tool hook returns `RequireApproval` or when `read` gets a remote URL. The approval answerers of the agent get the request first. An approved call runs, and the script continues with its result.
+
+A script cannot wait for a later answer. When no answerer answers, only that call fails, and its outcome is `denied`. The script gets this error, can catch it, and can continue:
+
+```text
+`read` needs the approval of the user, and a script cannot ask for it. Call `read` directly.
+```
+
+A call that raises `ToolDeferred` fails in the same way. The error of a function without a direct tool does not tell the model to call it directly.
 
 ## Structured script results
 
@@ -117,7 +152,7 @@ class LookupTool(BaseTool[AppDependencies, LookupArgs, ToolResult]):
 - A tool without `script_result_type` shows the return type `Any`. The script gets the `content` of its result.
 - The provider never gets the schema. Pydantic AI sends no return schema without an opt-in.
 
-The `read` tool gives a script a `ReadScriptResult` with `path`, `text`, `offset`, `total` and `truncated`. `offset` is the first line, page or row of `text`. A script read fails with a tool error when the result is an image or another returned file, and the error tells the model to call `read` directly. A read error, such as a missing file, also fails the call, so the script gets an exception.
+The `read` tool gives a script a `ReadScriptResult` with `path`, `text`, `offset`, `total`, `truncated` and `tag`. `offset` is the first line, page or row of `text`. `tag` is the version tag of a text file, which the tools `edit` and `write` of Ovid Native take. It is `None` when the resource has no tag. A script read fails with a tool error when the result is an image or another returned file, and the error tells the model to call `read` directly. A read error, such as a missing file, also fails the call, so the script gets an exception.
 
 ## Monty limits
 
@@ -143,31 +178,43 @@ A script returns the value of its last expression. The `run_code` result metadat
 | `arguments` | The arguments. Each string is cut to 2,000 characters. |
 | `outcome` | `succeeded`, `failed`, `denied` or `not_finished`. |
 | `error` | The error or denial message, cut to 500 characters, or `None`. |
+| `changed_paths` | The files that the call changed, as a list of paths. The list is empty when the tool reports no files. |
+
+A tool reports its changed files in the key `changed_paths` of its result metadata, as a list of strings. For a move, it reports the destination. Ovid Core ignores a value that is not a list of strings.
+
+```python
+return ToolResult(content='Saved.', metadata={'changed_paths': ['src/a.py']})
+```
 
 A script that fails gives the model a retry or a failed result. The text ends with the tool calls that the script started:
 
 ```text
 Tool calls made before the failure:
 - read: succeeded
+- edit: succeeded (src/a.py)
 - grep: failed
 ```
 
-After a time limit, a memory limit or a tool call limit, the sandbox text lists the started calls itself. Ovid Core then adds no second list.
+The parentheses contain the `changed_paths` of the call. A script that fails or stops leaves the changes that it already made. Ovid Core does not undo them.
+
+After a time limit, a memory limit or a tool call limit, the sandbox text lists the started calls itself. Ovid Core then adds only the calls that changed files, under the title `Files changed before the failure:`.
+
+Ovid Core never runs a script again by itself. When the process stops during a script, the `run_code` call gets the recovery text with an UNKNOWN effect, also after a resume. With a journal, the text lists each script call that finished, failed or did not finish. See [Recovery](../api/persistence.md#recovery).
 
 ## Events
 
-Each tool call from a script sends two `CapabilityEvent` values to the run stream. The first has the state `started`. The second has the state `succeeded`, `failed` or `denied`.
+Each tool call from a script sends two `CapabilityEvent` values to the run stream. The first has the state `started`. The second has the state `succeeded`, `failed` or `denied`. A call that an answerer approves also sends two events.
 
 | Field | Value |
 | --- | --- |
 | `event` | `code_mode.call` |
 | `tool_call_id` | The `run_code` call ID. |
 | `tool_name` | `run_code` |
-| `payload` | `{'nested_tool_call_id': str, 'tool_name': str, 'state': str, 'error': str \| None}` |
+| `payload` | `{'nested_tool_call_id': str, 'tool_name': str, 'state': str, 'error': str \| None, 'changed_paths': list[str]}` |
 
 A tool call from a script sends no `ToolCallEvent` and no `ToolResultEvent`.
 
 ## Known gaps
 
 - A call that the run cancels sends no end event. Its outcome in `ovid_code_calls` is `not_finished`.
-- An MCP tool without an output schema shows the return type `Any` in the `api` result. Pydantic AI Harness then shows a `CodeModeReturnSchemaWarning`.
+- A tool without an output schema that is not an Ovid tool, for example an MCP tool, shows the return type `Any` in the `api` result. Pydantic AI Harness then shows a `CodeModeReturnSchemaWarning`.

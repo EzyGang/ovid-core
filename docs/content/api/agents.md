@@ -433,6 +433,7 @@ Each call of the last response gets one of these results:
 
 Pydantic AI cannot give a call that does not run the outcome `interrupted`, file content, or metadata on a result that is not a success.
 Thus the runtime replaces such an answer with the UNKNOWN text.
+When the stored answer already starts with this text, the runtime keeps the complete answer, because it can list the calls of a `run_code` script.
 
 The runtime reads the current effect with `resolve_effect`, as [Declaring tool effects](extensions.md#declaring-tool-effects) describes.
 These rules apply only to the calls of the last response, not to new calls in the resumed run.

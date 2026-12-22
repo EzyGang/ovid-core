@@ -1,8 +1,13 @@
 import sys
 from pathlib import Path
 
+import pytest
+
+from ovid_core.capabilities import CodeModeCapabilityConfig
+from ovid_core.hooks import RequireApproval
 from ovid_core.mcp import MCPServerConfig, MCPStdioTransportConfig, create_mcp_capability
 from tests.support.code_mode_consumer import LookupTool, call_code, run_code_mode
+from tests.support.hook_consumer import DecisionHook
 
 
 _MCP_SERVER = Path(__file__).parents[1] / 'mcp' / 'mcp_server.py'
@@ -13,7 +18,12 @@ class ApiNamedTool(LookupTool):
     description = 'Look up one key of an API.'
 
 
-async def test_an_mcp_code_tool_is_only_callable_from_a_script_that_can_look_it_up() -> None:
+@pytest.mark.parametrize(
+    'config', [CodeModeCapabilityConfig(), CodeModeCapabilityConfig(tools='no_approval')], ids=lambda item: item.tools
+)
+async def test_an_mcp_code_tool_is_only_callable_from_a_script_that_can_look_it_up(
+    config: CodeModeCapabilityConfig,
+) -> None:
     server = await create_mcp_capability(
         MCPServerConfig(
             id='test-mcp',
@@ -23,16 +33,29 @@ async def test_an_mcp_code_tool_is_only_callable_from_a_script_that_can_look_it_
         )
     )
 
-    run = await run_code_mode([[call_code("[api(name='excluded'), await excluded()]")]], capabilities=(server,))
+    code = '\n'.join(
+        (
+            "found = [api(name='excluded'), excluded()]",
+            'try:',
+            '    excluded()',
+            'except Exception as error:',
+            '    found.append(str(error))',
+            'found',
+        )
+    )
+    hook = DecisionHook(None, None, None, RequireApproval())
+
+    run = await run_code_mode([[call_code(code)]], capabilities=(server,), hooks=(hook,), config=config)
 
     catalog = run.infos[0].instructions or ''
-    text, value = run.get_returns(1)['rc1'].content
+    text, value, refusal = run.get_returns(1)['rc1'].content
     assert [tool.name for tool in run.infos[0].function_tools] == ['run_code']
     assert '`test-mcp`: excluded' in catalog
     assert 'Tool excluded by the client configuration.' not in catalog
-    assert 'async def excluded() ->' in text
+    assert '\ndef excluded() ->' in f'\n{text}'
     assert 'Tool excluded by the client configuration.' in text
     assert value is True
+    assert refusal == '`excluded` needs the approval of the user, and a script cannot ask for it.'
 
 
 async def test_a_script_catches_the_error_for_an_unknown_function_name() -> None:

@@ -71,7 +71,10 @@ async def test_a_script_read_returns_the_text_result_and_an_image_or_a_read_erro
     image = Resource(
         text='a.png', files=(BinaryContent(data=b'eA==', media_type='image/png'),), content_type='image/png'
     )
-    handlers = HandlerCapability(schemes=(FakeScheme('docs', 'docs'), FakeScheme('figures', 'figure', resource=image)))
+    text = Resource(text='scheme text', tag='A1B2')
+    handlers = HandlerCapability(
+        schemes=(FakeScheme('docs', 'docs', resource=text), FakeScheme('figures', 'figure', resource=image))
+    )
     code = '\n'.join(
         (
             "results = [') -> ReadScriptResult:' in api(name='read'), await read(path='docs://a')]",
@@ -88,7 +91,7 @@ async def test_a_script_read_returns_the_text_result_and_an_image_or_a_read_erro
 
     assert run.get_returns(1)['rc1'].content == [
         True,
-        {'path': 'docs://a', 'text': 'scheme text', 'offset': 1, 'total': 1, 'truncated': False},
+        {'path': 'docs://a', 'text': 'scheme text', 'offset': 1, 'total': 1, 'truncated': False, 'tag': 'A1B2'},
         '`figure://1` is image/png content, and a script gets only text. Call `read` directly to see it.',
         'Cannot read `nope://x` (unsupported): No handler reads the `nope` scheme',
     ]

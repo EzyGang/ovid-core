@@ -40,6 +40,7 @@ class ReadScriptResult(BaseModel):
     offset: PositiveInt | None = Field(description='The first line, page, or row of `text`, counted from 1.')
     total: NonNegativeInt | None = Field(description='The number of lines, pages, or rows, when known.')
     truncated: bool = Field(description='Whether a read limit cut `text`.')
+    tag: str | None = Field(description='The version tag of a text file, for the tools that edit it.')
 
 
 class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
@@ -81,6 +82,7 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
                 offset=resource.offset,
                 total=resource.total,
                 truncated=resource.truncated,
+                tag=resource.tag,
             )
             return ToolResult(content=script_result.model_dump(mode='json'))
 

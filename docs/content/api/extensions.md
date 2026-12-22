@@ -1324,7 +1324,7 @@ Import from `ovid_core.capabilities.integrations`.
 | `ImageGenerationCapabilityConfig` | optional `action` (`generate`, `edit`, `auto`), `output_format`, `quality`, and supported `size`. |
 | `XSearchCapabilityConfig` | optional allowed/excluded handles, date range, image/video understanding, and output inclusion. |
 | `ToolSearchCapabilityConfig` | optional `strategy` (`keywords`, `bm25`, `regex`) and `max_results=10`. |
-| `CodeModeCapabilityConfig` | `max_tool_calls=100`, `max_duration_seconds=30` and `max_memory_bytes=268435456`. All values must be positive. Adds the `run_code` tool. See [Run tools from code](../guides/code-mode.md). |
+| `CodeModeCapabilityConfig` | `tools='read_only'`, `max_tool_calls=100`, `max_duration_seconds=30` and `max_memory_bytes=268435456`. `tools` can also be `'no_approval'`. The three limits must be positive. Adds the `run_code` tool. See [Run tools from code](../guides/code-mode.md). |
 | `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. |
 | `AnthropicCompactionCapabilityConfig` | `token_threshold=150000` with minimum 50000, optional instructions, and `pause_after_compaction=False`. |
 

@@ -62,6 +62,7 @@ class Resource(BaseModel):
     then returns the text without the URL, content type, and window header. An unframed resource must set `offset`,
     and its handler must keep the text within `output_chars`, because the router does not cut it.
     `immutable` is `None` to use the scheme default. The router sets `truncated`, `dropped_files`, and `over_limit`.
+    `tag` is the version of a text file that the edit tools take. The `read` tool gives it only to a script.
     """
 
     text: str = ''
@@ -74,6 +75,7 @@ class Resource(BaseModel):
     next_offset: PositiveInt | None = None
     total: NonNegativeInt | None = None
     truncated: bool = False
+    tag: str | None = None
     dropped_files: NonNegativeInt = 0
     over_limit: bool = False
     framed: bool = True

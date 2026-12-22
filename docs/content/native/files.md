@@ -183,6 +183,8 @@ A line that does not fit ends the read with a continuation selector.
 The receipt covers only the returned lines, so an edit of a line after the cut fails.
 The router does not cut this text again.
 A [`run_code` script](../guides/code-mode.md) read of one file gets the plain line text, without the `[path#TAG]` line, line prefixes, or notices.
+The `tag` field of the script result holds the tag that `edit` and `write` take.
+It is `None` when the file has no editable observation, for example when the file is too large to edit.
 A path, selector, or workspace read error then fails the script call with a `ResourceReadError`.
 
 The handler returns expected path, selector, and workspace read errors as diagnostic text in a successful result.
@@ -246,6 +248,7 @@ File replacement uses a temporary file in the same directory.
 It makes an atomic commit for that file.
 
 The model-facing `write` tool dispatches these operations through `WorkspaceWriteRequest.operation`.
+A script call of `write` returns the [script result of an edit](#edit-from-a-script).
 
 ## Select an edit mode
 
@@ -396,6 +399,30 @@ The tool result `metadata` still holds the full structured edit result, for user
 This includes each change, the generations, the matching strategy, and the source presentation.
 The `observations` list holds the receipt of each rendered post-edit source.
 Ovid Core never sends `metadata` to the model.
+
+### Edit from a script
+
+A [`run_code` script](../guides/code-mode.md) call of `edit` or `write` returns an `EditScriptResult`, not rendered source:
+
+| Field | Meaning |
+| --- | --- |
+| `files` | One entry for each changed file. |
+| `commit_complete` | `False` when only the changes in `files` were written. |
+| `fuzzy_confidence` | The confidence of a fuzzy match. It is `None` when the old text matched exactly. |
+
+Each entry in `files` has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `operation` | `create`, `update`, `delete`, or `move`. |
+| `path` | The path before the change. |
+| `destination` | The new path after a move, or `None`. |
+| `tag` | The new tag for the next `edit` or `write` of the file. It is `None` after a delete, or when the file is too large to edit. |
+| `lines` | The lines around the change, each with `line_number` and `text`. The next edit can change these lines. |
+
+The `metadata` of a script call also lists the changed files under `changed_paths`.
+For a move, the list has the destination.
+These tools require approval by default, and a script can call them only when the application turns the approval off.
 
 ## Change mode and policy live
 

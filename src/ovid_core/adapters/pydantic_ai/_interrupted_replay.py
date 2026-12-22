@@ -72,7 +72,7 @@ def _build_stored_answer_error(part: ToolReturnPart | RetryPromptPart) -> Except
     """Return the exception that gives back a stored answer with its kind, outcome, and metadata.
 
     Pydantic AI cannot give a skipped call the outcome `interrupted`, file content, or metadata on a non-success result.
-    Such an answer becomes the UNKNOWN result.
+    Such an answer becomes the UNKNOWN result. A stored UNKNOWN text stays complete, because it can list script calls.
     """
     if isinstance(part, RetryPromptPart):
         return ModelRetry(part.content)
@@ -89,4 +89,5 @@ def _build_stored_answer_error(part: ToolReturnPart | RetryPromptPart) -> Except
         case 'denied' if exact and text is not None:
             return SkipToolExecution(ToolDenied(text))
 
-    return SkipToolExecution(format_unknown_effect_text(part.tool_name))
+    unknown = format_unknown_effect_text(part.tool_name)
+    return SkipToolExecution(text if text is not None and text.startswith(unknown) else unknown)
