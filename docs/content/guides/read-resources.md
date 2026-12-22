@@ -132,6 +132,7 @@ Agent construction fails with `AgentConstructionError` when a `file`-backed hand
 | `metadata` | JSON metadata of the handler. |
 | `immutable` | `None` uses the `immutable` value of the scheme. |
 | `offset`, `next_offset`, `total` | The paging facts, in lines, pages, or rows. |
+| `tag` | The version tag of a text file, for the tools that edit it. The `read` tool gives it only to a [`run_code` script](code-mode.md#structured-script-results). The default is `None`. |
 | `truncated` | `True` when a limit cut the window. |
 | `dropped_files` | The number of files that the router dropped. The router sets this field. |
 | `framed` | `False` when `text` is a complete presentation. The default is `True`. |

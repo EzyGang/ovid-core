@@ -93,6 +93,7 @@ class ToolSearchCapabilityConfig(BaseModel):
 
 class CodeModeCapabilityConfig(BaseModel):
     kind: Literal['code_mode'] = 'code_mode'
+    tools: Literal['read_only', 'no_approval'] = 'read_only'
     max_tool_calls: PositiveInt = 100
     max_duration_seconds: PositiveFloat = 30
     max_memory_bytes: PositiveInt = 268_435_456

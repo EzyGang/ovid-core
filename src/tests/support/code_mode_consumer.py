@@ -60,6 +60,10 @@ class WriteTool(LookupTool):
     description = 'Write a note.'
     effect = ToolEffect(kind='workspace_write', replay='unsafe')
 
+    async def execute(self, context: ToolExecutionContext[None], arguments: LookupArguments) -> ToolResult:
+        result = await super().execute(context, arguments)
+        return result.model_copy(update={'metadata': {'changed_paths': [arguments.key]}})
+
 
 class LookupMatch(BaseModel):
     line: int

@@ -58,6 +58,7 @@ async def test_a_tool_is_direct_and_scriptable_and_a_gather_of_ten_returns_one_r
                 'arguments': {'key': str(index)},
                 'outcome': 'succeeded',
                 'error': None,
+                'changed_paths': [],
             }
             for index in range(10)
         ]
@@ -133,6 +134,7 @@ async def test_a_denied_nested_call_fails_only_that_call_and_events_follow_each_
         'tool_name': 'lookup',
         'state': 'denied',
         'error': 'blocked',
+        'changed_paths': [],
     }
 
 
