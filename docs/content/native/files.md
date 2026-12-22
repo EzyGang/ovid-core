@@ -233,15 +233,14 @@ replaced = await workspace.files.replace_file(
     WorkspaceReplaceRequest(
         path='src/generated.py',
         content='value = 2\n',
-        expected_observation=read.observation.tag,
+        tag=read.observation.tag,
     )
 )
 ```
 
 Creation rejects an existing path.
-The error tells you to read the file and then send `write` with the `replace` operation and the tag as `expected_observation`.
-Parent creation requires `create_parents=True`.
-It also requires `EditPolicy.create_parent_directories=True`.
+The error tells you to read the file and then send `write` with the `replace` operation and the `tag` of that read.
+Creation makes missing parent folders when `EditPolicy.create_parent_directories` is `True`, which is the default.
 Replacement requires a current and complete observation of the regular text file.
 File replacement uses a temporary file in the same directory.
 It makes an atomic commit for that file.
@@ -578,7 +577,7 @@ FFF retains one view for the index lifetime.
 Content results include its revision.
 
 A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
-`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `24`.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `25`.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.
