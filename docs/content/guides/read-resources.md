@@ -73,7 +73,7 @@ An explicit `offset` or `limit` argument replaces the value from the selector.
 A scheme with `selectors='none'` or `selectors='opaque'` receives the URL as written.
 
 The result text contains the URL, the content type, the window, and the content.
-After a cut, it also names the call that reads the next window, for example `read(path='notes.md', offset=201)`.
+After a cut, it also names the call that reads the next window, for example `read(path='ticket://42', offset=201)`.
 A resource with `framed=False` is a complete presentation, as [Complete presentations](#complete-presentations) describes.
 The result metadata contains the URL, the scheme, the content type, `immutable`, `offset`, `next_offset`, `total`, `truncated`, and `dropped_files`.
 It contains the metadata of the handler in its `resource` field.

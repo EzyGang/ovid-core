@@ -12,18 +12,24 @@ from ovid_core.tools.models import ToolEffect, ToolResult
 READ_DESCRIPTION = (
     'Read a local path or a resource URL. '
     'The instructions list the URL schemes and content formats that this agent can read. '
-    'Use `offset` and `limit` to read one window of lines, pages, or rows. '
-    'When the result names a next window, call `read` again with that offset.'
+    'To select lines of a local text file, add `:N-M` to the path. '
+    'To select pages, rows, or a window of a resource URL, use `offset` and `limit`. '
+    'When the result names a continuation, use it in the next `read` call.'
 )
 
 
 class ReadArguments(BaseModel):
     path: str = Field(
         min_length=1,
-        description='A local path or a resource URL. A trailing `:N`, `:N-M`, or `:N+K` selects lines in a text file.',
+        description='A local path or a resource URL. '
+        'The suffix `:N-M`, `:N`, or `:N+K` selects lines of a local text file.',
     )
-    offset: PositiveInt | None = Field(default=None, description='The first line, page, or row, counted from 1.')
-    limit: PositiveInt | None = Field(default=None, description='The number of lines, pages, or rows.')
+    offset: PositiveInt | None = Field(
+        default=None, description='The first page or row, or the first line of a resource URL, counted from 1.'
+    )
+    limit: PositiveInt | None = Field(
+        default=None, description='The number of pages or rows, or the number of lines of a resource URL.'
+    )
     sheet: str | None = Field(default=None, description='The sheet of a spreadsheet.')
     operation: str | None = Field(default=None, description='An operation of the content format handler.')
 
