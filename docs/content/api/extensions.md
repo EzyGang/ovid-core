@@ -240,7 +240,7 @@ JSON schema input remains the fallback when the provider or supported Pydantic A
 The descriptor applies the effective wire name and optional agent-wide approval override.
 It also copies `effect`.
 A tool with `scriptable = False` is never callable from a `run_code` script. The adapter then sets the tool metadata key `ovid_scriptable` to `False`. See [Run tools from code](../guides/code-mode.md).
-A tool with a `script_result_type` returns `ToolResult(content=<model>.model_dump(mode='json'))` when `context.script_call` is `True`, and the `run_code` catalog shows the model as the return type. See [Structured script results](../guides/code-mode.md#structured-script-results).
+A tool with a `script_result_type` returns `ToolResult(content=<model>.model_dump(mode='json'))` when `context.script_call` is `True`, and the `api` function of the sandbox shows the model as the return type. See [Structured script results](../guides/code-mode.md#structured-script-results).
 
 The adapter validates tool input and output. It also applies approval policy, timeouts, and tool failure results.
 [Tool hooks](#tool-hooks) run around every tool of the agent.

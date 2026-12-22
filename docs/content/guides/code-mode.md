@@ -33,7 +33,30 @@ A script can call a tool when all these conditions are true:
 - The tool effect is `ToolEffect(kind='read', replay='safe')`. An MCP tool gets this effect from its `readOnlyHint` and `idempotentHint` annotations.
 - The tool metadata does not set `ovid_scriptable` to `False`.
 
-A tool that a script can call is also a direct tool. The model sees it as a tool, and the `run_code` catalog in the instructions shows it as a Python function.
+A tool that a script can call is also a direct tool. The model sees it as a tool, and the `run_code` catalog in the instructions lists its name as a Python function.
+
+### The catalog and `api`
+
+The catalog is a short instruction block. It does not contain signatures, descriptions or result types. It contains:
+
+- The rules for function calls in a script.
+- The names of the functions that are also direct tools. The model already knows their arguments from the direct tools.
+- The names of the functions that have no direct tool, grouped by MCP server.
+
+The sandbox has one more function, `api`. It returns the signature, the description and the result types of one function as a string. The model uses `api` before it calls a function that has no direct tool, or when it must know the shape of a result:
+
+```python
+api(name='lookup')
+```
+
+- `api` works for each function that the script can call in the current step.
+- `api` is synchronous, so the script calls it without `await`.
+- An unknown name fails the call. The error lists the valid names, and the script can catch it.
+- `api` is not a direct tool.
+- An `api` call is a tool call from a script. It counts against `max_tool_calls`, and the tool hooks, the run journal and the events include it.
+- When the agent has a tool with the name `api`, that tool keeps its name. The lookup function then gets the name `api2`, or the next free number, and the catalog shows that name.
+
+The sandbox checks the types of the first script in a session against the full signatures. A wrong argument thus gives a type error, also without an `api` call.
 
 ### Keep a tool out of scripts
 
@@ -90,7 +113,7 @@ class LookupTool(BaseTool[AppDependencies, LookupArgs, ToolResult]):
 ```
 
 - `context.script_call` is `True` only for a tool call from a script.
-- The `run_code` catalog shows the model and its nested models as `TypedDict` classes, and the function returns the model type. The script gets a `dict` with that shape.
+- `api` shows the model and its nested models as `TypedDict` classes, and the function returns the model type. The script gets a `dict` with that shape.
 - A tool without `script_result_type` shows the return type `Any`. The script gets the `content` of its result.
 - The provider never gets the schema. Pydantic AI sends no return schema without an opt-in.
 
@@ -147,4 +170,4 @@ A tool call from a script sends no `ToolCallEvent` and no `ToolResultEvent`.
 ## Known gaps
 
 - A call that the run cancels sends no end event. Its outcome in `ovid_code_calls` is `not_finished`.
-- An MCP tool without an output schema shows the return type `Any` in the catalog. Pydantic AI Harness then shows a `CodeModeReturnSchemaWarning`.
+- An MCP tool without an output schema shows the return type `Any` in the `api` result. Pydantic AI Harness then shows a `CodeModeReturnSchemaWarning`.
