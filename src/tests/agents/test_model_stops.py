@@ -25,11 +25,17 @@ from pydantic_ai.models.function import (
 )
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.settings import ThinkingLevel
+from pydantic_ai.usage import RequestUsage
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunError, ModelStopError, OvidCoreError
 from ovid_core.capabilities import ProviderCapability, ThinkingCapabilityConfig
+from ovid_core.capabilities.base import BaseCapability
+from ovid_core.capabilities.history import HistoryProcessorCapability
+from ovid_core.compaction import CompactionCapability
+from ovid_core.messages.models import AgentMessage
 from ovid_core.routing import ModelRef
+from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.events import AgentEvent, CapabilityEvent, RunFailedEvent
 from ovid_core.runtime.results import RunResult
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
@@ -102,10 +108,29 @@ async def test_a_stop_without_output_reports_only_short_provider_tokens(
     assert (failure.message, failure.details) == (message, details)
 
 
-async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(mocker: MockerFixture) -> None:
+async def _keep_history(
+    ctx: RunContext[AgentDependencies], history: tuple[AgentMessage, ...]
+) -> tuple[AgentMessage, ...]:
+    del ctx
+    return history
+
+
+@pytest.mark.parametrize(
+    'capabilities',
+    (
+        (HistoryProcessorCapability(id='history', processor=_keep_history),),
+        (CompactionCapability[AgentDependencies](id='compaction', trigger_tokens=10_000),),
+    ),
+    ids=('history processor', 'compaction above the trigger only with the stopped response'),
+)
+async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(
+    mocker: MockerFixture, capabilities: tuple[BaseCapability[AgentDependencies], ...]
+) -> None:
+    add = json.dumps({'left': 1, 'right': 2})
     replies: list[DeltaThinkingCalls | DeltaToolCalls | str] = [
+        {0: DeltaToolCall(name='add', json_args=add, tool_call_id='add-1')},
         {0: DeltaThinkingPart(content='Long thinking.')},
-        {0: DeltaToolCall(name='add', json_args=json.dumps({'left': 1, 'right': 2}), tool_call_id='add-1')},
+        {0: DeltaToolCall(name='add', json_args=add, tool_call_id='add-2')},
         'Three.',
     ]
     sent: list[tuple[list[ModelMessage], ThinkingLevel | None]] = []
@@ -123,6 +148,7 @@ async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(
             yield event
         if all(isinstance(part, ThinkingPart) for part in response.get().parts):
             response.finish_reason = 'length'
+            response._usage = RequestUsage(input_tokens=100, output_tokens=20_000)
 
     mocker.patch.object(FunctionStreamedResponse, '_get_event_iterator', stop)
     model = FunctionModel(stream_function=respond, profile=ModelProfile(supports_thinking=True))
@@ -131,7 +157,7 @@ async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(
         deps_type=AgentDependencies,
         output_type=str,
         toolsets=(ConsumerToolset((AddTool(),)),),
-        capabilities=(ProviderCapability(id='thinking', config=ThinkingCapabilityConfig(effort='high')),),
+        capabilities=(ProviderCapability(id='thinking', config=ThinkingCapabilityConfig(effort='high')), *capabilities),
     )
     agent = await create_agent_factory({'primary': model}).build(definition)
     async with agent.stream('Add.', deps=AgentDependencies(prefix='prefix')) as stream:
@@ -142,14 +168,17 @@ async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(
     recoveries = [
         event.payload
         for event in events
-        if isinstance(event, CapabilityEvent) and event.event == 'ovid.output_limit_recovery'
+        if isinstance(event, CapabilityEvent) and event.event in {'ovid.output_limit_recovery', 'compaction.started'}
     ]
-    follow_up = sent[1][0]
     assert (result.output, recoveries) == ('Three.', [{'finish_reason': 'length', 'effort': 'medium'}])
-    assert [effort for _, effort in sent] == ['high', 'medium', 'high']
-    assert not any(isinstance(message, ModelResponse) for message in follow_up)
-    assert _FOLLOW_UP in str(follow_up[-1].parts[-1].content)
-    assert [message.finish_reason for message in result.messages if message.role == 'response'][0] == 'length'
+    assert [effort for _, effort in sent] == ['high', 'high', 'medium', 'high']
+    sent_parts = [part for messages, _ in sent for message in messages for part in message.parts]
+    assert not any(isinstance(part, ThinkingPart) for part in sent_parts)
+    assert _FOLLOW_UP in str(sent[2][0][-1].parts[-1])
+    assert result.usage.request_count == 4
+    for messages in (result.messages, result.history):
+        finish_reasons = [message.finish_reason for message in messages if message.role == 'response']
+        assert finish_reasons == [None, 'length', None, None]
 
 
 @pytest.mark.parametrize(

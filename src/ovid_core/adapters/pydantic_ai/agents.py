@@ -61,6 +61,8 @@ class DefaultAgentCompiler:
             tracing = not isinstance(get_tracer_provider(), ProxyTracerProvider | NoOpTracerProvider)
             instrumented = observability.enabled is True or (observability.enabled == 'auto' and tracing)
             capabilities = (
+                # Before the compaction capabilities, because they read the usage of the last response in the request.
+                OutputLimitRecoveryCapability[Deps](),
                 *extensions.capabilities,
                 tool_hooks,
                 ProviderRetryEvents[Deps](
@@ -77,7 +79,6 @@ class DefaultAgentCompiler:
                     else ()
                 ),
                 PromptPrefixChangesCapability[Deps](),
-                OutputLimitRecoveryCapability[Deps](),
                 OvidToolCollisionsCapability[Deps](),
                 *(
                     (_SpanAttributes[Deps]({**observability.attributes, 'ovid.core.version': version('ovid-core')}),)
