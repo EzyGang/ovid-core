@@ -1,11 +1,17 @@
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 from pydantic import JsonValue
 from pydantic_ai import RunContext
+from pydantic_ai.messages import InstructionPart
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
+from pydantic_ai_harness.code_mode import CodeModeToolset
+from pydantic_ai_harness.code_mode._toolset import _RunCodeTool
 
+from ovid_core.adapters.pydantic_ai._code_mode_api import ApiTool
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect
 from ovid_core.models import BaseModel
 
@@ -48,13 +54,63 @@ def cut_strings(value: JsonValue) -> JsonValue:
     return value
 
 
-class OvidCodeModeToolset[Deps](WrapperToolset[Deps]):
-    async def get_tools(self, ctx: RunContext[Deps]) -> dict[str, ToolsetTool[Deps]]:
-        code_tools = await self.wrapped.get_tools(ctx)
-        source = cast(WrapperToolset[Deps], self.wrapped).wrapped
-        tools = {name: tool for name, tool in (await source.get_tools(ctx)).items() if not is_code_only(tool.tool_def)}
+@dataclass
+class OvidCodeModeToolset[Deps](CodeModeToolset[Deps]):
+    _short_catalog: str = field(default='', init=False, repr=False)
 
-        return {**tools, RUN_CODE_TOOL_NAME: code_tools[RUN_CODE_TOOL_NAME]}
+    async def get_tools(self, ctx: RunContext[Deps]) -> dict[str, ToolsetTool[Deps]]:
+        run_code = cast(_RunCodeTool[Deps], (await super().get_tools(ctx))[RUN_CODE_TOOL_NAME])
+        api = next(tool for tool in run_code.wrapped_tools.values() if isinstance(tool, ApiTool))
+        api.functions = run_code.callable_defs
+        self._short_catalog = render_catalog(run_code.callable_defs, api_name=api.tool_def.name)
+        direct = {
+            name: tool
+            for name, tool in run_code.wrapped_tools.items()
+            if tool is not api and not is_code_only(tool.tool_def)
+        }
+
+        return {**direct, RUN_CODE_TOOL_NAME: run_code}
+
+    async def get_instructions(self, ctx: RunContext[Deps]) -> list[InstructionPart]:
+        parts = await super().get_instructions(ctx)
+        *relayed, catalog = [parts] if isinstance(parts, InstructionPart) else cast(Sequence[InstructionPart], parts)
+
+        return [*relayed, replace(catalog, content=self._short_catalog)]
+
+
+def render_catalog(functions: dict[str, ToolDefinition], *, api_name: str) -> str:
+    if functions.keys() == {api_name}:
+        return ''
+
+    direct = [name for name, tool_def in functions.items() if name != api_name and not is_code_only(tool_def)]
+    code_only: defaultdict[str | None, list[str]] = defaultdict(list)
+    for name, tool_def in functions.items():
+        if is_code_only(tool_def):
+            # Pydantic AI sets the capability ID, and the capability of an MCP server has the ID of the server.
+            code_only[tool_def.capability_id].append(name)
+
+    synchronous = ', '.join(name for name, tool_def in functions.items() if tool_def.sequential)
+    sections = [
+        'A `run_code` script can call the functions below. They are already defined. Do not define or import them. '
+        'All arguments are keyword-only. '
+        f'Call these functions without `await`: {synchronous}. Call each other function with `await`.',
+        'To run calls at the same time, first `import asyncio`, then use `await asyncio.gather(...)` '
+        'with positional awaitables only.',
+        f"`{api_name}(name='<function>')` returns the signature, the description and the result types of a function.",
+    ]
+    if direct:
+        sections.append(
+            f'Functions that are also direct tools: {", ".join(direct)}. '
+            'Each one takes the arguments of the direct tool with the same name. '
+            'Its result can have a different shape than the text of the direct tool.'
+        )
+    if code_only:
+        servers = '\n'.join(f'- MCP server `{server}`: {", ".join(names)}' for server, names in code_only.items())
+        sections.append(
+            f'Functions without a direct tool. A script must look up each one with `{api_name}` first:\n{servers}'
+        )
+
+    return '\n\n'.join(sections)
 
 
 def describe_failure(message: str, calls: dict[str, CodeCall]) -> str:

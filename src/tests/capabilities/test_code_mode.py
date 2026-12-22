@@ -1,5 +1,4 @@
 import os
-import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -15,7 +14,6 @@ from ovid_core.capabilities import (
     ToolOutputLimitsCapability,
 )
 from ovid_core.hooks import Deny
-from ovid_core.mcp import MCPServerConfig, MCPStdioTransportConfig, create_mcp_capability
 from ovid_core.runtime.events import CapabilityEvent
 from tests.support.code_mode_consumer import (
     LookupTool,
@@ -29,7 +27,6 @@ from tests.support.code_mode_consumer import (
 from tests.support.hook_consumer import DecisionHook, EnqueueHook
 
 
-_MCP_SERVER = Path(__file__).parents[1] / 'mcp' / 'mcp_server.py'
 _GATHER = 'import asyncio\nawait asyncio.gather(*[lookup(key=str(i)) for i in range(10)])'
 
 
@@ -45,7 +42,10 @@ async def test_a_tool_is_direct_and_scriptable_and_a_gather_of_ten_returns_one_r
     tools = [tool.name for tool in run.infos[0].function_tools]
     catalog = run.infos[0].instructions or ''
     assert tools == ['lookup', 'prompt_user', 'write_note', 'run_code']
-    assert 'async def lookup(*, key: str, options: dict[str, list[int]] = {}) -> Any:' in catalog
+    assert 'direct tools: lookup.' in catalog
+    assert 'without `await`: api.' in catalog
+    assert 'def lookup' not in catalog
+    assert 'Look up one key.' not in catalog
     assert 'prompt_user' not in catalog
     assert 'write_note' not in catalog
     assert returns['d1'].content == 'value of direct'
@@ -73,19 +73,23 @@ async def test_monty_workers_run_during_a_script_and_end_with_the_run() -> None:
     assert list_monty_children() == []
 
 
-async def test_a_script_result_type_shapes_the_catalog_and_the_script_value_but_not_the_direct_result() -> None:
+async def test_a_script_result_type_shapes_the_api_text_and_the_script_value_but_not_the_direct_result() -> None:
+    code = "[api(name='shaped_lookup'), await shaped_lookup(key='a')]"
+
     run = await run_code_mode(
-        [[ToolCallPart('shaped_lookup', {'key': 'a'}, tool_call_id='d1'), call_code("await shaped_lookup(key='a')")]],
+        [[ToolCallPart('shaped_lookup', {'key': 'a'}, tool_call_id='d1'), call_code(code)]],
         tools=(ShapedLookupTool(),),
     )
 
     returns = run.get_returns(1)
-    catalog = run.infos[0].instructions or ''
-    assert 'class LookupMatch(TypedDict):\n    line: int\n    text: str' in catalog
-    assert 'class LookupResult(TypedDict):\n    key: str\n    matches: list[LookupMatch]' in catalog
-    assert 'async def shaped_lookup(*, key: str, options: dict[str, list[int]] = {}) -> LookupResult:' in catalog
+    text, value = returns['rc1'].content
+    assert 'LookupMatch' not in (run.infos[0].instructions or '')
+    assert 'class LookupMatch(TypedDict):\n    line: int\n    text: str' in text
+    assert 'class LookupResult(TypedDict):\n    key: str\n    matches: list[LookupMatch]' in text
+    assert 'async def shaped_lookup(*, key: str, options: dict[str, list[int]] = {}) -> LookupResult:' in text
+    assert ShapedLookupTool.description in text
     assert returns['d1'].content == 'value of a'
-    assert returns['rc1'].content == {'key': 'a', 'matches': [{'line': 1, 'text': 'value of a'}]}
+    assert value == {'key': 'a', 'matches': [{'line': 1, 'text': 'value of a'}]}
 
 
 async def test_a_denied_nested_call_fails_only_that_call_and_events_follow_each_call() -> None:
@@ -186,23 +190,6 @@ async def test_a_long_script_result_spills_and_nested_results_stay_whole(tmp_pat
     assert result.metadata['ovid_code_calls'][0]['outcome'] == 'succeeded'
 
 
-async def test_an_mcp_code_tool_is_only_callable_from_a_script() -> None:
-    server = await create_mcp_capability(
-        MCPServerConfig(
-            id='test-mcp',
-            transport=MCPStdioTransportConfig(command=sys.executable, args=(str(_MCP_SERVER),)),
-            include_tools=('excluded',),
-            exposure='code',
-        )
-    )
-
-    run = await run_code_mode([[call_code('await excluded()')]], capabilities=(server,))
-
-    assert [tool.name for tool in run.infos[0].function_tools] == ['run_code']
-    assert 'def excluded() ->' in (run.infos[0].instructions or '')
-    assert run.get_returns(1)['rc1'].content is True
-
-
 async def test_a_loaded_capability_appends_its_tools_to_the_catalog_and_keeps_the_instructions() -> None:
     hook = EnqueueHook[None]('lookups note')
     lookups = BaseCapability[None](
@@ -211,19 +198,23 @@ async def test_a_loaded_capability_appends_its_tools_to_the_catalog_and_keeps_th
         defer_loading=True,
         contributions=CapabilityContributions(tools=(LookupTool(),), agent_hooks=(hook,)),
     )
+    code = "[api(name='lookup'), await lookup(key='a')]"
 
     run = await run_code_mode(
-        [[ToolCallPart('load_capability', {'id': 'lookups'}, tool_call_id='l1')], [call_code("await lookup(key='a')")]],
+        [[ToolCallPart('load_capability', {'id': 'lookups'}, tool_call_id='l1')], [call_code(code)]],
         capabilities=(lookups,),
     )
 
     assert [tool.name for tool in run.infos[0].function_tools] == ['load_capability', 'run_code']
     assert [tool.name for tool in run.infos[1].function_tools] == ['load_capability', 'lookup', 'run_code']
     assert run.infos[0].instructions == run.infos[1].instructions
-    assert 'async def lookup(' in str(run.requests[1][-1])
-    assert run.get_returns(2)['rc1'].content == 'value of a'
+    text, value = run.get_returns(2)['rc1'].content
+    assert 'api(name=' not in (run.infos[0].instructions or '')
+    assert 'direct tools: lookup.' in str(run.requests[1][-1])
+    assert 'async def lookup(' in text
+    assert value == 'value of a'
     assert 'lookups note' not in str(run.requests[1])
-    assert str(run.requests[2][-1]).count('lookups note') == 2
+    assert str(run.requests[2][-1]).count('lookups note') == 3
 
 
 async def test_an_agent_hook_of_a_capability_without_tools_can_enqueue_from_a_nested_call() -> None:

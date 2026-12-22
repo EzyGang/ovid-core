@@ -10,9 +10,9 @@ from pydantic_ai.exceptions import SkipToolExecution, ToolFailedError, ToolRetry
 from pydantic_ai.messages import ToolCallPart, ToolReturn
 from pydantic_ai.tools import ToolDefinition, ToolDenied
 from pydantic_ai.toolsets import AbstractToolset
-from pydantic_ai_harness.code_mode import CodeModeToolset
 from pydantic_core import to_jsonable_python
 
+from ovid_core.adapters.pydantic_ai._code_mode_api import ApiToolset
 from ovid_core.adapters.pydantic_ai._code_mode_toolset import (
     RUN_CODE_TOOL_NAME,
     CodeCall,
@@ -44,8 +44,9 @@ class CodeModeAdapter[Deps](AbstractCapability[Deps]):
 
     def get_wrapper_toolset(self, toolset: AbstractToolset[Deps]) -> AbstractToolset[Deps]:
         config = self.config
-        code_mode = CodeModeToolset[Deps](
-            wrapped=toolset,
+
+        return OvidCodeModeToolset[Deps](
+            wrapped=ApiToolset[Deps](toolset),
             tool_selector=is_scriptable,
             max_tool_calls=config.max_tool_calls,
             resource_limits={
@@ -55,8 +56,6 @@ class CodeModeAdapter[Deps](AbstractCapability[Deps]):
             dynamic_catalog=True,
             capability=self,
         )
-
-        return OvidCodeModeToolset[Deps](code_mode)
 
     async def wrap_tool_execute[Result](
         self,

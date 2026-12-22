@@ -74,7 +74,7 @@ async def test_a_script_read_returns_the_text_result_and_an_image_or_a_read_erro
     handlers = HandlerCapability(schemes=(FakeScheme('docs', 'docs'), FakeScheme('figures', 'figure', resource=image)))
     code = '\n'.join(
         (
-            "results = [await read(path='docs://a')]",
+            "results = [') -> ReadScriptResult:' in api(name='read'), await read(path='docs://a')]",
             "for path in ('figure://1', 'nope://x'):",
             '    try:',
             '        await read(path=path)',
@@ -86,8 +86,8 @@ async def test_a_script_read_returns_the_text_result_and_an_image_or_a_read_erro
 
     run = await run_code_mode([[call_code(code)]], capabilities=(handlers, ReadCapability[None]()))
 
-    assert ') -> ReadScriptResult:' in (run.infos[0].instructions or '')
     assert run.get_returns(1)['rc1'].content == [
+        True,
         {'path': 'docs://a', 'text': 'scheme text', 'offset': 1, 'total': 1, 'truncated': False},
         '`figure://1` is image/png content, and a script gets only text. Call `read` directly to see it.',
         'Cannot read `nope://x` (unsupported): No handler reads the `nope` scheme',
