@@ -139,7 +139,9 @@ The compiler also adds the output limit recovery to each agent.
 See [Recovery after the output token limit](errors.md#recovery-after-the-output-token-limit).
 Its `after_node_run` hook replaces the `CallToolsNode` of a thinking-only response at the output token limit with a `ModelRequestNode` for the follow-up request.
 Thus the follow-up request does not use the output retry budget of the agent.
-Its `before_model_request` hook removes these responses from each request and lowers the `thinking` setting of the follow-up request.
+Its `before_model_request` hook lowers the `thinking` setting of the follow-up request.
+Its `prepare_model_request` hook removes the stopped responses from each request, after the last hook that can write the request messages to the history.
+The compiler puts it before the compaction capabilities, so that the usage of a stopped response does not start a compaction.
 
 ## Extension adaptation
 

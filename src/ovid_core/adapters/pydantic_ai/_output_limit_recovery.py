@@ -47,9 +47,7 @@ class OutputLimitRecoveryCapability[Deps](AbstractCapability[Deps]):
         ctx: RunContext[Deps],
         request_context: ModelRequestContext,
     ) -> ModelRequestContext:
-        messages = request_context.messages
-        request_context.messages = [message for message in messages if not _is_cut_off(message)]
-        step = takewhile(lambda message: isinstance(message, ModelRequest), reversed(messages))
+        step = takewhile(lambda message: isinstance(message, ModelRequest), reversed(request_context.messages))
         if not any(_has_follow_up(message) for message in step):
             return request_context
 
@@ -58,6 +56,19 @@ class OutputLimitRecoveryCapability[Deps](AbstractCapability[Deps]):
             settings['thinking'] = _LOWER_EFFORT.get(settings['thinking'], settings['thinking'])
         request_context.model_settings = settings
         await ctx.emit(OvidOutputLimitRecovery(finish_reason='length', effort=settings.get('thinking')))
+
+        return request_context
+
+    async def prepare_model_request(
+        self,
+        ctx: RunContext[Deps],
+        request_context: ModelRequestContext,
+    ) -> ModelRequestContext:
+        """Leave the stopped responses out here, because a `before_model_request` hook of another capability can write
+        its request messages back to the history.
+        """
+        del ctx
+        request_context.messages = [message for message in request_context.messages if not _is_cut_off(message)]
 
         return request_context
 
