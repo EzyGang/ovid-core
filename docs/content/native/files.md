@@ -1,6 +1,6 @@
 # Safe workspace files
 
-`ovid_native.files` provides bounded UTF-8 reads, directory listings, file creation, guarded replacement, and observation-authorized edits.
+`ovid_native.files` provides bounded UTF-8 reads, directory listings, complete-file writes, and observation-authorized edits.
 Files use the same `NativeWorkspaceSession` as native search, FFF, and AST operations.
 
 Installation does not activate file access.
@@ -43,7 +43,7 @@ The two capabilities contribute:
 | Tool | Source | Default approval | Effect | Purpose |
 | --- | --- | --- | --- | --- |
 | `read` | `ReadCapability` | Not required | `read`, `safe` | Read bounded text lines or one workspace directory tree |
-| `write` | `WorkspaceFilesCapability` | Required | `workspace_write`, `unsafe` | Create a file or replace a completely observed file |
+| `write` | `WorkspaceFilesCapability` | Required | `workspace_write`, `unsafe` | Create a file or overwrite a complete existing file |
 | `edit` | `WorkspaceFilesCapability` | Required | `workspace_write`, `unsafe` | Apply the current edit mode |
 
 The Effect column shows the `ToolEffect` of each tool.
@@ -125,10 +125,10 @@ Accepted `.` components and both path separators use one normalized `/`-separate
 The ledger, result, event, and conflict use this identity.
 
 Read, write, edit, Hashline `MV`, replace, and apply-patch accept absolute paths outside the workspace root.
-These paths use the same observation guard as workspace paths.
+These paths use the same rules as workspace paths.
 The identity of an outside path is its lexically normalized absolute path with `/` separators.
 Ovid Native does not resolve symlinks in this identity.
-Thus `/tmp/x` and `/private/tmp/x` are two paths, and each path needs its own read.
+Thus `/tmp/x` and `/private/tmp/x` are two paths, and an edit of each path needs its own read.
 A directory read names entries outside the root by their absolute paths.
 A change outside the root publishes no change event.
 A move across the root publishes `delete` or `create` for the workspace side only.
@@ -139,7 +139,7 @@ The extension capsule ABI accepts workspace-relative paths only.
 
 Large files remain bounded.
 A file above `max_observation_file_bytes` cannot produce an authorizing observation.
-Therefore, the file cannot authorize an edit.
+Therefore, the file cannot authorize an edit. A `write` can still overwrite it.
 
 ## Read through the read tool
 
@@ -183,7 +183,7 @@ A line that does not fit ends the read with a continuation selector.
 The receipt covers only the returned lines, so an edit of a line after the cut fails.
 The router does not cut this text again.
 A [`run_code` script](../guides/code-mode.md) read of one file gets the plain line text, without the `[path#TAG]` line, line prefixes, or notices.
-The `tag` field of the script result holds the tag that `edit` and `write` take.
+The `tag` field of the script result holds the tag that `edit` takes.
 It is `None` when the file has no editable observation, for example when the file is too large to edit.
 A path, selector, or workspace read error then fails the script call with a `ResourceReadError`.
 
@@ -219,35 +219,44 @@ Thus a `read` of a format file never authorizes an edit, and a later edit of the
 ## Create or replace a complete file
 
 ```python
-from ovid_native.files import WorkspaceCreateRequest, WorkspaceReplaceRequest
+from ovid_native.files import WorkspaceWriteRequest
 
 
-created = await workspace.files.create_file(
-    WorkspaceCreateRequest(path='src/generated.py', content='value = 1\n')
+created = await workspace.files.write_file(
+    WorkspaceWriteRequest(path='src/generated.py', content='value = 1\n')
 )
+assert created.changes[0].operation == 'create'
 
-read = await workspace.files.read_file(
-    WorkspaceFileReadRequest(path='src/generated.py')
+updated = await workspace.files.write_file(
+    WorkspaceWriteRequest(path='src/generated.py', content='value = 2\n')
 )
-assert read.observation is not None
-
-replaced = await workspace.files.replace_file(
-    WorkspaceReplaceRequest(
-        path='src/generated.py',
-        content='value = 2\n',
-        tag=read.observation.tag,
-    )
-)
+assert updated.changes[0].operation == 'update'
 ```
 
-Creation rejects an existing path.
-The error tells you to read the file and then send `write` with the `replace` operation and the `tag` of that read.
-Creation makes missing parent folders when `EditPolicy.create_parent_directories` is `True`, which is the default.
-Replacement requires a current and complete observation of the regular text file.
-File replacement uses a temporary file in the same directory.
-It makes an atomic commit for that file.
+`write_file` creates a file or overwrites the complete existing file.
+It needs no tag and no earlier read.
 
-The model-facing `write` tool dispatches these operations through `WorkspaceWriteRequest.operation`.
+**Warning:** A `write` can overwrite content that nobody read, for example a change that the user made after the last read.
+Use `edit` to change a part of a file.
+
+A new file uses the line endings of the content.
+`write_file` makes missing parent folders when `EditPolicy.create_parent_directories` is `True`, which is the default.
+
+An existing file keeps its permissions.
+An existing text file also keeps its byte order mark and its line endings.
+An existing file without a line break gets the line endings of the content.
+
+`write_file` also overwrites a file that is not UTF-8 text or that is larger than `max_observation_file_bytes`.
+It does not load the old text of such a file.
+Thus the file keeps only its permissions, and `before_sha256` of the change is `None`.
+
+A path to a directory or to another item that is not a regular file raises `WorkspacePathError`, and nothing changes.
+The write uses a temporary file in the same directory.
+It makes an atomic commit for that file.
+The result gives a new tag that authorizes an `edit` of the returned lines.
+
+The model-facing `write` tool takes only the `path` and `content` of a `WorkspaceWriteRequest`.
+Its result text ends with `Created PATH.` for a new file or `Overwrote the existing file PATH.` for an existing file.
 A script call of `write` returns the [script result of an edit](#edit-from-a-script).
 
 ## Select an edit mode
@@ -417,7 +426,7 @@ Each entry in `files` has these fields:
 | `operation` | `create`, `update`, `delete`, or `move`. |
 | `path` | The path before the change. |
 | `destination` | The new path after a move, or `None`. |
-| `tag` | The new tag for the next `edit` or `write` of the file. It is `None` after a delete, or when the file is too large to edit. |
+| `tag` | The new tag for the next `edit` of the file. It is `None` after a delete, or when the file is too large to edit. |
 | `lines` | The lines around the change, each with `line_number` and `text`. The next edit can change these lines. |
 
 The `metadata` of a script call also lists the changed files under `changed_paths`.
@@ -457,12 +466,13 @@ In that session, `edit_mode` and `edit_policy` raise `WorkspaceOperationUnavaila
 
 ## Mutation safety and results
 
-All existing-file changes require compatible evidence from the same workspace session and path.
+An edit of an existing file requires compatible evidence from the same workspace session and path.
 The operation must have rendered every changed or removed line.
 Each line must still match its retained full digest.
 Gap insertion requires an unchanged adjacent rendered line.
 
 Delete and move require complete source coverage.
+A complete-file `write` requires no evidence.
 Exact current lines from all workspace content tools share the same ledger.
 These lines can authorize Hashline.
 The following values cannot authorize edits:
@@ -604,7 +614,7 @@ FFF retains one view for the index lifetime.
 Content results include its revision.
 
 A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
-`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `25`.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `26`.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.
