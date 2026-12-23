@@ -1,0 +1,998 @@
+{
+  "release": "0.3.0",
+  "modules": {
+    "ovid_core.capabilities.base": {
+      "BaseCapability": {
+        "implemented_by_plugins": true,
+        "fields": {
+          "contributions": {
+            "required": false
+          },
+          "defer_loading": {
+            "required": false
+          },
+          "description": {
+            "required": false
+          },
+          "id": {
+            "required": true
+          },
+          "requirements": {
+            "required": false
+          }
+        },
+        "methods": {
+          "bind": [
+            {
+              "name": "services",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "from_spec": [
+            {
+              "name": "args",
+              "kind": "VAR_KEYWORD",
+              "required": false
+            }
+          ],
+          "get_serialization_name": []
+        }
+      },
+      "CapabilityContributions": {
+        "fields": {
+          "agent_hooks": {
+            "required": false
+          },
+          "content_formats": {
+            "required": false
+          },
+          "hooks": {
+            "required": false
+          },
+          "instructions": {
+            "required": false
+          },
+          "model_settings": {
+            "required": false
+          },
+          "resource_schemes": {
+            "required": false
+          },
+          "tools": {
+            "required": false
+          }
+        }
+      }
+    },
+    "ovid_core.errors": {
+      "ToolExecutionError": {
+        "fields": {
+          "code": {
+            "required": false
+          },
+          "details": {
+            "required": false
+          }
+        },
+        "methods": {
+          "__init__": []
+        }
+      }
+    },
+    "ovid_core.hooks": {
+      "BaseToolHook": {
+        "implemented_by_plugins": true,
+        "methods": {
+          "__init__": [],
+          "handle_after_tool": [
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "call",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "result",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "handle_before_tool": [
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "call",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "handle_tool_error": [
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "call",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "error",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "Deny": {
+        "fields": {
+          "message": {
+            "required": false
+          }
+        }
+      },
+      "Proceed": {
+        "fields": {
+          "arguments": {
+            "required": true
+          }
+        }
+      },
+      "RequireApproval": {
+        "fields": {
+          "metadata": {
+            "required": false
+          },
+          "reason": {
+            "required": false
+          }
+        }
+      },
+      "ToolCall": {
+        "fields": {
+          "arguments": {
+            "required": true
+          },
+          "capability_id": {
+            "required": false
+          },
+          "source": {
+            "required": true
+          },
+          "tool_call_id": {
+            "required": true
+          },
+          "tool_id": {
+            "required": false
+          },
+          "tool_name": {
+            "required": true
+          }
+        },
+        "methods": {
+          "parse_arguments": [
+            {
+              "name": "args_type",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "ToolCallSource": {
+        "values": [
+          "ovid",
+          "mcp",
+          "external"
+        ]
+      },
+      "ToolDecision": {
+        "values": [
+          "Proceed",
+          "Deny",
+          "RequireApproval"
+        ]
+      }
+    },
+    "ovid_core.models": {
+      "BaseModel": {}
+    },
+    "ovid_core.plugins": {
+      "CapabilityFactory": {
+        "implemented_by_plugins": true,
+        "abstract": [
+          "create",
+          "id",
+          "requirements"
+        ],
+        "fields": {
+          "id": {
+            "required": false
+          },
+          "requirements": {
+            "required": false
+          }
+        },
+        "methods": {
+          "create": [
+            {
+              "name": "context",
+              "kind": "KEYWORD_ONLY",
+              "required": true
+            }
+          ]
+        }
+      },
+      "OvidPlugin": {
+        "implemented_by_plugins": true,
+        "runtime_checkable": true,
+        "abstract": [
+          "api_version",
+          "config_model",
+          "id",
+          "register",
+          "version"
+        ],
+        "fields": {
+          "api_version": {
+            "required": false
+          },
+          "config_model": {
+            "required": false
+          },
+          "id": {
+            "required": false
+          },
+          "version": {
+            "required": false
+          }
+        },
+        "methods": {
+          "register": [
+            {
+              "name": "registrar",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "PluginActivationContext": {
+        "fields": {
+          "configuration": {
+            "required": false
+          },
+          "services": {
+            "required": true
+          }
+        }
+      },
+      "ScopedPluginRegistrar": {
+        "methods": {
+          "register_capability": [
+            {
+              "name": "capability",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "register_capability_type": [
+            {
+              "name": "capability_type",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "register_content_format": [
+            {
+              "name": "handler",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "register_resource_scheme": [
+            {
+              "name": "handler",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "register_shutdown_callback": [
+            {
+              "name": "callback",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "register_skills": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "register_startup_callback": [
+            {
+              "name": "callback",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "ServiceCapability": {
+        "implemented_by_plugins": true,
+        "abstract": [
+          "_contribute",
+          "_get_required_features",
+          "_get_service_ref"
+        ],
+        "fields": {
+          "contributions": {
+            "required": false
+          },
+          "defer_loading": {
+            "required": false
+          },
+          "description": {
+            "required": false
+          },
+          "id": {
+            "required": true
+          },
+          "requirements": {
+            "required": false
+          }
+        },
+        "methods": {
+          "_contribute": [
+            {
+              "name": "service",
+              "kind": "POSITIONAL_ONLY",
+              "required": true
+            }
+          ],
+          "_get_required_features": [],
+          "_get_service_ref": [],
+          "bind": [
+            {
+              "name": "services",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "from_spec": [
+            {
+              "name": "args",
+              "kind": "VAR_KEYWORD",
+              "required": false
+            }
+          ],
+          "get_serialization_name": []
+        }
+      }
+    },
+    "ovid_core.read": {
+      "FormatHandler": {
+        "implemented_by_plugins": true,
+        "abstract": [
+          "extensions",
+          "id",
+          "matches",
+          "media_types",
+          "operations",
+          "render",
+          "sniff_bytes"
+        ],
+        "fields": {
+          "extensions": {
+            "required": false
+          },
+          "id": {
+            "required": false
+          },
+          "media_types": {
+            "required": false
+          },
+          "operations": {
+            "required": false
+          },
+          "sniff_bytes": {
+            "required": false
+          }
+        },
+        "methods": {
+          "matches": [
+            {
+              "name": "head",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "render": [
+            {
+              "name": "source",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "request",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "limits",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "Resource": {
+        "fields": {
+          "content_type": {
+            "required": false
+          },
+          "data": {
+            "required": false
+          },
+          "dropped_files": {
+            "required": false
+          },
+          "files": {
+            "required": false
+          },
+          "framed": {
+            "required": false
+          },
+          "immutable": {
+            "required": false
+          },
+          "metadata": {
+            "required": false
+          },
+          "next_offset": {
+            "required": false
+          },
+          "offset": {
+            "required": false
+          },
+          "over_limit": {
+            "required": false
+          },
+          "text": {
+            "required": false
+          },
+          "total": {
+            "required": false
+          },
+          "truncated": {
+            "required": false
+          }
+        }
+      },
+      "ResourceBacking": {
+        "values": [
+          "file",
+          "virtual",
+          "remote"
+        ]
+      },
+      "ResourceErrorKind": {
+        "values": [
+          "not_found",
+          "unsupported",
+          "damaged",
+          "encrypted",
+          "too_large",
+          "denied"
+        ]
+      },
+      "ResourceLimits": {
+        "fields": {
+          "columns": {
+            "required": false
+          },
+          "file_bytes": {
+            "required": false
+          },
+          "input_bytes": {
+            "required": false
+          },
+          "output_chars": {
+            "required": false
+          },
+          "pages": {
+            "required": false
+          },
+          "rows": {
+            "required": false
+          }
+        }
+      },
+      "ResourceReadError": {
+        "fields": {
+          "code": {
+            "required": false
+          },
+          "details": {
+            "required": false
+          },
+          "kind": {
+            "required": false
+          }
+        },
+        "methods": {
+          "__init__": [
+            {
+              "name": "kind",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "message",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "ResourceReadTier": {
+        "values": [
+          "automatic",
+          "ask"
+        ]
+      },
+      "ResourceRequest": {
+        "fields": {
+          "limit": {
+            "required": false
+          },
+          "offset": {
+            "required": false
+          },
+          "operation": {
+            "required": false
+          },
+          "sheet": {
+            "required": false
+          }
+        }
+      },
+      "ResourceSelectors": {
+        "values": [
+          "lines",
+          "none",
+          "opaque"
+        ]
+      },
+      "ResourceSource": {
+        "fields": {
+          "media_type": {
+            "required": false
+          },
+          "name": {
+            "required": false
+          },
+          "size": {
+            "required": false
+          }
+        },
+        "methods": {
+          "__init__": [
+            {
+              "name": "name",
+              "kind": "KEYWORD_ONLY",
+              "required": true
+            },
+            {
+              "name": "size",
+              "kind": "KEYWORD_ONLY",
+              "required": true
+            },
+            {
+              "name": "data",
+              "kind": "KEYWORD_ONLY",
+              "required": true
+            },
+            {
+              "name": "media_type",
+              "kind": "KEYWORD_ONLY",
+              "required": false
+            }
+          ],
+          "read": [],
+          "read_head": [
+            {
+              "name": "size",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "ResourceSpec": {
+        "fields": {
+          "backing": {
+            "required": true
+          },
+          "immutable": {
+            "required": false
+          },
+          "read_tier": {
+            "required": false
+          },
+          "selectors": {
+            "required": false
+          }
+        }
+      },
+      "SchemeHandler": {
+        "implemented_by_plugins": true,
+        "abstract": [
+          "get_prompt_doc",
+          "id",
+          "resolve",
+          "scheme",
+          "spec"
+        ],
+        "fields": {
+          "id": {
+            "required": false
+          },
+          "scheme": {
+            "required": false
+          },
+          "spec": {
+            "required": false
+          }
+        },
+        "methods": {
+          "get_prompt_doc": [],
+          "resolve": [
+            {
+              "name": "url",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "request",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "limits",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      }
+    },
+    "ovid_core.runtime": {
+      "ConversationId": {
+        "fields": {
+          "root": {
+            "required": true
+          }
+        },
+        "methods": {
+          "new": []
+        }
+      },
+      "RunContext": {
+        "fields": {
+          "conversation_id": {
+            "required": true
+          },
+          "deps": {
+            "required": true
+          },
+          "inactive_capabilities": {
+            "required": false
+          },
+          "run_id": {
+            "required": true
+          },
+          "run_step": {
+            "required": false
+          },
+          "usage": {
+            "required": false
+          }
+        }
+      },
+      "RunId": {
+        "fields": {
+          "root": {
+            "required": true
+          }
+        },
+        "methods": {
+          "new": []
+        }
+      }
+    },
+    "ovid_core.services": {
+      "AgentServiceKey": {
+        "fields": {
+          "api_version": {
+            "required": true
+          },
+          "id": {
+            "required": true
+          },
+          "value_type": {
+            "required": false
+          }
+        }
+      },
+      "AgentServiceRef": {
+        "fields": {
+          "key": {
+            "required": true
+          },
+          "name": {
+            "required": false
+          }
+        }
+      },
+      "AgentServiceRequirement": {
+        "fields": {
+          "api_version": {
+            "required": true
+          },
+          "name": {
+            "required": false
+          },
+          "required_features": {
+            "required": false
+          },
+          "service_id": {
+            "required": true
+          }
+        },
+        "methods": {
+          "build_ref": []
+        }
+      },
+      "AgentServices": {
+        "methods": {
+          "contains": [
+            {
+              "name": "ref",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "resolve": [
+            {
+              "name": "ref",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      }
+    },
+    "ovid_core.tools.base": {
+      "BaseTool": {
+        "implemented_by_plugins": true,
+        "abstract": [
+          "execute"
+        ],
+        "fields": {
+          "approval": {
+            "required": false
+          },
+          "args_type": {
+            "required": true
+          },
+          "defer_loading": {
+            "required": false
+          },
+          "description": {
+            "required": true
+          },
+          "effect": {
+            "required": false
+          },
+          "id": {
+            "required": true
+          },
+          "presentation": {
+            "required": false
+          },
+          "result_type": {
+            "required": true
+          },
+          "script_result_type": {
+            "required": false
+          },
+          "scriptable": {
+            "required": false
+          },
+          "timeout_seconds": {
+            "required": false
+          }
+        },
+        "methods": {
+          "__init__": [],
+          "execute": [
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "arguments",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "get_idempotency_key": [
+            {
+              "name": "arguments",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
+        }
+      },
+      "EnqueuePriority": {
+        "values": [
+          "asap",
+          "when_idle"
+        ]
+      },
+      "ToolExecutionContext": {
+        "fields": {
+          "approval_metadata": {
+            "required": false
+          },
+          "approved": {
+            "required": false
+          },
+          "events": {
+            "required": false
+          },
+          "run": {
+            "required": true
+          },
+          "script_call": {
+            "required": false
+          },
+          "tool_call_id": {
+            "required": true
+          }
+        },
+        "methods": {
+          "emit": [
+            {
+              "name": "event",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "payload",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "enqueue": [
+            {
+              "name": "content",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "priority",
+              "kind": "KEYWORD_ONLY",
+              "required": false
+            }
+          ],
+          "report_progress": [
+            {
+              "name": "message",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "progress",
+              "kind": "KEYWORD_ONLY",
+              "required": false
+            },
+            {
+              "name": "data",
+              "kind": "KEYWORD_ONLY",
+              "required": false
+            }
+          ]
+        }
+      },
+      "ToolPresentation": {
+        "fields": {
+          "grammar": {
+            "required": false
+          },
+          "input_format": {
+            "required": false,
+            "values": [
+              "json",
+              "text"
+            ]
+          },
+          "wire_name": {
+            "required": false
+          }
+        }
+      }
+    },
+    "ovid_core.tools.models": {
+      "ToolApproval": {
+        "fields": {
+          "metadata": {
+            "required": false
+          },
+          "reason": {
+            "required": false
+          },
+          "required": {
+            "required": false
+          }
+        }
+      },
+      "ToolEffect": {
+        "fields": {
+          "kind": {
+            "required": false,
+            "values": [
+              "read",
+              "workspace_write",
+              "external"
+            ]
+          },
+          "replay": {
+            "required": false,
+            "values": [
+              "safe",
+              "unsafe"
+            ]
+          }
+        }
+      },
+      "ToolResult": {
+        "fields": {
+          "content": {
+            "required": true
+          },
+          "files": {
+            "required": false
+          },
+          "metadata": {
+            "required": false
+          }
+        }
+      }
+    }
+  }
+}

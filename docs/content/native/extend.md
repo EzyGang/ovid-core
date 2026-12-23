@@ -265,6 +265,8 @@ Do not run blocking work on the event loop. Call `run_native` to run it in a wor
 
 ## Versioning
 
-Before version 1.0, a minor release can change the public API. Pin the minor version in your dependencies.
+Before version 1.0, a minor release can change the public API of `ovid_native`. In code that is not a plugin, pin the minor version in your dependencies.
+
+A plugin is a distribution with an entry point in the `ovid_core.plugins.v1` group. It uses the names of the [plugin API v1](../api/plugins.md#plugin-api-v1), and it requires a minimum version of `ovid-core` and no maximum version. The Python modules of `ovid_native` are not part of that API.
 
 `WORKSPACE_SERVICE_KEY.api_version` increments only for a change that breaks released plugins. A capability requires the version that it was built with. A session binding with a different version does not satisfy the capability, and agent construction fails with an "is not bound" error. If you write your own session, declare the current version and implement all protocol members.
