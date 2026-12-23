@@ -9,7 +9,7 @@ Declare the search profile in application metadata:
 ```toml
 [project]
 dependencies = [
-  "ovid-native[search]>=0.3.0,<0.4.0",
+  "ovid-native[search]>=0.3.1,<0.4.0",
 ]
 ```
 
