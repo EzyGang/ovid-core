@@ -75,3 +75,37 @@ jobs:
         run: uv sync --locked
       - name: Run tests
         run: uv run task tests
+
+  plugin-compatibility:
+    name: Plugin compatibility (lsp, documents)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RELEASE_VERSION: '0.3.0'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out the tests of the released plugins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: EzyGang/ovid-extensions
+          ref: v${{ env.RELEASE_VERSION }}
+          path: ovid-extensions
+          persist-credentials: false
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.14'
+          enable-cache: true
+          save-cache: false
+          cache-dependency-glob: uv.lock
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Install the released packages
+        run: uv pip install "ovid-native==$RELEASE_VERSION" "ovid-extensions[documents,lsp]==$RELEASE_VERSION"
+      - name: Check that the tests use this checkout
+        run: uv run --no-sync python -c 'import ovid_core; assert "site-packages" not in ovid_core.__file__'
+      - name: Run the plugin tests
+        run: uv run --no-sync pytest --no-cov ovid-extensions/plugins/documents/tests ovid-extensions/plugins/lsp/tests
