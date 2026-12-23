@@ -209,6 +209,7 @@ InMemoryTodoStore
 StateBackedTodoStore
 InMemoryConversationStateStore
 CONVERSATION_STATE_SERVICE_KEY
+WORKSPACE_ROOT_SERVICE_KEY
 tool_id
 _.__cause__
 replay

@@ -90,6 +90,7 @@ Import each name from the module in this table:
 | `ovid_core.services` | `AgentServiceKey`, `AgentServiceRef`, `AgentServiceRequirement`, `AgentServices` |
 | `ovid_core.tools.base` | `BaseTool`, `EnqueuePriority`, `ToolExecutionContext`, `ToolPresentation` |
 | `ovid_core.tools.models` | `ToolApproval`, `ToolEffect`, `ToolResult` |
+| `ovid_core.workspace_root` | `WORKSPACE_ROOT_SERVICE_KEY`, `WorkspaceRoot` |
 
 These members of the listed classes are not part of the plugin API:
 
@@ -354,7 +355,7 @@ Before binding, `contributions` is empty.
 ```python
 from dataclasses import dataclass
 
-from ovid_core.capabilities import CapabilityContributions
+from ovid_core.capabilities.base import CapabilityContributions
 from ovid_core.plugins import ServiceCapability
 from ovid_core.services import AgentServiceKey, AgentServiceRef
 
