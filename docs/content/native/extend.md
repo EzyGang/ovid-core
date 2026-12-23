@@ -267,4 +267,4 @@ Do not run blocking work on the event loop. Call `run_native` to run it in a wor
 
 Before version 1.0, a minor release can change the public API. Pin the minor version in your dependencies.
 
-A change to the `WorkspaceSession` protocol always increments `WORKSPACE_SERVICE_KEY.api_version`. A capability requires the version that it was built with. A session binding with a different version does not satisfy the capability, and agent construction fails with an "is not bound" error. If you write your own session, declare the current version and implement all protocol members.
+`WORKSPACE_SERVICE_KEY.api_version` increments only for a change that breaks released plugins. A capability requires the version that it was built with. A session binding with a different version does not satisfy the capability, and agent construction fails with an "is not bound" error. If you write your own session, declare the current version and implement all protocol members.

@@ -614,7 +614,7 @@ FFF retains one view for the index lifetime.
 Content results include its revision.
 
 A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
-`WORKSPACE_SERVICE_KEY.api_version` is `11`, and the native API of `_native.get_runtime_info()` is `26`.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `26`.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.
