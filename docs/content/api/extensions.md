@@ -467,12 +467,15 @@ Thus a hook can call `report_progress`, `emit`, and `enqueue`, also for a nested
 | `tool_id` | The Ovid tool `id` for an Ovid tool. `None` for other tools. |
 | `capability_id` | The ID of the capability that owns the tool, or `None`. |
 | `source` | `'ovid'`, `'mcp'`, or `'external'`. |
+| `effect` | The [`ToolEffect`](#tooleffect) that `resolve_effect` gives for the tool definition. The default is `ToolEffect()`. |
 
 The adapter sets `source` with these rules:
 
 - `'ovid'`: the Ovid toolset adapter supplies the tool.
 - `'mcp'`: the tool definition metadata has the `annotations` and `meta` keys. `MCPToolset` writes these keys for each MCP tool.
 - `'external'`: all other tools, for example passthrough, Pydantic AI Harness, and third-party plugin tools.
+
+For an MCP tool, `effect` comes from the hints of the server, and a server can give a wrong hint.
 
 `call.parse_arguments(args_type)` validates `arguments` with an Ovid `BaseModel` and returns the model.
 It raises `ValidationError` when the arguments do not match.
