@@ -645,6 +645,7 @@ A later run evaluates each source again and does not use the stored text.
 `defer_loading`, `contributions`, and inspectable `AgentServiceRequirement` values. Its default `bind(services)`
 validates requirements and returns itself. Stateful capabilities return a frozen bound value whose contributions use
 the resolved service providers.
+`validate_requirements(services)` checks the requirements and does not bind the capability.
 
 `build_descriptor(source=...)` returns the `AgentCapabilityDescriptor` with the deferred-loading state and the instructions.
 Its `instructions` field contains only the static strings.

@@ -14,7 +14,7 @@ from ovid_core.models import BaseModel
 from ovid_core.plugins.activation import PluginActivation, ScopedPluginRegistrar
 from ovid_core.plugins.discovery import load_plugin
 from ovid_core.plugins.models import OvidPlugin, PluginCatalog, PluginCatalogEntry
-from ovid_core.plugins.registrar import PluginActivationContext, PluginRegistrar
+from ovid_core.plugins.registrar import CapabilityFactory, PluginActivationContext, PluginRegistrar
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.services import AgentServices
 from ovid_core.sessions.hooks import BaseSessionHook
@@ -23,7 +23,7 @@ from ovid_core.sessions.hooks import BaseSessionHook
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PluginHost:
     registrar: PluginRegistrar
-    capability_ids: tuple[str, ...]
+    capability_plugins: dict[str, str]
     service_configurator_ids: tuple[str, ...]
     capability_types: tuple[type[BaseCapability[Any]], ...]
     skill_directories: tuple[Path, ...]
@@ -44,7 +44,9 @@ class PluginHost:
 
             yield cls(
                 registrar=registrar,
-                capability_ids=tuple(identifier for item in activations for identifier in item.capability_ids),
+                capability_plugins={
+                    identifier: item.plugin_id for item in activations for identifier in item.capability_ids
+                },
                 service_configurator_ids=tuple(
                     identifier for item in activations for identifier in item.service_configurator_ids
                 ),
@@ -55,10 +57,26 @@ class PluginHost:
                 content_formats=tuple(handler for item in activations for handler in item.content_formats),
             )
 
+    @property
+    def capability_ids(self) -> tuple[str, ...]:
+        return tuple(self.capability_plugins)
+
     def build_capabilities(self, *, services: AgentServices) -> tuple[BaseCapability[Any], ...]:
         context = PluginActivationContext(services=services)
         factories = self.registrar.select_capability_factories(self.capability_ids)
-        return tuple(factory.create(context=context) for factory in factories)
+        return tuple(self._build_capability(factory, context=context) for factory in factories)
+
+    def _build_capability(self, factory: CapabilityFactory, *, context: PluginActivationContext) -> BaseCapability[Any]:
+        plugin_id = self.capability_plugins[factory.id]
+
+        try:
+            capability = factory.create(context=context)
+            capability.validate_requirements(context.services)
+        except Exception as error:
+            message = f'Plugin {plugin_id!r} cannot build its capabilities: {error}'
+            raise PluginError(message, plugin_id=plugin_id, phase='build') from error
+
+        return capability
 
 
 def _select_enabled_entries(

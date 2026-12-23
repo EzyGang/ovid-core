@@ -73,10 +73,12 @@ class BaseCapability[Deps]:
             source=source,
         )
 
-    def bind(self, services: AgentServices) -> Self:
+    def validate_requirements(self, services: AgentServices) -> None:
         for requirement in self.requirements:
             services.validate(requirement, consumer=self.id)
 
+    def bind(self, services: AgentServices) -> Self:
+        self.validate_requirements(services)
         return self
 
     @classmethod
