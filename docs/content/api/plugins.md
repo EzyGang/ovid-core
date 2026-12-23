@@ -221,8 +221,9 @@ Activation does these steps in this sequence:
 
 | Member | Meaning |
 | --- | --- |
-| `build_capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. |
+| `build_capabilities(services=...)` | Builds the selected capabilities in plugin order and registration order. It checks the `requirements` of each capability against `services`. |
 | `capability_ids` | The IDs of the selected capabilities. |
+| `capability_plugins` | A mapping from the ID of each selected capability to the ID of its plugin. |
 | `service_configurator_ids` | The IDs of the service configurators of all enabled plugins, in plugin order and registration order. |
 | `capability_types` | The capability types of all enabled plugins, in plugin order and registration order. |
 | `skill_directories` | The skill directories of all enabled plugins, in plugin order. |
@@ -251,7 +252,7 @@ If a shutdown callback fails, the host continues with the other shutdown callbac
 
 ## Errors
 
-Activation raises `PluginError` with `plugin_id` and `phase`.
+`PluginHost.activate()`, `PluginHost.build_capabilities()`, and the service factories of a plugin raise `PluginError` with `plugin_id` and `phase`.
 
 | Phase | Condition |
 | --- | --- |
@@ -259,9 +260,11 @@ Activation raises `PluginError` with `plugin_id` and `phase`.
 | `'config'` | The configuration is not valid, the plugin accepts no configuration, or `contributions` names an unknown capability. The message names the fields. |
 | `'register'` | `register` raises an exception, an ID or a capability type name is outside the plugin namespace, a capability type has no serialization name, a plugin registers a reserved scheme, or an ID is a duplicate. |
 | `'startup'` | A startup callback raises an exception. |
+| `'build'` | A capability factory, a service provider factory, or a service configurator raises an exception, a service or its API version is missing, or a service does not have a required feature. The message contains the text of the original error. |
 | `'shutdown'` | A shutdown callback raises an exception. |
 
 Each error keeps the original exception as its cause.
+An application can use `plugin_id` to activate the plugins again without the plugin that failed.
 
 ## Stable IDs and collisions
 

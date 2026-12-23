@@ -213,7 +213,7 @@ class ExtensionCollisionError(AgentConstructionError):
     code = ErrorCode.EXTENSION_COLLISION
 
 
-type PluginPhase = Literal['discover', 'load', 'config', 'register', 'startup', 'shutdown']
+type PluginPhase = Literal['discover', 'load', 'config', 'register', 'startup', 'build', 'shutdown']
 
 
 class PluginError(OvidCoreError):

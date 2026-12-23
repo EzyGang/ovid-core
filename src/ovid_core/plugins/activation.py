@@ -5,6 +5,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import JsonValue
+
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.errors import PluginError
 from ovid_core.models import BaseModel
@@ -16,6 +18,7 @@ from ovid_core.plugins.registrar import (
     ServiceProviderBuilder,
 )
 from ovid_core.read.handlers import RESERVED_SCHEMES, FormatHandler, SchemeHandler
+from ovid_core.services import AgentServiceBinding
 from ovid_core.sessions.hooks import BaseSessionHook
 
 
@@ -109,8 +112,7 @@ class ScopedPluginRegistrar:
         identifier = self._require_namespace(id, kind='service provider')
         self._stage(
             lambda registrar: registrar.register_service_provider_factory(
-                id=identifier,
-                factory=lambda *, context, config: factory(context=self._scope_context(context), config=config),
+                id=identifier, factory=partial(self._build_service, factory)
             )
         )
 
@@ -118,11 +120,7 @@ class ScopedPluginRegistrar:
         identifier = self._require_namespace(id, kind='service configurator')
         self._stage(
             lambda registrar: registrar.register_service_configurator_factory(
-                id=identifier,
-                provider_id=provider_id,
-                factory=lambda binding, *, context, config: factory(
-                    binding, context=self._scope_context(context), config=config
-                ),
+                id=identifier, provider_id=provider_id, factory=partial(self._build_service, factory)
             )
         )
         self._service_configurator_ids.append(identifier)
@@ -167,6 +165,21 @@ class ScopedPluginRegistrar:
 
     def _scope_context(self, context: PluginActivationContext) -> PluginActivationContext:
         return replace(context, configuration=self._configuration)
+
+    def _build_service(
+        self,
+        factory: ServiceProviderBuilder | ServiceConfiguratorBuilder,
+        *bindings: AgentServiceBinding[Any],
+        context: PluginActivationContext,
+        config: dict[str, JsonValue],
+    ) -> AgentServiceBinding[Any]:
+        try:
+            return factory(*bindings, context=self._scope_context(context), config=config)
+        except Exception as error:
+            if isinstance(error, PluginError) and error.plugin_id is not None:
+                raise
+            message = f'Plugin {self._plugin_id!r} cannot build its services: {error}'
+            raise PluginError(message, plugin_id=self._plugin_id, phase='build') from error
 
     def _build(
         self,
