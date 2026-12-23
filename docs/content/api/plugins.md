@@ -18,7 +18,7 @@ The entry-point value names a module attribute that holds the plugin object.
 [project]
 name = "acme-ovid-tools"
 version = "1.2.0"
-dependencies = ["ovid-core>=0.1,<0.2"]
+dependencies = ["ovid-core>=0.3.0"]
 
 [project.entry-points."ovid_core.plugins.v1"]
 "acme.tools" = "acme_ovid_tools.plugin:plugin"
@@ -26,6 +26,8 @@ dependencies = ["ovid-core>=0.1,<0.2"]
 
 Use a namespaced plugin ID.
 Entry-point names share one global namespace across all installed distributions.
+Require the minimum version of `ovid-core` that the plugin needs, and no maximum version.
+For the reason, see [Plugin API v1](#plugin-api-v1).
 
 ## Plugin object
 
@@ -43,7 +45,7 @@ The plugin object satisfies the `OvidPlugin` protocol:
 from pathlib import Path
 from typing import Literal
 
-from ovid_core.capabilities import BaseCapability
+from ovid_core.capabilities.base import BaseCapability
 from ovid_core.models import BaseModel
 from ovid_core.plugins import ScopedPluginRegistrar
 
@@ -70,6 +72,63 @@ plugin = AcmeToolsPlugin()
 ```
 
 The factory signatures are in [Explicit plugin factories](extensions.md#explicit-plugin-factories).
+
+## Plugin API v1
+
+The plugin API v1 is the list of names that a plugin can use safely with later releases of `ovid-core`.
+Import each name from the module in this table:
+
+| Module | Names |
+| --- | --- |
+| `ovid_core.capabilities.base` | `BaseCapability`, `CapabilityContributions` |
+| `ovid_core.errors` | `ToolExecutionError` |
+| `ovid_core.hooks` | `BaseToolHook`, `Deny`, `Proceed`, `RequireApproval`, `ToolCall`, `ToolCallSource`, `ToolDecision` |
+| `ovid_core.models` | `BaseModel` |
+| `ovid_core.plugins` | `CapabilityFactory`, `OvidPlugin`, `PluginActivationContext`, `ScopedPluginRegistrar`, `ServiceCapability` |
+| `ovid_core.read` | `FormatHandler`, `Resource`, `ResourceBacking`, `ResourceErrorKind`, `ResourceLimits`, `ResourceReadError`, `ResourceReadTier`, `ResourceRequest`, `ResourceSelectors`, `ResourceSource`, `ResourceSpec`, `SchemeHandler` |
+| `ovid_core.runtime` | `ConversationId`, `RunContext`, `RunId` |
+| `ovid_core.services` | `AgentServiceKey`, `AgentServiceRef`, `AgentServiceRequirement`, `AgentServices` |
+| `ovid_core.tools.base` | `BaseTool`, `EnqueuePriority`, `ToolExecutionContext`, `ToolPresentation` |
+| `ovid_core.tools.models` | `ToolApproval`, `ToolEffect`, `ToolResult` |
+
+These members of the listed classes are not part of the plugin API:
+
+| Class | Members |
+| --- | --- |
+| `AgentServices` | `__init__`, `bindings`, `get_binding`, `validate` |
+| `BaseCapability` | `build_descriptor` |
+| `BaseTool` | `build_descriptor` |
+| `CapabilityContributions` | `toolsets` |
+| `ScopedPluginRegistrar` | `__init__`, `commit`, `register_service_configurator`, `register_service_provider`, `register_session_hooks` |
+| `ServiceCapability` | `build_descriptor` |
+
+All names outside the list can change in each release.
+This is also true for the type of a listed field or parameter when that type is not in the list.
+These items are not part of the plugin API v1:
+
+- Session hooks, toolsets, service configurators, service providers, and scheme handlers with the `file` backing.
+- The texts of errors and tool results.
+- The Python modules of `ovid_native`.
+
+A release of `ovid-core` can make these changes to the list:
+
+- It can add a name.
+- It can add a field or a parameter with a default.
+
+A release does not make these changes to the list:
+
+- It does not remove or rename a name, a field, a method, or a parameter.
+- It does not make an optional field or parameter required.
+- It does not add an abstract method, or a member of the `OvidPlugin` protocol.
+- It does not pass new arguments to a method that a plugin implements.
+
+A new field can come before an existing field, so give the fields of a class by name.
+
+A change that breaks these rules needs the entry point group `ovid_core.plugins.v2`.
+Ovid then loads v1 and v2 plugins next to each other for a time that the release notes give.
+
+A plugin requires a minimum version of `ovid-core` and no maximum version.
+The API version of the plugin decides whether Ovid Core can load it.
 
 ## Discover plugins
 

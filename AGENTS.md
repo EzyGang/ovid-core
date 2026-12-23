@@ -102,6 +102,10 @@ Update it with uv after changing dependencies.
 Never edit it by hand.
 
 Release changes go on an `rc/<version>` branch, including the `version` bump in `pyproject.toml`.
+After the `version` bump, run `uv run python -m tests.support.plugin_api_description` on that branch.
+The command writes `src/tests/plugin_api_v1.json`, the stored description of the plugin API, again for the released version.
+Before you commit the file, check its diff.
+New members can appear, but a member that disappears is a break of the plugin API.
 The owner tags `v<version>` on that branch and runs the manual "Build and Publish" workflow on the tag, which publishes to PyPI.
 Then the `rc/<version>` branch merges into `main`.
 
@@ -176,6 +180,15 @@ Then the `rc/<version>` branch merges into `main`.
 - `AgentDefinition.tool_approval` can override every Ovid tool approval value for one agent.
 - A `None` override keeps each tool default. A supplied `ToolApproval` replaces every Ovid tool default.
 - The override does not change tools from a Pydantic AI capability passthrough.
+
+### Plugin API
+
+The table in `docs/content/api/plugins.md` lists the names of the plugin API v1, and `src/tests/support/plugin_api.py` contains the same list.
+
+- Make only compatible changes to these names. The rules are in the "Plugin API v1" section of that page.
+- `src/tests/test_plugin_api.py` compares the code with the last released description. It does not see a changed type or a changed behavior, so check these yourself.
+- A break needs a new entry point group, `ovid_core.plugins.v2`.
+- Code that keeps an old plugin working is permitted for the plugin API and for services that plugins use. It is not permitted in other code.
 
 ### Usage and observability
 
