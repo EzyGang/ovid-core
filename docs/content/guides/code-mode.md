@@ -152,7 +152,7 @@ class LookupTool(BaseTool[AppDependencies, LookupArgs, ToolResult]):
 - A tool without `script_result_type` shows the return type `Any`. The script gets the `content` of its result.
 - The provider never gets the schema. Pydantic AI sends no return schema without an opt-in.
 
-The `read` tool gives a script a `ReadScriptResult` with `path`, `text`, `offset`, `total`, `truncated` and `tag`. `offset` is the first line, page or row of `text`. `tag` is the version tag of a text file, which the tools `edit` and `write` of Ovid Native take. It is `None` when the resource has no tag. A script read fails with a tool error when the result is an image or another returned file, and the error tells the model to call `read` directly. A read error, such as a missing file, also fails the call, so the script gets an exception.
+The `read` tool gives a script a `ReadScriptResult` with `path`, `text`, `offset`, `total`, `truncated` and `tag`. `offset` is the first line, page or row of `text`. `tag` is the version tag of a text file, which the tool `edit` of Ovid Native takes. It is `None` when the resource has no tag. A script read fails with a tool error when the result is an image or another returned file, and the error tells the model to call `read` directly. A read error, such as a missing file, also fails the call, so the script gets an exception.
 
 ## Monty limits
 
