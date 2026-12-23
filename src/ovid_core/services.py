@@ -52,12 +52,15 @@ class AgentServiceBinding[T]:
     provider: str
     features: frozenset[str] = frozenset()
     identity: str | None = None
+    compatible_versions: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.provider:
             raise ValueError('Service provider must be non-empty')
         if any(not feature for feature in self.features):
             raise ValueError('Service features must be non-empty')
+        if any(not 1 <= version < self.ref.key.api_version for version in self.compatible_versions):
+            raise ValueError('Compatible service versions must be positive and lower than the API version')
 
 
 class AgentServiceRequirement(BaseModel):
@@ -98,20 +101,21 @@ class AgentServices:
         indexed: dict[tuple[str, int, str], AgentServiceBinding[Any]] = {}
 
         for binding in bindings:
-            identity = _get_binding_identity(binding.ref)
-            if identity in indexed:
-                service_id, api_version, name = identity
-                raise AgentServiceCollisionError(
-                    f'Duplicate service binding: {service_id!r} API {api_version}, name {name!r}'
-                )
-
-            value_type = binding.ref.key.value_type
-            if value_type is not None and not isinstance(binding.value, value_type):
+            key = binding.ref.key
+            name = binding.ref.name
+            if key.value_type is not None and not isinstance(binding.value, key.value_type):
                 raise AgentServiceCompatibilityError(
-                    f'Service {binding.ref.key.id!r} API {binding.ref.key.api_version} has an incompatible value type'
+                    f'Service {key.id!r} API {key.api_version} has an incompatible value type'
                 )
 
-            indexed[identity] = binding
+            for api_version in (key.api_version, *sorted(binding.compatible_versions)):
+                identity = (key.id, api_version, name)
+                if identity in indexed:
+                    raise AgentServiceCollisionError(
+                        f'Duplicate service binding: {key.id!r} API {api_version}, name {name!r}'
+                    )
+
+                indexed[identity] = binding
 
         self._bindings = tuple(bindings)
         self._indexed = indexed
@@ -122,9 +126,16 @@ class AgentServices:
     def get_binding[T](self, ref: AgentServiceRef[T]) -> AgentServiceBinding[T]:
         binding = self._indexed.get(_get_binding_identity(ref))
         if binding is None:
-            raise AgentServiceMissingError(
-                f'Service {ref.key.id!r} API {ref.key.api_version}, name {ref.name!r} is not bound'
+            message = f'Service {ref.key.id!r} API {ref.key.api_version}, name {ref.name!r} is not bound'
+            available = sorted(
+                api_version
+                for service_id, api_version, name in self._indexed
+                if (service_id, name) == (ref.key.id, ref.name)
             )
+            if available:
+                message = f'{message}; available API versions: {available}'
+
+            raise AgentServiceMissingError(message)
 
         return cast(AgentServiceBinding[T], binding)
 

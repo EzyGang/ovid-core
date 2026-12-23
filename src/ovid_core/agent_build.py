@@ -101,16 +101,20 @@ def _collect_service_diagnostics[Deps](
     capabilities: tuple[tuple[BaseCapability[Deps], AgentExtensionSource], ...],
     services: AgentServices,
 ) -> tuple[AgentServiceDiagnostic, ...]:
-    consumers: dict[tuple[str, int, str], list[str]] = {}
-    for capability, _ in capabilities:
-        for requirement in capability.requirements:
-            ref = requirement.build_ref()
-            key = (ref.key.id, ref.key.api_version, ref.name)
-            consumers.setdefault(key, []).append(capability.id)
+    requests = tuple(
+        (capability.id, requirement.build_ref())
+        for capability, _ in capabilities
+        for requirement in capability.requirements
+    )
 
     diagnostics: list[AgentServiceDiagnostic] = []
     for binding in services.bindings:
         ref = binding.ref
+        consumers = tuple(
+            consumer
+            for consumer, requested in requests
+            if services.contains(requested) and services.get_binding(requested) is binding
+        )
         diagnostics.append(
             AgentServiceDiagnostic(
                 id=ref.key.id,
@@ -119,7 +123,7 @@ def _collect_service_diagnostics[Deps](
                 provider=binding.provider,
                 features=tuple(sorted(binding.features)),
                 identity=binding.identity,
-                consumers=tuple(consumers.get((ref.key.id, ref.key.api_version, ref.name), ())),
+                consumers=consumers,
             )
         )
 

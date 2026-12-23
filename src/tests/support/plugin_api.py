@@ -38,6 +38,7 @@ PLUGIN_API_V1: dict[str, tuple[str, ...]] = {
     'ovid_core.services': ('AgentServiceKey', 'AgentServiceRef', 'AgentServiceRequirement', 'AgentServices'),
     'ovid_core.tools.base': ('BaseTool', 'EnqueuePriority', 'ToolExecutionContext', 'ToolPresentation'),
     'ovid_core.tools.models': ('ToolApproval', 'ToolEffect', 'ToolResult'),
+    'ovid_core.workspace_root': ('WORKSPACE_ROOT_SERVICE_KEY', 'WorkspaceRoot'),
 }
 
 # Ovid Core calls the methods of these classes, so a plugin that overrides a method must accept every argument.

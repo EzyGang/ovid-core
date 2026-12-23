@@ -820,6 +820,64 @@ Requirements can also name mandatory provider features.
 `AgentDefinition.services` defaults to an empty registry. `AgentFactory` validates and binds capabilities once before
 compilation. Missing or incompatible services raise narrow `AgentServiceError` subclasses during construction.
 
+### Service versions
+
+A request matches a binding when the ID, the name and the API version are equal.
+A binding can also support older API versions.
+Set `AgentServiceBinding.compatible_versions` to the older versions that the value still supports.
+Each value must be positive and lower than the API version of the key.
+The default is an empty set.
+
+```python
+binding = AgentServiceBinding(
+    ref=AgentServiceRef(key=AgentServiceKey(id='acme.notebook', api_version=3)),
+    value=notebook,
+    provider='acme',
+    compatible_versions=frozenset({2}),
+)
+```
+
+This binding satisfies a request for version 3 or version 2.
+`AgentServices.get_binding` returns the same binding for both versions, and its `ref` shows version 3.
+The diagnostics show each capability that requests version 3 or version 2 as a consumer of this binding.
+
+Ovid Core does not check that the value supports the older versions.
+Name a version only when the value still has all members of that version.
+
+Two bindings with the same ID and name cannot offer the same version.
+This rule includes the versions in `compatible_versions`.
+A collision raises `AgentServiceCollisionError`, and the message names the version.
+
+When no binding offers the requested version, `AgentServiceMissingError` names the available versions:
+
+```text
+Service 'acme.notebook' API 1, name 'default' is not bound; available API versions: [2, 3]
+```
+
+The message names no versions when no binding has the requested ID and name.
+
+### Workspace root service
+
+Import `WorkspaceRoot` and `WORKSPACE_ROOT_SERVICE_KEY` from `ovid_core.workspace_root`.
+The service gives only the root folder of the workspace.
+Use it when a capability does not need the complete workspace session.
+
+`WorkspaceRoot` is a protocol with one read-only property, `root: Path | None`.
+The value is `None` for a workspace without a root folder.
+The key has the ID `ovid_core.workspace_root` and API version 1.
+
+The application must bind the service.
+A `NativeWorkspaceSession` from `ovid-native` satisfies the protocol:
+
+```python
+from ovid_core.services import AgentServiceBinding, AgentServiceRef, AgentServices
+from ovid_core.workspace_root import WORKSPACE_ROOT_SERVICE_KEY
+
+ref = AgentServiceRef(key=WORKSPACE_ROOT_SERVICE_KEY)
+services = AgentServices((AgentServiceBinding(ref=ref, value=workspace, provider='app'),))
+root = services.resolve(ref).root
+```
+
 ## Explicit plugin factories
 
 `PluginRegistrar` records namespaced factories for service providers, service configurators, and capabilities.

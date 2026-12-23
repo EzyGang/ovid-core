@@ -65,13 +65,15 @@ def describe_plugin_api() -> PluginApi:
 
 
 def describe_name(
-    target: type[Any] | TypeAliasType,
+    target: object,
     *,
     implemented_by_plugins: bool = False,
     outside_api: frozenset[str] = frozenset(),
 ) -> ApiName:
     if isinstance(target, TypeAliasType):
         return ApiName(values=_list_values(get_args(target.__value__)))
+    if not isinstance(target, type):
+        return ApiName(values=(repr(target),))
     if issubclass(target, Enum):
         return ApiName(values=tuple(target.__members__))
 
