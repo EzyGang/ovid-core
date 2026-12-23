@@ -6,6 +6,7 @@ import pytest
 from ovid_core.capabilities import CodeModeCapabilityConfig
 from ovid_core.hooks import RequireApproval
 from ovid_core.mcp import MCPServerConfig, MCPStdioTransportConfig, create_mcp_capability
+from ovid_core.tools import ToolEffect
 from tests.support.code_mode_consumer import LookupTool, call_code, run_code_mode
 from tests.support.hook_consumer import DecisionHook
 
@@ -67,6 +68,20 @@ async def test_a_script_catches_the_error_for_an_unknown_function_name() -> None
     assert "'missing'" in result.content
     assert 'lookup' in result.content
     assert [(call['tool_name'], call['outcome']) for call in result.metadata['ovid_code_calls']] == [('api', 'failed')]
+
+
+async def test_a_hook_sees_the_effect_of_run_code_and_of_each_function_that_the_script_calls() -> None:
+    hook = DecisionHook[None]()
+    code = "[api(name='lookup'), await lookup(key='a')]"
+
+    await run_code_mode([[call_code(code)]], tools=(LookupTool(),), hooks=(hook,))
+
+    read = ToolEffect(kind='read', replay='safe')
+    assert [(call.tool_name, call.source, call.effect) for call in hook.calls] == [
+        ('run_code', 'external', ToolEffect()),
+        ('api', 'external', read),
+        ('lookup', 'ovid', read),
+    ]
 
 
 async def test_a_wrong_argument_gives_a_type_error_and_a_correct_call_needs_no_lookup() -> None:

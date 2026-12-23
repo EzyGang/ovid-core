@@ -20,6 +20,7 @@ from ovid_core.adapters.pydantic_ai._tool_execution import (
     convert_tool_result_to_pydantic,
     format_invalid_arguments_message,
 )
+from ovid_core.adapters.pydantic_ai.effects import resolve_effect
 from ovid_core.adapters.pydantic_ai.tools import PydanticAIToolsetAdapter
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.errors import ToolExecutionError, ToolValidationError
@@ -134,6 +135,7 @@ class _HookedCall[Deps]:
             tool_id=ovid_tool.id if ovid_tool is not None else None,
             capability_id=capability_id,
             source='ovid' if ovid_tool is not None else 'mcp' if mcp else 'external',
+            effect=resolve_effect(tool_def),
         )
 
         events = PydanticAIToolEvents(

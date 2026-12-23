@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import Field, JsonValue
 
 from ovid_core.models import BaseModel
+from ovid_core.tools.models import ToolEffect
 
 
 type ToolCallSource = Literal['ovid', 'mcp', 'external']
@@ -15,6 +16,7 @@ class ToolCall(BaseModel):
     tool_id: str | None = None
     capability_id: str | None = None
     source: ToolCallSource
+    effect: ToolEffect = ToolEffect()
 
     def parse_arguments[Args: BaseModel](self, args_type: type[Args]) -> Args:
         return args_type.model_validate(self.arguments)
