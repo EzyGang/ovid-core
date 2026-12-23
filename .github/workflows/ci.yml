@@ -75,3 +75,50 @@ jobs:
         run: uv sync --locked
       - name: Run tests
         run: uv run task tests
+
+  released-plugins:
+    name: Released plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RELEASE_VERSION: '0.3.0'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The wheels do not contain the plugin tests.
+      - name: Check out the released ovid-extensions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: EzyGang/ovid-extensions
+          ref: v${{ env.RELEASE_VERSION }}
+          path: ovid-extensions
+          persist-credentials: false
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.14'
+          enable-cache: true
+          # The Ubuntu test job saves the same cache key. Two writers of one key race.
+          save-cache: false
+          cache-dependency-glob: uv.lock
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Install the released packages
+        run: uv pip install "ovid-native==$RELEASE_VERSION" "ovid-extensions[documents,lsp]==$RELEASE_VERSION"
+      # The installation of the released packages can replace the checkout with the PyPI release of ovid-core.
+      # The plugins must come from their wheels, not from the source folders next to the tests.
+      - name: Check the origin of the packages
+        run: |
+          origins="$(uv run --no-sync python -c '
+          import ovid_core, ovid_native, ovid_ext_documents, ovid_ext_lsp
+          print(ovid_core.__file__, ovid_native.__file__, ovid_ext_documents.__file__, ovid_ext_lsp.__file__, sep="\n")
+          ')"
+          echo "$origins"
+          grep -F -q "$PWD/src/ovid_core/" <<<"$origins"
+          grep -F -q "/site-packages/ovid_native/" <<<"$origins"
+          grep -F -q "/site-packages/ovid_ext_documents/" <<<"$origins"
+          grep -F -q "/site-packages/ovid_ext_lsp/" <<<"$origins"
+      - name: Run the plugin tests
+        run: uv run --no-sync pytest --no-cov ovid-extensions/plugins/documents/tests ovid-extensions/plugins/lsp/tests
