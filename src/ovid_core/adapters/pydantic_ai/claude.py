@@ -117,7 +117,12 @@ class ClaudeSubscriptionModelFactory:
     async def _fetch_model_names(self) -> tuple[str, ...]:
         try:
             async with self._create_http_client() as http_client:
-                response = await http_client.get(f'{self._config.api_base_url}/v1/models', params={'limit': 1000})
+                # The Models API rejects a request without a version, and only the SDK client adds one by itself.
+                response = await http_client.get(
+                    f'{self._config.api_base_url}/v1/models',
+                    params={'limit': 1000},
+                    headers={'anthropic-version': '2023-06-01'},
+                )
             if response.status_code in {401, 403}:
                 raise ClaudeAuthError('The Claude subscription rejected the model list request')
             response.raise_for_status()
