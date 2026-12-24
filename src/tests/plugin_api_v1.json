@@ -1,5 +1,5 @@
 {
-  "release": "0.3.0",
+  "release": "0.3.1",
   "modules": {
     "ovid_core.capabilities.base": {
       "BaseCapability": {
@@ -36,7 +36,14 @@
               "required": false
             }
           ],
-          "get_serialization_name": []
+          "get_serialization_name": [],
+          "validate_requirements": [
+            {
+              "name": "services",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
         }
       },
       "CapabilityContributions": {
@@ -76,7 +83,18 @@
           }
         },
         "methods": {
-          "__init__": []
+          "__init__": [
+            {
+              "name": "args",
+              "kind": "VAR_POSITIONAL",
+              "required": false
+            },
+            {
+              "name": "details",
+              "kind": "KEYWORD_ONLY",
+              "required": false
+            }
+          ]
         }
       }
     },
@@ -163,6 +181,9 @@
             "required": true
           },
           "capability_id": {
+            "required": false
+          },
+          "effect": {
             "required": false
           },
           "source": {
@@ -377,7 +398,14 @@
               "required": false
             }
           ],
-          "get_serialization_name": []
+          "get_serialization_name": [],
+          "validate_requirements": [
+            {
+              "name": "services",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ]
         }
       }
     },
@@ -472,6 +500,9 @@
             "required": false
           },
           "over_limit": {
+            "required": false
+          },
+          "tag": {
             "required": false
           },
           "text": {
@@ -989,6 +1020,24 @@
             "required": false
           },
           "metadata": {
+            "required": false
+          }
+        }
+      }
+    },
+    "ovid_core.workspace_root": {
+      "WORKSPACE_ROOT_SERVICE_KEY": {
+        "values": [
+          "AgentServiceKey(id='ovid_core.workspace_root', api_version=1)"
+        ]
+      },
+      "WorkspaceRoot": {
+        "runtime_checkable": true,
+        "abstract": [
+          "root"
+        ],
+        "fields": {
+          "root": {
             "required": false
           }
         }
