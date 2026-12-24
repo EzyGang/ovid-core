@@ -24,6 +24,7 @@ class ModelSelectionOptions(BaseModel):
     schema_version: Literal[1] = 1
     providers: tuple[ModelProviderOption, ...] = Field(min_length=1)
     reasoning_efforts: tuple[SelectionOption, ...] = Field(min_length=1)
+    rejected: tuple[str, ...] = ()
 
 
 _REASONING_EFFORTS = (
@@ -61,8 +62,11 @@ def build_model_selection_options(*, models: Iterable[KnownModel]) -> ModelSelec
 
 def build_model_selection_options_from_providers(
     providers: Iterable[ModelProviderOption],
+    *,
+    rejected: tuple[str, ...] = (),
 ) -> ModelSelectionOptions:
     return ModelSelectionOptions(
         providers=tuple(providers),
         reasoning_efforts=_REASONING_EFFORTS,
+        rejected=rejected,
     )

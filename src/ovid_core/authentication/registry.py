@@ -14,7 +14,7 @@ from ovid_core.authentication.models import (
     AuthenticationStatus,
     ProviderAuthentication,
 )
-from ovid_core.errors import AuthenticationError
+from ovid_core.errors import AuthenticationError, CredentialError, ModelResolutionError
 from ovid_core.routing import ModelProviderOption, ModelSelectionOptions, build_model_selection_options_from_providers
 
 
@@ -48,7 +48,7 @@ class ProviderDefinition:
     async def fetch_models(self) -> ModelProviderOption:
         options = await self.load_models()
         if options.value != self.id:
-            raise AuthenticationError(f'Model options for provider {self.id!r} returned a different provider')
+            raise ModelResolutionError(f'Model options for provider {self.id!r} returned a different provider')
         return options
 
 
@@ -104,5 +104,22 @@ class ProviderRegistry:
         )
         if not definitions:
             raise AuthenticationError('No model provider is connected')
-        providers = await asyncio.gather(*(definition.fetch_models() for definition in definitions))
-        return build_model_selection_options_from_providers(providers)
+
+        # With `return_exceptions`, gather waits for every load, so a failed call leaves no load in the background.
+        results = await asyncio.gather(
+            *(definition.fetch_models() for definition in definitions),
+            return_exceptions=True,
+        )
+        providers: list[ModelProviderOption] = []
+        rejections: dict[str, CredentialError] = {}
+        for definition, result in zip(definitions, results, strict=True):
+            if isinstance(result, CredentialError):
+                rejections[definition.id] = result
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                providers.append(result)
+        if not providers:
+            raise next(iter(rejections.values()))
+
+        return build_model_selection_options_from_providers(providers, rejected=tuple(rejections))

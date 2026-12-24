@@ -96,6 +96,15 @@ Import provider authentication contracts from `ovid_core.authentication`.
 - connection state
 - authenticated model options
 
+`get_model_options()` loads the models of all connected providers:
+
+- The result leaves out each provider that raises `CredentialError`, and `rejected` contains the IDs of these providers in definition order.
+- If every connected provider raises `CredentialError`, the method raises the first of these errors.
+- If a provider raises a different exception, such as `ModelResolutionError` for a failed model request, the method raises that exception.
+- If no provider is connected, the method raises `AuthenticationError`.
+
+`fetch_models()` raises `ModelResolutionError` when the model-option loader returns the options of a different provider.
+
 Each `ProviderDefinition` supplies:
 
 - a stable provider ID and label
