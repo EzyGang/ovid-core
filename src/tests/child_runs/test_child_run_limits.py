@@ -1,10 +1,15 @@
 import asyncio
+import json
+from collections.abc import AsyncIterator
 
 import pytest
 from pydantic import JsonValue
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentUsageLimits, InMemoryConversationStore
+from ovid_core.capabilities import RequestBudgetCapability
 from ovid_core.child_runs import ChildProfile, ChildRunCapability
 from ovid_core.errors import ContextWindowError
 from ovid_core.routing import ModelRef
@@ -20,8 +25,47 @@ from tests.child_runs.child_helpers import (
 )
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.agent_helpers import create_agent_factory
-from tests.support.deferred_consumer import ScriptedModel
+from tests.support.deferred_consumer import SafeTool, ScriptedModel
 from tests.support.journal_consumer import TranscriptStore
+
+
+class _WorkingModel(ChildModel):
+    """Write text with the first tool call only, and call a tool until the request forbids tool calls."""
+
+    async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
+        self.requests.append(messages)
+        if (info.model_settings or {}).get('tool_choice') == 'none':
+            yield 'Final report.'
+            return
+        if len(self.requests) == 1:
+            yield 'Found two files.'
+        yield {0: DeltaToolCall(name='safe', json_args=json.dumps({'value': 1}), tool_call_id=f'c{len(self.requests)}')}
+
+
+@pytest.mark.parametrize(
+    ('capabilities', 'outcome', 'content'),
+    [
+        ((), 'usage_limit', 'Aggregate request limit reached\n\nFound two files.'),
+        ((RequestBudgetCapability[AgentDependencies](requests=3),), 'completed', 'Final report.'),
+    ],
+)
+async def test_a_child_at_its_request_limit_returns_its_last_text_or_a_final_report(
+    capabilities: tuple[RequestBudgetCapability[AgentDependencies], ...], outcome: str, content: str
+) -> None:
+    store, parent, child = InMemoryConversationStore(), ScriptedModel(build_task_call()), _WorkingModel()
+    agent = await build_child_agent(
+        parent,
+        child,
+        store,
+        child_tools=(SafeTool(),),
+        child_capabilities=capabilities,
+        limits=AgentUsageLimits(requests=3),
+    )
+
+    await run_parent(agent, store, ConversationId.new())
+
+    assert (get_last_metadata(parent).outcome, get_last_return(parent).content) == (outcome, content)
+    assert len(child.requests) == 3
 
 
 @pytest.mark.parametrize(

@@ -195,14 +195,17 @@ class _ActiveRuns:
         """Give a `continue_pending` run only the queued reports. Steer content waits for the next prompt run."""
         return _build_continued_prompt(self._pending.pop_reports(conversation_id))
 
-    async def follow_up_conversation(self, conversation_id: ConversationId, content: str) -> ReportDelivery:
+    async def follow_up_conversation(
+        self, conversation_id: ConversationId, content: str, *, urgent: bool = False
+    ) -> ReportDelivery:
         stream = next(
             (run.stream for run in self._runs.values() if run.conversation_id == conversation_id and run.stream),
             None,
         )
         if stream is not None:
+            send = stream.steer if urgent else stream.follow_up
             with suppress(RunNotActiveError):
-                stream.follow_up(content)
+                send(content)
                 return 'delivered'
 
         return self._pending.add_report(conversation_id, content)

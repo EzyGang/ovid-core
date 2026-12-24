@@ -907,7 +907,8 @@ For discovery, enable rules, scoped registration, and the lifecycle, see [Plugin
 
 Import Relay contracts and implementations from `ovid_core.relay`.
 Relay is off by default.
-Only `RelayCapability(connection=connection)` contributes Relay tools.
+Only `RelayCapability(connection=connection)` contributes these Relay tools.
+[Background child runs](child_runs.md#messages) have their own message tools with the names `relay_send` and `relay_wait`.
 `AgentFactory` does not create or configure a connection.
 For a task-oriented walkthrough, see [Use Relay between agents](../guides/use-relay.md).
 
@@ -1114,8 +1115,8 @@ It has these fields:
 The default prompt tells the model not to call tools and to report what is done, what remains, and the next step.
 
 The capability does not set the request limit of the run.
-`AgentRunPolicy.limits.requests` sets the limit that stops the run.
-Set `requests` to the same value.
+`AgentRunPolicy.limits.requests` or the request limit of the `UsageTracker` stops the run.
+Set `requests` to the lower of these two values.
 
 The serialization name of the capability is `request_budget`.
 Thus configuration can add it with the spec `{'type': 'request_budget', 'args': {'requests': 40}}`.
@@ -1124,7 +1125,7 @@ For the spec rules, see [Capabilities from configuration](#capabilities-from-con
 The Pydantic AI adapter maps the capability to two `pydantic-ai-harness` capabilities:
 
 - `WarnNearLimits` gets `requests` as `max_iterations` and `warning_threshold`. Before each model request, it compares the number of completed requests to `requests`. At the threshold, it adds a warning to that request only.
-- `WrapUpAtLimits` gets `wrap_up_prompt`. It reads the request limit of the run. When only one request remains, it adds the prompt to that request and sets `tool_choice='none'`. The tool definitions stay in the request.
+- `WrapUpAtLimits` gets `wrap_up_prompt`. It uses the lower request limit of the run policy and the `UsageTracker`. When only one request remains, it adds the prompt to that request and sets `tool_choice='none'`. The tool definitions stay in the request.
 
 A model that obeys `tool_choice='none'` returns a final answer on the last request, so the run does not raise `UsageLimitError`.
 

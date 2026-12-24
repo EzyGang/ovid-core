@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from ovid_core.child_runs.background_child import BackgroundChild, build_joined_report
 from ovid_core.child_runs.models import ChildReportQueued
-from ovid_core.reports import ReportSink
+from ovid_core.reports import ReportDelivery, ReportSink
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 
@@ -56,6 +56,21 @@ class BackgroundReports:
 
         if any(ended.state != 'cancelled' for ended in held):
             self._queued[parent] = child
+        self._start_wait(parent)
+
+    async def send_message(self, child: BackgroundChild[Any], text: str) -> ReportDelivery:
+        if self.report is None:
+            return 'dropped'
+
+        parent = child.parent_conversation_id
+        delivery = await self.report(parent, text, urgent=True)
+        if delivery == 'queued':
+            self._queued[parent] = child
+            self._start_wait(parent)
+
+        return delivery
+
+    def _start_wait(self, parent: ConversationId) -> None:
         if parent not in self._waits:
             self._waits[parent] = asyncio.create_task(self._wait_for_siblings(parent))
 

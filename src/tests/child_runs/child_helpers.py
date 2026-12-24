@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from uuid import uuid5
 
@@ -25,6 +25,7 @@ from tests.support.deferred_consumer import RecordingTool, ScriptedModel
 
 
 type Call = tuple[str, dict[str, JsonValue], str]
+type Step = tuple[Call, ...] | asyncio.Event | Callable[[list[ModelMessage]], Awaitable[tuple[Call, ...]]]
 
 EVENTS: TypeAdapter[AgentEvent] = TypeAdapter(AgentEvent)
 
@@ -64,6 +65,14 @@ def get_tool_results(request: list[ModelMessage]) -> dict[str, ToolReturnPart]:
     return {part.tool_call_id: part for part in request[-1].parts if isinstance(part, ToolReturnPart)}
 
 
+def get_new_prompts(request: list[ModelMessage]) -> list[str]:
+    """Return the user texts after the last response, which are new in this model request."""
+    last = max((index for index, message in enumerate(request) if isinstance(message, ModelResponse)), default=-1)
+    parts = [part for message in request[last + 1 :] for part in message.parts]
+
+    return [str(part.content) for part in parts if isinstance(part, UserPromptPart)]
+
+
 async def wait_for_event(events: AsyncIterator[CapabilityEvent | ApplicationEvent], name: str) -> CapabilityEvent:
     async for event in events:
         if isinstance(event, CapabilityEvent) and event.event == name:
@@ -82,11 +91,13 @@ class ChildModel:
         self.stalled = asyncio.Event()
         self.release = asyncio.Event()
         self.holds = {prompt: asyncio.Event() for prompt in holds}
+        self.requests: list[list[ModelMessage]] = []
         self.tools: list[list[str]] = []
         self.running = 0
         self.max_running = 0
 
     async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
+        self.requests.append(messages)
         self.tools.append(sorted(tool.name for tool in info.function_tools))
         if self.calls and not any(isinstance(message, ModelResponse) for message in messages):
             yield {
@@ -113,7 +124,7 @@ class ChildModel:
 
 
 class StepModel:
-    def __init__(self, *steps: tuple[Call, ...] | asyncio.Event) -> None:
+    def __init__(self, *steps: Step) -> None:
         self.steps = list(steps)
         self.requests: list[list[ModelMessage]] = []
 
@@ -123,13 +134,14 @@ class StepModel:
         step = self.steps.pop(0) if self.steps else ()
         if isinstance(step, asyncio.Event):
             await step.wait()
-        if isinstance(step, asyncio.Event) or not step:
+        calls = () if isinstance(step, asyncio.Event) else step if isinstance(step, tuple) else await step(messages)
+        if not calls:
             yield 'done'
             return
 
         yield {
             index: DeltaToolCall(name=name, json_args=json.dumps(args), tool_call_id=call_id)
-            for index, (name, args, call_id) in enumerate(step)
+            for index, (name, args, call_id) in enumerate(calls)
         }
 
     def build_model(self) -> FunctionModel:
@@ -169,13 +181,13 @@ def create_background_runs(
 
 async def build_child_agent(
     parent: ScriptedModel | StepModel,
-    child: ChildModel,
+    child: ChildModel | StepModel,
     store: InMemoryConversationStore,
     *,
     child_tools: Sequence[RecordingTool] = (),
     child_capabilities: tuple[BaseCapability[AgentDependencies], ...] = (),
     limits: AgentUsageLimits = AgentUsageLimits(),
-    timeout_seconds: float = 1_800,
+    timeout_seconds: float | None = 1_800,
     max_running: int = 4,
     policy: AgentRunPolicy = AgentRunPolicy(),
     background: BackgroundChildRuns | None = None,

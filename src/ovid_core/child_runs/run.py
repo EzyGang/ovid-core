@@ -1,13 +1,16 @@
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from contextvars import ContextVar
 
 from ovid_core.child_runs.approvals import answer_requests
+from ovid_core.child_runs.messages import ChildInbox
 from ovid_core.child_runs.models import ChildProfile, ChildRunStore
 from ovid_core.errors import ContextWindowError, UsageLimitError
 from ovid_core.journal import RunEndOutcome
 from ovid_core.runs import RunCoordinator
 from ovid_core.runtime.events import (
     AgentEvent,
+    MessagesEnqueuedEvent,
     ModelRequestStartedEvent,
     ProviderRetryEvent,
     TextDeltaEvent,
@@ -41,6 +44,7 @@ class ChildRun[Deps]:
         tracker: UsageTracker,
         forward: Callable[[AgentEvent], Awaitable[None]],
         shutdown_grace_seconds: float,
+        inbox: ChildInbox | None = None,
     ) -> None:
         self.deps = deps
         self.profile = profile
@@ -48,10 +52,12 @@ class ChildRun[Deps]:
         self.conversation_id = conversation_id
         self.tracker = tracker
         self.forward = forward
+        self.inbox = inbox
         # A child never resumes an interrupted run, so the coordinator never checks the restart limit.
         self.coordinator = RunCoordinator(store, shutdown_grace_seconds=shutdown_grace_seconds, resume_restart_limit=1)
         self.run_id = RunId.new()
         self.text: list[str] = []
+        self._starts_response = False
 
     async def stream(self, prompt: str | None, resume: DeferredToolResume | None) -> DeferredToolRequests | str:
         async with self.coordinator.stream(
@@ -65,16 +71,26 @@ class ChildRun[Deps]:
             client_request_id=None,
             pending=None,
         ) as stream:
-            async for event in stream:
-                if isinstance(event, ModelRequestStartedEvent):
-                    self.text.clear()
-                elif isinstance(event, TextDeltaEvent):
-                    self.text.append(event.content)
-                elif isinstance(event, _FORWARDED):
-                    await self.forward(event)
+            with nullcontext() if self.inbox is None else self.inbox.attach(stream):
+                async for event in stream:
+                    await self._handle_event(event)
             result = stream.result
 
         return result.requests if isinstance(result, DeferredRunResult) else result.output
+
+    async def _handle_event(self, event: AgentEvent) -> None:
+        """The last text stays until the child writes new text, because a stopped child can end with tool calls only."""
+        if isinstance(event, MessagesEnqueuedEvent) and self.inbox is not None:
+            self.inbox.mark_read(event)
+        if isinstance(event, ModelRequestStartedEvent | MessagesEnqueuedEvent):
+            self._starts_response = True
+        elif isinstance(event, TextDeltaEvent):
+            if self._starts_response:
+                self.text.clear()
+                self._starts_response = False
+            self.text.append(event.content)
+        elif isinstance(event, _FORWARDED):
+            await self.forward(event)
 
     async def run_until_approval(
         self, prompt: str | None, resume: DeferredToolResume | None
@@ -96,7 +112,7 @@ class ChildRun[Deps]:
         except ContextWindowError as error:
             return 'context_overflow', str(error)
         except UsageLimitError as error:
-            return 'usage_limit', str(error)
+            return 'usage_limit', '\n\n'.join(filter(None, (str(error), ''.join(self.text))))
         except Exception as error:
             return 'failed', str(error) or type(error).__name__
 

@@ -1,5 +1,6 @@
 from ovid_core.child_runs.background import BackgroundChildError as BackgroundChildError
 from ovid_core.child_runs.background import BackgroundChildRuns as BackgroundChildRuns
+from ovid_core.child_runs.capability import ChildMessagesCapability as ChildMessagesCapability
 from ovid_core.child_runs.capability import ChildRunCapability as ChildRunCapability
 from ovid_core.child_runs.models import BackgroundChildFinished as BackgroundChildFinished
 from ovid_core.child_runs.models import BackgroundChildRecord as BackgroundChildRecord

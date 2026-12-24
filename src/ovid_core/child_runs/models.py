@@ -30,7 +30,7 @@ class ChildProfile[Deps]:
     description: str
     agent: OvidAgent[Deps, str]
     limits: AgentUsageLimits
-    timeout_seconds: float = 1_800
+    timeout_seconds: float | None = 1_800
 
 
 class TaskArgs(BaseModel):

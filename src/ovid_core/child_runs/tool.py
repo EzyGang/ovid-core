@@ -53,7 +53,9 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         self.background = background
         if background is not None:
             self.args_type = BackgroundTaskArgs
-        self.timeout_seconds = max(profile.timeout_seconds for profile in profiles) + _SHUTDOWN_GRACE_SECONDS
+        timeouts = [profile.timeout_seconds for profile in profiles if profile.timeout_seconds is not None]
+        if len(timeouts) == len(profiles):
+            self.timeout_seconds = max(timeouts) + _SHUTDOWN_GRACE_SECONDS
         self._running = asyncio.Semaphore(max_running)
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: TaskArgs) -> ChildRunResult:

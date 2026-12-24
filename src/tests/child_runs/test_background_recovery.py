@@ -169,6 +169,6 @@ async def test_a_child_run_gets_only_task_and_plain_task_has_no_background_argum
 
     [plain_task] = await plain_toolset.get_tools(context)
     tools = [tool.id for tool in await toolset.get_tools(context)]
-    assert tools == ['task', 'task_status', 'task_collect', 'task_cancel']
+    assert tools == ['task', 'task_status', 'task_collect', 'task_cancel', 'relay_send']
     assert 'background' not in plain_task.args_type.model_json_schema()['properties']
     assert len(background.contributions.instructions) == 2

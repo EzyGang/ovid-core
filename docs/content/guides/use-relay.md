@@ -12,6 +12,8 @@ Use Relay for these communication paths:
 Relay does not define agent roles or launch agents.
 The application decides how incoming messages enter a conversation.
 
+You do not need this setup for a parent and its background child runs. See [Messages](../api/child_runs.md#messages).
+
 ## Create an in-memory network
 
 Create one `InMemoryRelay` for every group of connections that should communicate:
