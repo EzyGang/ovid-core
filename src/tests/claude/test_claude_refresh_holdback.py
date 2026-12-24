@@ -13,14 +13,10 @@ from ovid_core.config import ModelConfig
 from ovid_core.errors import ClaudeAuthError
 from tests.support.claude_api import build_message_stream_response, build_text_block, open_claude_factory
 from tests.support.claude_oauth import FakeClaudeServer, build_claude_config
-from tests.support.helpers import make_claude_tokens
+from tests.support.helpers import fail_to_connect, make_claude_tokens
 
 
-def _fail_to_connect(request: httpx2.Request) -> httpx2.Response:
-    raise httpx2.ConnectError('token endpoint unreachable', request=request)
-
-
-@pytest.mark.parametrize('refresh', [lambda _: httpx2.Response(503), _fail_to_connect])
+@pytest.mark.parametrize('refresh', [lambda _: httpx2.Response(503), fail_to_connect])
 async def test_failed_early_refresh_sends_the_current_token_and_waits_ten_seconds(
     mocker: MockerFixture,
     caplog: pytest.LogCaptureFixture,

@@ -8,12 +8,14 @@ from pydantic_ai.models import Model
 from pytest_mock import MockerFixture
 
 import tests.support.agent_consumer as consumer
-from ovid_core import ProviderError, ProviderFailureKind
+from ovid_core import AuthenticationError, OvidCoreError, ProviderError, ProviderFailureKind
 from ovid_core.adapters.pydantic_ai._claude_http import _ClaudeTransport
 from ovid_core.config import ModelConfig
+from ovid_core.runtime.events import AgentEvent
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
 from tests.support.claude_api import build_claude_error_response, open_claude_factory
+from tests.support.helpers import make_claude_tokens
 
 
 _CONFIG = ModelConfig(provider='claude-subscription', model='claude-sonnet-5', settings={'max_tokens': 1024})
@@ -74,6 +76,42 @@ async def test_should_retry_false_stops_the_retry(mocker: MockerFixture) -> None
     assert error.status_code == 503
     assert responses == []
     sleep.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ('refresh_status', 'error_type', 'message', 'attempts'),
+    [
+        (401, AuthenticationError, 'Provider authentication failed', 1),
+        (503, ProviderError, 'Provider request failed (unavailable)', 4),
+    ],
+)
+async def test_streamed_run_retries_an_unreachable_login_server_but_not_a_refused_login(
+    mocker: MockerFixture, refresh_status: int, error_type: type[OvidCoreError], message: str, attempts: int
+) -> None:
+    sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
+    refreshes: list[httpx2.Request] = []
+    events: list[AgentEvent] = []
+
+    def handle_oauth_request(request: httpx2.Request) -> httpx2.Response:
+        refreshes.append(request)
+        return httpx2.Response(refresh_status)
+
+    tokens = make_claude_tokens().model_copy(update={'expires_at': time.time() - 1})
+    async with open_claude_factory(
+        lambda _request: httpx2.Response(500), tokens=tokens, oauth=handle_oauth_request
+    ) as (factory, _store):
+        runtime = cast(Model, (await factory.build(model_id='primary', config=_CONFIG)).runtime)
+        async with runtime:
+            agent = await create_agent_factory({'primary': runtime}).build(consumer.build_text_definition())
+            with pytest.raises(error_type) as raised:
+                async with agent.stream('Hello.', deps=AgentDependencies(prefix='claude')) as stream:
+                    async for event in stream:
+                        events.append(event)
+
+    failed = events[-1]
+    assert failed.kind == 'run_failed'
+    assert (failed.error_type, failed.message, str(raised.value)) == (error_type.__name__, message, message)
+    assert (len(refreshes), sleep.await_count) == (attempts, attempts - 1)
 
 
 async def test_subscription_limit_body_names_the_window_and_the_reset_in_utc() -> None:

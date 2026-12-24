@@ -11,6 +11,7 @@ from ovid_core.adapters.pydantic_ai._provider_errors import (
     is_context_window_error,
     should_fallback,
 )
+from ovid_core.errors import CodexAuthError
 from ovid_core.usage import Usage, UsageTracker
 
 
@@ -61,6 +62,14 @@ def test_non_http_provider_failure_classification_is_stable() -> None:
     assert classify_provider_failure(TimeoutError()) is ProviderFailureKind.TIMEOUT
     assert classify_provider_failure(ModelAPIError('model', 'secret')) is ProviderFailureKind.UNAVAILABLE
     assert classify_provider_failure(RuntimeError('secret')) is ProviderFailureKind.UNKNOWN
+
+
+def test_refused_login_inside_a_connection_error_does_not_select_a_fallback() -> None:
+    error = ModelAPIError('model', 'Connection error.')
+    error.__cause__ = CodexAuthError('Codex token refresh failed with status 401')
+
+    assert classify_provider_failure(error) is ProviderFailureKind.AUTHENTICATION
+    assert not should_fallback(error)
 
 
 @pytest.mark.asyncio

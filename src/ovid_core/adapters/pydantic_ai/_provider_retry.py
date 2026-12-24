@@ -10,8 +10,12 @@ from pydantic_ai.messages import AgentStreamEvent, ModelResponse
 from pydantic_ai.models import ModelRequestContext
 
 from ovid_core.adapters.pydantic_ai._events import OvidProviderRetry
-from ovid_core.adapters.pydantic_ai._provider_errors import is_quota_error, starts_recovery_cycle
-from ovid_core.policy import ProviderRetryPolicy
+from ovid_core.adapters.pydantic_ai._provider_errors import (
+    classify_provider_failure,
+    is_quota_error,
+    starts_recovery_cycle,
+)
+from ovid_core.policy import ProviderFailureKind, ProviderRetryPolicy
 
 
 class ProviderRetryRelay[Deps](AbstractCapability[Deps]):
@@ -85,7 +89,7 @@ class ProviderRetryEvents[Deps](RetryOnModelErrors[Deps]):
         error: Exception,
     ) -> ModelResponse:
         self._failure = (ctx, error)
-        if is_quota_error(error):
+        if is_quota_error(error) or classify_provider_failure(error) is ProviderFailureKind.AUTHENTICATION:
             raise error
         try:
             return await super().on_model_request_error(ctx, request_context=request_context, error=error)

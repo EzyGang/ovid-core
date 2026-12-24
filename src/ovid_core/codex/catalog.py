@@ -1,8 +1,9 @@
 import httpx2
 from pydantic import Field, PositiveInt, ValidationError
 
-from ovid_core.errors import CodexAuthError, ModelResolutionError
+from ovid_core.errors import CodexAuthError, ErrorCode, ModelResolutionError
 from ovid_core.models import BaseModel
+from ovid_core.oauth.errors import is_unavailable_status
 
 
 class _CodexModelInfo(BaseModel):
@@ -43,5 +44,10 @@ async def load_instruction_catalog(
             raise CodexAuthError('Provider authentication failed')
         response.raise_for_status()
         return CodexInstructionCatalog.model_validate_json(response.content, extra='ignore')
-    except httpx2.HTTPError, ValidationError:
-        raise ModelResolutionError('Codex model catalog request failed') from None
+    except (httpx2.HTTPError, ValidationError) as cause:
+        error = ModelResolutionError('Codex model catalog request failed')
+        if isinstance(cause, httpx2.RequestError) or (
+            isinstance(cause, httpx2.HTTPStatusError) and is_unavailable_status(cause.response.status_code)
+        ):
+            error.code = ErrorCode.PROVIDER_UNAVAILABLE
+        raise error from None

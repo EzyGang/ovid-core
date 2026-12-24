@@ -98,5 +98,9 @@ def create_oauth_client(handler: Callable[[httpx2.Request], httpx2.Response]) ->
     return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
 
 
+def fail_to_connect(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError('endpoint unreachable', request=request)
+
+
 def make_request_usage(*, input_tokens: int = 10, output_tokens: int = 5) -> RequestUsage:
     return RequestUsage(input_tokens=input_tokens, output_tokens=output_tokens)

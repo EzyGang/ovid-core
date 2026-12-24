@@ -70,7 +70,7 @@ async def refresh_tokens(
         _raise_refresh_failure(response)
         payload = _ClaudeTokenResponse.model_validate_json(response.content, extra='ignore')
     except httpx2.HTTPError, ValidationError:
-        raise CLAUDE_ERRORS('token refresh failed') from None
+        raise CLAUDE_ERRORS.build_refresh_error() from None
 
     fresh = _build_tokens_from_response(payload)
     refreshed = fresh.model_copy(
@@ -96,7 +96,7 @@ def _raise_refresh_failure(response: httpx2.Response) -> None:
     error = _parse_oauth_error(response)
     if error.error == 'invalid_grant' and error.error_description != 'account_on_hold':
         raise LoginEndedError(ClaudeAuthError(_LOGIN_ENDED))
-    raise CLAUDE_ERRORS(f'token refresh failed with status {response.status_code}')
+    raise CLAUDE_ERRORS.build_refresh_error(response.status_code)
 
 
 def _parse_oauth_error(response: httpx2.Response) -> _ClaudeOAuthError:

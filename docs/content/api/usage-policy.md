@@ -120,6 +120,10 @@ It does not retry an exhausted quota, an invalid request, an authentication fail
 It does not retry an error with the `x-should-retry: false` response header.
 The Codex and Claude subscription routes keep this header.
 
+When the login server refuses a subscription login during a run, the run stops at once.
+A route then does not move to its next candidate.
+When the login server cannot be reached, the adapter retries.
+
 A 402 or 429 status is an exhausted quota when its error code, type, or message contains one of these texts, without regard to case:
 `insufficient_quota`, `quota exceeded`, `out of budget`, `billing`, `usage limit reached`, `credit balance`, or `subscription_sharing_usage_limit_exceeded`.
 An exhausted quota gets no retry on the same model, but a route moves to its next candidate.

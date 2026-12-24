@@ -12,8 +12,9 @@ OvidCoreError
 ├── CredentialError
 │   └── AuthenticationError
 │       ├── CodexAuthError
-│       └── ClaudeAuthError
-│           └── ClaudeLoginRejectedError
+│       ├── ClaudeAuthError
+│       │   └── ClaudeLoginRejectedError
+│       └── ProviderLoginError
 ├── ProviderError
 ├── PersistenceError
 │   ├── PersistenceConflictError
@@ -64,6 +65,7 @@ OvidCoreError
 | `CodexAuthError` | Codex browser login, device login, token parsing, refresh, and credential-storage failures. |
 | `ClaudeAuthError` | Claude browser login, code login, token refresh, an ended login, and credential-storage failures. |
 | `ClaudeLoginRejectedError` | A Claude login with a wrong `state` or an authorization error. The flow session reports it as `rejected`. |
+| `ProviderLoginError` | `ProviderRegistry.get_model_options()` when every connected provider refused its login, or when a provider cannot be reached. The message contains only provider labels and fixed text, so the server sends it with the code `authentication_error`. |
 | `ProviderError` | Provider request failures after retries, and invalid or unsupported provider messages, usage, and results. Server code `provider_error`. |
 | `PersistenceError` | Invalid or unsupported persisted message records. |
 | `PersistenceConflictError` | A conversation state save with an expected revision that does not match the stored revision. |
@@ -123,8 +125,8 @@ A `RunFailedEvent` contains the code and the `retryable` value of the error that
 | `usage_limit` | No | `UsageLimitError` |
 | `context_window` | No | `ContextWindowError` |
 | `provider_rate_limit` | Yes | `ProviderError` with `failure_kind=RATE_LIMIT` |
-| `provider_unavailable` | Yes | `ProviderError` with `failure_kind=UNAVAILABLE` |
-| `provider_auth` | No | `CredentialError` and its subclasses, and `ProviderError` with `failure_kind=AUTHENTICATION` |
+| `provider_unavailable` | Yes | `ProviderError` with `failure_kind=UNAVAILABLE`, and a `CodexAuthError`, `ClaudeAuthError`, `ProviderLoginError` or Codex catalog `ModelResolutionError` for a provider that cannot be reached |
+| `provider_auth` | No | `CredentialError` and its subclasses, except for a provider that cannot be reached, and `ProviderError` with `failure_kind=AUTHENTICATION` |
 | `provider_invalid_request` | No | `ProviderError` with `failure_kind=INVALID_REQUEST` |
 | `provider_error` | No | `ProviderError` with `failure_kind=UNKNOWN` |
 | `timeout` | Yes | `AgentTimeoutError`, `ProviderError` with `failure_kind=TIMEOUT`, and a server time limit |
@@ -198,6 +200,8 @@ A run raises a tool error only for a host fault or when `AgentRetryPolicy.tool_f
 
 A run raises `ProviderError` when a provider request fails after the retries of `AgentRunPolicy.provider_retry`.
 Authentication failures, unavailable credentials, timeouts, and context-window overflows keep their own error types.
+A run raises `AuthenticationError` when the provider refuses the login.
+When the login server cannot be reached, the run raises a `ProviderError` with `failure_kind=UNAVAILABLE`.
 `ProviderError` has these attributes:
 
 | Attribute | Default | Meaning |

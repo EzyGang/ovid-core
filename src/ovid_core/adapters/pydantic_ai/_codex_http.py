@@ -74,7 +74,9 @@ class _CodexHttpxAuth(httpx2.Auth):
         if response.status_code == 401:
             await response.aread()
             tokens = await self._auth._request_tokens(force_refresh=True)
-            yield _prepare_request(request, tokens)
+            response = yield _prepare_request(request, tokens)
+            if response.status_code == 401:
+                self._auth._mark_rejected(tokens)
 
 
 def _prepare_request(request: httpx2.Request, tokens: CodexTokens) -> httpx2.Request:

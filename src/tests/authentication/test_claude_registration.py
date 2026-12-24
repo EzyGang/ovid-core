@@ -49,7 +49,8 @@ def _build_parts(mocker: MockerFixture, auth: ClaudeAuth, store: MemoryClaudeTok
 async def test_claude_provider_registers_after_codex_only_with_its_parts(mocker: MockerFixture) -> None:
     store = MemoryClaudeTokenStore()
     await store.save(make_claude_tokens())
-    parts = _build_parts(mocker, cast(ClaudeAuth, mocker.Mock()), store)
+    auth = mocker.Mock(is_login_rejected=mocker.AsyncMock(return_value=False))
+    parts = _build_parts(mocker, cast(ClaudeAuth, auth), store)
 
     without_parts = _build_registry(mocker, None)
     registry = _build_registry(mocker, parts)

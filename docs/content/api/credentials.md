@@ -96,11 +96,30 @@ Import provider authentication contracts from `ovid_core.authentication`.
 - connection state
 - authenticated model options
 
+`get_status()` returns one of these states for each provider:
+
+- `connected`: a login or an API key is saved.
+- `rejected`: a login is saved, and the provider refused it.
+- `disconnected`: no login or API key is saved.
+- `pending` and `failed`: the application sets these states with the `active` argument.
+
+An entry of `active` replaces the state of its provider.
+`configured` is `True` when at least one provider is `connected` or `rejected`.
+
+A subscription login is refused in these cases:
+
+- The login server answers a token refresh with a `4xx` status other than `408` and `429`.
+- The provider still refuses the access token after a forced token refresh.
+
+A new login, a successful token refresh, and a logout remove the `rejected` state.
+A new process does not know an earlier refusal.
+
 `get_model_options()` loads the models of all connected providers:
 
 - The result leaves out each provider that raises `CredentialError`, and `rejected` contains the IDs of these providers in definition order.
-- If every connected provider raises `CredentialError`, the method raises the first of these errors.
-- If a provider raises a different exception, such as `ModelResolutionError` for a failed model request, the method raises that exception.
+- If every connected provider raises `CredentialError`, the method raises `ProviderLoginError`. The message names the providers, for example `Codex subscription rejected the saved login`.
+- If a provider raises `CredentialError` or `ModelResolutionError` with the code `provider_unavailable`, the method raises `ProviderLoginError`, also when other providers work. The message is, for example, `Codex subscription cannot be reached. Check the network connection and try again.`
+- If a provider raises a different exception, such as `ModelResolutionError` for an invalid model catalog, the method raises that exception.
 - If no provider is connected, the method raises `AuthenticationError`.
 
 `fetch_models()` raises `ModelResolutionError` when the model-option loader returns the options of a different provider.
@@ -111,6 +130,7 @@ Each `ProviderDefinition` supplies:
 - one or more `AuthenticationFlow` implementations
 - a `ProviderCredentialBinding`
 - an async model-option loader
+- an optional async `is_login_rejected` callable that tells whether the provider refused the saved login
 
 `AuthenticationFlowSession` returns transport-neutral interactions for:
 

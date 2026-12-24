@@ -5,7 +5,7 @@ from pydantic import Field
 from ovid_core.models import BaseModel, UUIDRootModel
 
 
-type AuthenticationState = Literal['connected', 'disconnected', 'pending', 'failed']
+type AuthenticationState = Literal['connected', 'disconnected', 'pending', 'failed', 'rejected']
 type AuthenticationInputKind = Literal['api_key', 'callback_url', 'authorization_code', 'confirmation']
 type AuthenticationProgressStage = Literal['starting', 'waiting', 'exchanging']
 type AuthenticationFailureKind = Literal[

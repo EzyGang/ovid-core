@@ -1,7 +1,7 @@
 # Manually excluded Aposlop findings.
 # Remove an ID to report that finding again.
 # Independent provider and model-alias lookups with domain-specific errors.
-iMxmR
+b5xkD
 # Different optional HTTP/AG-UI adapters and lifecycle contracts.
 LhLtT
 # Different provider session factories; no shared session implementation in these declarations.

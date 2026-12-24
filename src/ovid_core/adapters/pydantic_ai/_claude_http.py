@@ -46,12 +46,12 @@ class _ClaudeHttpxAuth(httpx2.Auth):
         version = self._identity.version
         response = yield self._prepare_request(request, tokens)
         error_text = await _read_error_text(response)
-        if response.status_code == 401 or (
-            response.status_code == 403 and 'OAuth token has been revoked' in error_text
-        ):
+        if _is_login_refused(response, error_text):
             tokens = await self._auth._request_tokens(force_refresh=True)
             response = yield self._prepare_request(request, tokens)
             error_text = await _read_error_text(response)
+            if _is_login_refused(response, error_text):
+                self._auth._mark_rejected(tokens)
 
         if self._identity.adopt_required_version(error_text, sent_version=version) or (
             response.status_code == 400 and self._identity.drop_refused_betas(error_text)
@@ -80,6 +80,10 @@ class _ClaudeHttpxAuth(httpx2.Auth):
             content=content,
             extensions=request.extensions,
         )
+
+
+def _is_login_refused(response: httpx2.Response, error_text: str) -> bool:
+    return response.status_code == 401 or (response.status_code == 403 and 'OAuth token has been revoked' in error_text)
 
 
 async def _read_error_text(response: httpx2.Response) -> str:

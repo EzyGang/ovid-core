@@ -205,7 +205,18 @@ These failures raise redacted `CodexAuthError` values:
 Provider or network failure does not delete stored credentials.
 After a refresh conflict, an already-expired replacement fails without another refresh attempt.
 
-Server responses use `authentication_error` with `Provider authentication failed` for known authentication rejection.
+A `CodexAuthError` of a token refresh has one of these codes:
+
+- `provider_auth`: the login server refused the login with a `4xx` status other than `408` and `429`.
+- `provider_unavailable`: the request failed, or the login server sent a different status or an invalid body.
+
+Server responses use `authentication_error` for authentication failures.
+The message is one of these texts:
+
+- The message of a `ProviderLoginError`, which names the provider.
+- `The provider cannot be reached. Check the network connection and try again.` for another authentication error with the code `provider_unavailable`.
+- `Provider authentication failed` for all other authentication errors.
+
 Unavailable credentials use `credential_error` with `Provider credentials are unavailable`.
 These errors use the error envelope and do not close the stdio connection.
 
@@ -261,6 +272,7 @@ Pydantic AI uses the kept fields and headers to classify the error and to read t
 A network failure keeps its `httpx2` exception class, but the transport replaces its message and removes its cause.
 
 `load_instruction_catalog(http_client=..., backend_url=...)` from `ovid_core.codex` loads the same catalog through an `httpx2.AsyncClient`.
+It raises `ModelResolutionError` with the code `provider_unavailable` when the request fails or the backend answers with `408`, `429` or `5xx`.
 
 The factory rejects stateful Responses API settings, including:
 
