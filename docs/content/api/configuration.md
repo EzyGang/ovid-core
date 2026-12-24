@@ -47,6 +47,9 @@ Consumers can serialize the payload directly through HTTP, stdio, or another app
 Pass application-specific `KnownModel` values through `additional_models` when a custom model
 factory adds providers beyond Pydantic AI's known-model catalog.
 
+`rejected` contains the IDs of the connected providers that rejected their saved login.
+`ProviderRegistry.get_model_options()` sets this field, and its default is `()`.
+
 ### `RouteConfig`
 
 `models: tuple[str, ...]` is a non-empty ordered list of configured model names or aliases. The order is the fallback order.

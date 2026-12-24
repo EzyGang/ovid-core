@@ -20,7 +20,7 @@ from ovid_core.authentication import (
     StoredAPIKeyBinding,
     create_api_key_provider_definition,
 )
-from ovid_core.errors import AuthenticationError
+from ovid_core.errors import AuthenticationError, ModelResolutionError
 from ovid_core.routing import ModelProviderOption, SelectionOption
 
 
@@ -120,7 +120,7 @@ async def test_provider_registry_rejects_invalid_definitions() -> None:
         credentials=binding,
         load_models=loader,
     )
-    with pytest.raises(AuthenticationError, match='different provider'):
+    with pytest.raises(ModelResolutionError, match='different provider'):
         await wrong.fetch_models()
 
 
