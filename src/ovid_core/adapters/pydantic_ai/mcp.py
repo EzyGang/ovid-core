@@ -9,6 +9,7 @@ from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, ToolsetTool, WrapperToolset
 
+from ovid_core.adapters.pydantic_ai._error_chain import find_chained_error
 from ovid_core.adapters.pydantic_ai._user_content import convert_binary_content_from_pydantic
 from ovid_core.credentials.resolvers import CredentialResolver
 from ovid_core.errors import AgentConstructionError
@@ -33,7 +34,7 @@ async def inspect_mcp_server(
         async with toolset:
             discovered = await toolset.list_tools()
     except Exception as error:
-        sign_in = _find_sign_in_error(error)
+        sign_in = find_chained_error(error, MCPSignInRequiredError)
         if sign_in is not None:
             raise sign_in from None
         raise AgentConstructionError('MCP server inspection failed') from None
@@ -82,7 +83,7 @@ class _SignInGuardToolset(WrapperToolset[Any]):
         try:
             await self.wrapped.__aenter__()
         except Exception as error:
-            if _find_sign_in_error(error) is None:
+            if find_chained_error(error, MCPSignInRequiredError) is None:
                 raise
             self._needs_sign_in = True
 
@@ -141,7 +142,7 @@ class _MCPConnection:
             async with self.toolset:
                 return await request() if self.toolset.capabilities.resources else empty
         except Exception as error:
-            sign_in = _find_sign_in_error(error)
+            sign_in = find_chained_error(error, MCPSignInRequiredError)
             if sign_in is None:
                 raise
             raise sign_in from None
@@ -200,12 +201,3 @@ def _resolve_values(plain: dict[str, str], credentials: tuple[tuple[str, Any], .
     values.update((name, secret.get_secret_value()) for name, secret in credentials)
 
     return values or None
-
-
-def _find_sign_in_error(error: BaseException | None) -> MCPSignInRequiredError | None:
-    while error is not None:
-        if isinstance(error, MCPSignInRequiredError):
-            return error
-        error = error.__cause__ or error.__context__
-
-    return None

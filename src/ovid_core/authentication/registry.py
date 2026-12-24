@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from ovid_core.authentication.contracts import (
@@ -14,7 +14,7 @@ from ovid_core.authentication.models import (
     AuthenticationStatus,
     ProviderAuthentication,
 )
-from ovid_core.errors import AuthenticationError, CredentialError, ModelResolutionError
+from ovid_core.errors import AuthenticationError, CredentialError, ErrorCode, ModelResolutionError, ProviderLoginError
 from ovid_core.routing import ModelProviderOption, ModelSelectionOptions, build_model_selection_options_from_providers
 
 
@@ -25,6 +25,7 @@ class ProviderDefinition:
     flows: tuple[AuthenticationFlow, ...]
     credentials: ProviderCredentialBinding
     load_models: ProviderModelLoader
+    is_login_rejected: Callable[[], Awaitable[bool]] | None = None
 
     def __post_init__(self) -> None:
         if not self.id or not self.label:
@@ -35,6 +36,13 @@ class ProviderDefinition:
 
     async def is_connected(self) -> bool:
         return await self.credentials.is_connected()
+
+    async def get_state(self) -> AuthenticationState:
+        if not await self.is_connected():
+            return 'disconnected'
+        if self.is_login_rejected is not None and await self.is_login_rejected():
+            return 'rejected'
+        return 'connected'
 
     async def disconnect(self) -> None:
         await self.credentials.disconnect()
@@ -76,11 +84,10 @@ class ProviderRegistry:
         self,
         active: Mapping[str, AuthenticationState] | None = None,
     ) -> AuthenticationStatus:
-        connected = await asyncio.gather(*(definition.is_connected() for definition in self._definitions))
+        states = await asyncio.gather(*(definition.get_state() for definition in self._definitions))
         active_states = active or {}
         providers = []
-        for definition, is_connected in zip(self._definitions, connected, strict=True):
-            default_state: AuthenticationState = 'connected' if is_connected else 'disconnected'
+        for definition, default_state in zip(self._definitions, states, strict=True):
             state = active_states.get(definition.id, default_state)
             providers.append(
                 ProviderAuthentication(
@@ -93,7 +100,7 @@ class ProviderRegistry:
                 )
             )
         return AuthenticationStatus(
-            configured=any(provider.state == 'connected' for provider in providers),
+            configured=any(provider.state in {'connected', 'rejected'} for provider in providers),
             providers=tuple(providers),
         )
 
@@ -113,6 +120,15 @@ class ProviderRegistry:
         providers: list[ModelProviderOption] = []
         rejections: dict[str, CredentialError] = {}
         for definition, result in zip(definitions, results, strict=True):
+            if (
+                isinstance(result, CredentialError | ModelResolutionError)
+                and result.code is ErrorCode.PROVIDER_UNAVAILABLE
+            ):
+                outage = ProviderLoginError(
+                    f'{definition.label} cannot be reached. Check the network connection and try again.'
+                )
+                outage.code = ErrorCode.PROVIDER_UNAVAILABLE
+                raise outage from result
             if isinstance(result, CredentialError):
                 rejections[definition.id] = result
             elif isinstance(result, BaseException):
@@ -120,6 +136,8 @@ class ProviderRegistry:
             else:
                 providers.append(result)
         if not providers:
-            raise next(iter(rejections.values()))
+            *others, last = (definition.label for definition in definitions)
+            labels = f'{", ".join(others)} and {last}' if others else last
+            raise ProviderLoginError(f'{labels} rejected the saved login') from next(iter(rejections.values()))
 
         return build_model_selection_options_from_providers(providers, rejected=tuple(rejections))

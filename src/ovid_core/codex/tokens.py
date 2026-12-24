@@ -49,10 +49,10 @@ async def refresh_codex_tokens(
             headers=_JSON_HEADERS,
         )
         if not response.is_success:
-            raise CodexAuthError(f'Codex token refresh failed with status {response.status_code}')
+            raise CODEX_ERRORS.build_refresh_error(response.status_code)
         refreshed = _RefreshResponse.model_validate_json(response.content, extra='ignore')
     except httpx2.HTTPError, ValidationError:
-        raise CodexAuthError('Codex token refresh failed') from None
+        raise CODEX_ERRORS.build_refresh_error() from None
 
     return CodexTokens(
         id_token=refreshed.id_token or tokens.id_token,

@@ -1,12 +1,13 @@
 import asyncio
+from collections.abc import Callable
 
 import httpx2
 import pytest
 from pytest_mock import MockerFixture
 
 from ovid_core.codex import CodexAuth, CodexOAuthConfig, CodexTokens, MemoryCodexTokenStore
-from ovid_core.errors import CodexAuthError
-from tests.support.helpers import build_codex_token_response, make_codex_tokens
+from ovid_core.errors import CodexAuthError, ErrorCode
+from tests.support.helpers import build_codex_token_response, create_oauth_client, fail_to_connect, make_codex_tokens
 
 
 @pytest.mark.asyncio
@@ -59,6 +60,34 @@ async def test_late_refresh_honors_replacement_or_deletion(change: str) -> None:
         else:
             assert await pending == replacement
         assert await store.load_snapshot() == current
+        assert not await auth.is_login_rejected()
+
+
+@pytest.mark.parametrize(
+    ('handle_request', 'code'),
+    [
+        (lambda _: httpx2.Response(400), ErrorCode.PROVIDER_AUTH),
+        (lambda _: httpx2.Response(401), ErrorCode.PROVIDER_AUTH),
+        (lambda _: httpx2.Response(302), ErrorCode.PROVIDER_UNAVAILABLE),
+        (lambda _: httpx2.Response(408), ErrorCode.PROVIDER_UNAVAILABLE),
+        (lambda _: httpx2.Response(429), ErrorCode.PROVIDER_UNAVAILABLE),
+        (lambda _: httpx2.Response(503), ErrorCode.PROVIDER_UNAVAILABLE),
+        (lambda _: httpx2.Response(200, text='<html>'), ErrorCode.PROVIDER_UNAVAILABLE),
+        (fail_to_connect, ErrorCode.PROVIDER_UNAVAILABLE),
+    ],
+)
+async def test_failed_refresh_tells_a_refused_login_from_an_outage(
+    handle_request: Callable[[httpx2.Request], httpx2.Response], code: ErrorCode
+) -> None:
+    store = MemoryCodexTokenStore()
+    await store.save(make_codex_tokens(expired=True))
+    async with create_oauth_client(handle_request) as client, CodexAuth(store=store, http_client=client) as auth:
+        with pytest.raises(CodexAuthError, match='Codex token refresh failed') as failure:
+            await auth._request_tokens()
+        assert failure.value.code is code
+        assert await auth.is_login_rejected() == (code is ErrorCode.PROVIDER_AUTH)
+        await store.save(make_codex_tokens(suffix='next', expired=True))
+        assert not await auth.is_login_rejected()
 
 
 @pytest.mark.asyncio

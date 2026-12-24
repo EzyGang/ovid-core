@@ -8,6 +8,8 @@ from pydantic_ai.exceptions import (
     ModelQuotaExceededError,
 )
 
+from ovid_core.adapters.pydantic_ai._error_chain import find_chained_error
+from ovid_core.errors import AuthenticationError, ErrorCode
 from ovid_core.policy import ProviderFailureKind
 
 
@@ -54,6 +56,11 @@ def classify_provider_failure(error: BaseException) -> ProviderFailureKind:
 
         return ProviderFailureKind.INVALID_REQUEST
     if isinstance(error, ModelAPIError):
+        # The provider SDK reports a failed login refresh as a connection error.
+        login_error = find_chained_error(error, AuthenticationError)
+        if login_error is not None and login_error.code is not ErrorCode.PROVIDER_UNAVAILABLE:
+            return ProviderFailureKind.AUTHENTICATION
+
         return ProviderFailureKind.UNAVAILABLE
 
     return ProviderFailureKind.UNKNOWN

@@ -102,10 +102,16 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         self._ensure_active()
         await self._tokens.logout()
 
+    async def is_login_rejected(self) -> bool:
+        return await self._tokens.is_login_rejected()
+
     async def _request_tokens(self, *, force_refresh: bool = False) -> Tokens:
         self._ensure_active()
 
         return await self._tokens.get_tokens(force_refresh=force_refresh)
+
+    def _mark_rejected(self, tokens: Tokens) -> None:
+        self._tokens.mark_rejected(tokens)
 
     async def _get_credential_revision(self) -> int:
         self._ensure_active()

@@ -120,6 +120,7 @@ def create_codex_subscription_provider_definition(
         ),
         credentials=binding,
         load_models=model_factory.load_provider_options,
+        is_login_rejected=auth.is_login_rejected,
     )
 
 
@@ -139,6 +140,7 @@ def create_claude_subscription_provider_definition(
         ),
         credentials=ClaudeCredentialBinding(auth=auth, store=store),
         load_models=model_factory.load_provider_options,
+        is_login_rejected=auth.is_login_rejected,
     )
 
 

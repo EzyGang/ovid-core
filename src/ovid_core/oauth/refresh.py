@@ -3,7 +3,7 @@ import time
 from abc import abstractmethod
 from typing import Protocol
 
-from ovid_core.errors import AuthenticationError
+from ovid_core.errors import AuthenticationError, ErrorCode
 from ovid_core.models import BaseModel
 from ovid_core.oauth.errors import LoginEndedError, OAuthErrors
 from ovid_core.oauth.store import TokenSnapshot, TokenStore
@@ -29,6 +29,7 @@ class TokenManager[Tokens: BaseModel]:
         self._store = store
         self._policy = policy
         self._held_back: tuple[Tokens, float] | None = None
+        self._rejected: Tokens | None = None
         self._lock = asyncio.Lock()
 
     async def get_tokens(self, *, force_refresh: bool = False) -> Tokens:
@@ -41,7 +42,9 @@ class TokenManager[Tokens: BaseModel]:
                 updated = await self._policy._refresh_tokens(tokens)
             except LoginEndedError as ended:
                 return await self._end_login(snapshot.revision, ended.error)
-            except AuthenticationError:
+            except AuthenticationError as error:
+                if error.code is not ErrorCode.PROVIDER_UNAVAILABLE:
+                    self.mark_rejected(tokens)
                 if force_refresh or self._policy._is_expired(tokens):
                     raise
                 self._held_back = (tokens, time.monotonic() + 10)
@@ -49,6 +52,14 @@ class TokenManager[Tokens: BaseModel]:
             if await self._store.compare_and_swap(snapshot.revision, updated):
                 return updated
             return self._require_unexpired(await self._store.load_snapshot())
+
+    def mark_rejected(self, tokens: Tokens) -> None:
+        self._rejected = tokens
+
+    async def is_login_rejected(self) -> bool:
+        if self._rejected is None:
+            return False
+        return self._rejected == await self._store.load()
 
     async def load_snapshot(self) -> TokenSnapshot[Tokens]:
         return await self._store.load_snapshot()

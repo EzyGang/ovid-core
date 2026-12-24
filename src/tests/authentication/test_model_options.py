@@ -5,7 +5,14 @@ from pytest_mock import MockerFixture
 
 from ovid_core.authentication import ProviderDefinition, ProviderRegistry
 from ovid_core.authentication.contracts import ProviderModelLoader
-from ovid_core.errors import ClaudeAuthError, CodexAuthError, CredentialError, ModelResolutionError
+from ovid_core.errors import (
+    ClaudeAuthError,
+    CodexAuthError,
+    CredentialError,
+    ErrorCode,
+    ModelResolutionError,
+    ProviderLoginError,
+)
 from ovid_core.routing import ModelProviderOption, SelectionOption
 
 
@@ -27,17 +34,47 @@ async def test_rejected_providers_are_left_out_in_definition_order(mocker: Mocke
     assert options.rejected == ('codex', 'custom')
 
 
-async def test_first_rejection_is_raised_when_every_provider_rejects(mocker: MockerFixture) -> None:
-    first = CodexAuthError('Codex token refresh failed')
-    definitions = (
-        build_definition(mocker, 'codex', mocker.AsyncMock(side_effect=first)),
-        build_definition(mocker, 'claude', mocker.AsyncMock(side_effect=ClaudeAuthError('The login ended'))),
+@pytest.mark.parametrize(
+    ('labels', 'message'),
+    [
+        (('Codex',), 'Codex rejected the saved login'),
+        (('Codex', 'Claude'), 'Codex and Claude rejected the saved login'),
+        (('Codex', 'Claude', 'Custom'), 'Codex, Claude and Custom rejected the saved login'),
+    ],
+)
+async def test_error_names_the_providers_when_every_provider_rejects(
+    mocker: MockerFixture, labels: tuple[str, ...], message: str
+) -> None:
+    errors = [CredentialError(f'{label} login ended') for label in labels]
+    definitions = tuple(
+        build_definition(mocker, label, mocker.AsyncMock(side_effect=error))
+        for label, error in zip(labels, errors, strict=True)
     )
 
-    with pytest.raises(CodexAuthError) as raised:
+    with pytest.raises(ProviderLoginError) as raised:
         await ProviderRegistry(definitions).get_model_options()
 
-    assert raised.value is first
+    assert str(raised.value) == message
+    assert raised.value.__cause__ is errors[0]
+
+
+@pytest.mark.parametrize('error', [CodexAuthError('Refresh failed'), ModelResolutionError('Catalog failed')])
+async def test_unreachable_provider_stops_the_list_beside_a_working_and_a_rejected_one(
+    mocker: MockerFixture, error: CodexAuthError | ModelResolutionError
+) -> None:
+    error.code = ErrorCode.PROVIDER_UNAVAILABLE
+    definitions = (
+        build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_option('openai'))),
+        build_definition(mocker, 'claude', mocker.AsyncMock(side_effect=ClaudeAuthError('The login ended'))),
+        build_definition(mocker, 'Codex subscription', mocker.AsyncMock(side_effect=error)),
+    )
+
+    with pytest.raises(ProviderLoginError) as raised:
+        await ProviderRegistry(definitions).get_model_options()
+
+    assert str(raised.value) == 'Codex subscription cannot be reached. Check the network connection and try again.'
+    assert raised.value.code is ErrorCode.PROVIDER_UNAVAILABLE
+    assert raised.value.__cause__ is error
 
 
 @pytest.mark.parametrize('returns_other_provider', [False, True])

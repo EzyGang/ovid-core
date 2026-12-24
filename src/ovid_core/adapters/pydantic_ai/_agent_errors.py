@@ -17,6 +17,7 @@ from ovid_core.errors import (
     AuthenticationError,
     ContextWindowError,
     CredentialError,
+    ErrorCode,
     ModelStopError,
     OvidCoreError,
     ProviderError,
@@ -34,6 +35,9 @@ def normalize_run_error(error: Exception) -> OvidCoreError:
     if input_limit_exceeded or is_context_window_error(error):
         return ContextWindowError('Model context window is full. Compact the conversation or start a new one')
     if isinstance(error, AuthenticationError):
+        if error.code is ErrorCode.PROVIDER_UNAVAILABLE:
+            kind = ProviderFailureKind.UNAVAILABLE
+            return ProviderError(f'Provider request failed ({kind})', failure_kind=kind)
         return AuthenticationError('Provider authentication failed')
     if isinstance(error, CredentialError):
         return CredentialError('Provider credentials are unavailable')

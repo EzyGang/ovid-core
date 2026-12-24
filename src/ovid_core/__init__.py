@@ -35,6 +35,7 @@ from ovid_core.errors import PersistenceConflictError as PersistenceConflictErro
 from ovid_core.errors import PersistenceError as PersistenceError
 from ovid_core.errors import PluginError as PluginError
 from ovid_core.errors import ProviderError as ProviderError
+from ovid_core.errors import ProviderLoginError as ProviderLoginError
 from ovid_core.errors import ResumeLimitError as ResumeLimitError
 from ovid_core.errors import ServerConstructionError as ServerConstructionError
 from ovid_core.errors import SessionHookError as SessionHookError

@@ -6,7 +6,7 @@ import httpx2
 import pytest
 
 from ovid_core.claude import ClaudeAuth, ClaudeOAuthConfig, ClaudeTokens, ClaudeTokenSnapshot, MemoryClaudeTokenStore
-from ovid_core.errors import ClaudeAuthError
+from ovid_core.errors import ClaudeAuthError, ErrorCode
 from tests.support.claude_oauth import REFRESH_URL, FakeClaudeServer, build_claude_config, build_token_payload
 from tests.support.helpers import make_claude_tokens
 
@@ -153,15 +153,22 @@ async def test_invalid_grant_after_another_writer_saved_uses_its_tokens() -> Non
 
 
 @pytest.mark.parametrize(
-    'response',
+    ('response', 'code'),
     [
-        httpx2.Response(400, json={'error': 'invalid_grant', 'error_description': 'account_on_hold'}),
-        httpx2.Response(400, text='not json'),
-        httpx2.Response(503, json={'error': 'invalid_grant'}),
-        httpx2.Response(200, json={'access_token': 'sk-ant-oat01-partial'}),
+        (
+            httpx2.Response(400, json={'error': 'invalid_grant', 'error_description': 'account_on_hold'}),
+            ErrorCode.PROVIDER_AUTH,
+        ),
+        (httpx2.Response(400, text='not json'), ErrorCode.PROVIDER_AUTH),
+        (httpx2.Response(401), ErrorCode.PROVIDER_AUTH),
+        (httpx2.Response(429), ErrorCode.PROVIDER_UNAVAILABLE),
+        (httpx2.Response(503, json={'error': 'invalid_grant'}), ErrorCode.PROVIDER_UNAVAILABLE),
+        (httpx2.Response(200, json={'access_token': 'sk-ant-oat01-partial'}), ErrorCode.PROVIDER_UNAVAILABLE),
     ],
 )
-async def test_failed_refresh_of_an_expired_token_keeps_the_stored_tokens(response: httpx2.Response) -> None:
+async def test_failed_refresh_of_an_expired_token_keeps_the_stored_tokens(
+    response: httpx2.Response, code: ErrorCode
+) -> None:
     server = FakeClaudeServer(refresh=lambda _: response)
     original = make_claude_tokens().model_copy(update={'expires_at': time.time() - 1})
     store = await _create_store(original)
@@ -171,7 +178,9 @@ async def test_failed_refresh_of_an_expired_token_keeps_the_stored_tokens(respon
     ):
         with pytest.raises(ClaudeAuthError, match='Claude token refresh failed') as failure:
             await auth._request_tokens()
+        assert await auth.is_login_rejected() == (code is ErrorCode.PROVIDER_AUTH)
 
+    assert failure.value.code is code
     assert await store.load() == original
     assert 'sk-ant' not in ''.join(format_exception(failure.value))
 

@@ -11,6 +11,7 @@ from ovid_core.errors import (
     NothingToResumeError,
     OvidCoreError,
     ProviderError,
+    ProviderLoginError,
     ResumeLimitError,
     RunNotActiveError,
     TransportError,
@@ -77,7 +78,12 @@ def _build_server_error(error: BaseException) -> ServerErrorResponse:
         return ServerErrorResponse(code='run_cancelled', message='Run cancelled')
 
     if isinstance(error, AuthenticationError):
-        return ServerErrorResponse(code='authentication_error', message='Provider authentication failed')
+        message = 'Provider authentication failed'
+        if isinstance(error, ProviderLoginError):
+            message = str(error)
+        elif error.code is ErrorCode.PROVIDER_UNAVAILABLE:
+            message = 'The provider cannot be reached. Check the network connection and try again.'
+        return ServerErrorResponse(code='authentication_error', message=message)
 
     if isinstance(error, CredentialError):
         return ServerErrorResponse(code='credential_error', message='Provider credentials are unavailable')

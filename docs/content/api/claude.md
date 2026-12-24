@@ -117,6 +117,8 @@ These rules apply to a refresh:
 - Other failures keep the stored tokens.
   When the access token has not expired, the service returns it and does not try a new refresh for 10 seconds.
   When the access token has expired, or the request asks for a forced refresh, the service raises `ClaudeAuthError`.
+  The code of the error is `provider_auth` when the login server refused the login with a `4xx` status other than `408` and `429`.
+  The code is `provider_unavailable` when the request failed, or when the login server sent a different status or an invalid body.
 - A refresh answer without account fields causes the bootstrap call of the code exchange.
 
 A Claude login ends about 30 days after the interactive login, and a refresh does not extend this time.
