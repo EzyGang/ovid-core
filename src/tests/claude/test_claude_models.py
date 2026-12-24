@@ -17,6 +17,8 @@ async def test_provider_options_list_the_models_and_cache_them_by_credential_rev
 
     def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
+        if 'anthropic-version' not in request.headers:
+            return build_claude_error_response(400, 'anthropic-version: header is required')
         return httpx2.Response(200, json=_LISTED)
 
     async with open_claude_factory(handle_backend_request) as (factory, store):
