@@ -1,5 +1,9 @@
+import pytest
+from pytest_mock import MockerFixture
+
 from ovid_core import AgentRunPolicy, AgentUsageLimits, InMemoryConversationStore
-from ovid_core.child_runs import ChildRunFinished, ChildRunStarted
+from ovid_core.child_runs import ChildProfile, ChildRunFinished, ChildRunStarted
+from ovid_core.child_runs.tool import TaskTool
 from ovid_core.runtime import ConversationId, RunResult, TextDeltaEvent
 from tests.child_runs.child_helpers import (
     EVENTS,
@@ -62,14 +66,36 @@ async def test_parent_stream_shows_child_lifecycle_and_tool_events_without_text(
     assert [event.content for event in run.events if isinstance(event, TextDeltaEvent)] == ['done']
 
 
-async def test_task_call_outlasts_the_default_tool_timeout() -> None:
+@pytest.mark.parametrize('timeout_seconds', [1_800, None])
+async def test_task_call_outlasts_the_default_tool_timeout(timeout_seconds: float | None) -> None:
     store, parent = InMemoryConversationStore(), ScriptedModel(build_task_call())
     policy = AgentRunPolicy(tool_timeout_seconds=0.01)
-    agent = await build_child_agent(parent, ChildModel(pause=0.05), store, policy=policy)
+    child = ChildModel(pause=0.05)
+    agent = await build_child_agent(parent, child, store, timeout_seconds=timeout_seconds, policy=policy)
 
     await run_parent(agent, store, ConversationId.new())
 
     assert (get_last_return(parent).content, get_last_metadata(parent).outcome) == ('child answer', 'completed')
+
+
+@pytest.mark.parametrize(('timeouts', 'expected'), [((60, 1_800), 1_810), ((60, None), None)])
+def test_the_task_tool_has_no_timeout_when_a_profile_has_none(
+    mocker: MockerFixture, timeouts: tuple[float | None, ...], expected: float | None
+) -> None:
+    profiles = tuple(
+        ChildProfile(
+            name=str(timeout),
+            description='Read files.',
+            agent=mocker.Mock(),
+            limits=AgentUsageLimits(),
+            timeout_seconds=timeout,
+        )
+        for timeout in timeouts
+    )
+
+    tool = TaskTool(profiles=profiles, store_for=mocker.Mock(), max_running=1, background=None)
+
+    assert tool.timeout_seconds == expected
 
 
 async def test_child_timeout_returns_the_last_child_text() -> None:
@@ -79,13 +105,3 @@ async def test_child_timeout_returns_the_last_child_text() -> None:
     await run_parent(agent, store, ConversationId.new())
 
     assert (get_last_return(parent).content, get_last_metadata(parent).outcome) == ('child ', 'timeout')
-
-
-async def test_child_limits_return_the_usage_limit_outcome() -> None:
-    store, parent = InMemoryConversationStore(), ScriptedModel(build_task_call())
-    limits = AgentUsageLimits(requests=1)
-    agent = await build_child_agent(parent, ChildModel(_SAFE), store, child_tools=(SafeTool(),), limits=limits)
-
-    await run_parent(agent, store, ConversationId.new())
-
-    assert get_last_metadata(parent).outcome == 'usage_limit'

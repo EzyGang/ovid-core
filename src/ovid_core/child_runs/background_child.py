@@ -5,6 +5,7 @@ from time import monotonic
 from typing import Any
 
 from ovid_core.child_runs.approvals import answer_requests, build_child_approval
+from ovid_core.child_runs.messages import ChildInbox
 from ovid_core.child_runs.models import (
     BackgroundChildFinished,
     BackgroundChildRecord,
@@ -41,6 +42,7 @@ class BackgroundChild[Deps]:
         conversation_id: ConversationId,
         tracker: UsageTracker,
         prompt: str,
+        inbox: ChildInbox,
         shutdown_grace_seconds: float,
         publish: Callable[[CapabilityEvent], None],
     ) -> None:
@@ -52,7 +54,9 @@ class BackgroundChild[Deps]:
             tracker=tracker,
             forward=self._observe,
             shutdown_grace_seconds=shutdown_grace_seconds,
+            inbox=inbox,
         )
+        self.inbox, self.unread_messages = inbox, 0
         self.parent_conversation_id = context.run.conversation_id
         self.parent_run_id = context.run.run_id
         self.tool_call_id = context.tool_call_id
@@ -82,6 +86,8 @@ class BackgroundChild[Deps]:
         except asyncio.CancelledError:
             self.outcome, self.output = 'cancelled', ''.join(self.run.text)
 
+        # A resume of this child can start when the state changes, so the address must be free before that.
+        self.unread_messages = await self.inbox.close()
         self.state = self.outcome
         self.ended_at = datetime.now(UTC)
         self.duration_ms = round((monotonic() - began) * 1_000)
@@ -112,8 +118,9 @@ class BackgroundChild[Deps]:
     ) -> DeferredToolRequests | str:
         async with running:
             began = monotonic()
+            limit = self.run.profile.timeout_seconds
             try:
-                async with asyncio.timeout(self.run.profile.timeout_seconds - self._running_seconds):
+                async with asyncio.timeout(None if limit is None else limit - self._running_seconds):
                     return await self.run.run_until_approval(prompt, resume)
             finally:
                 self._running_seconds += monotonic() - began
@@ -199,8 +206,11 @@ class BackgroundChild[Deps]:
 
     def report(self) -> str:
         name = f'Background task {self.run.conversation_id} ({self.run.profile.name})'
+        unread = (
+            f' Messages from you that the task did not receive: {self.unread_messages}.' if self.unread_messages else ''
+        )
         if self.state == 'cancelled':
-            return f'{name} was cancelled.'
+            return f'{name} was cancelled.{unread}'
 
         tokens = self.run.tracker.usage.total_tokens
         rest = (
@@ -211,7 +221,7 @@ class BackgroundChild[Deps]:
 
         return (
             f'{name} ended: {self.state} after '
-            f'{self.duration_ms / 1_000:.1f} s and {tokens} tokens.\n\n{self.output[:PREVIEW_CHARS]}{rest}'
+            f'{self.duration_ms / 1_000:.1f} s and {tokens} tokens.{unread}\n\n{self.output[:PREVIEW_CHARS]}{rest}'
         )
 
 

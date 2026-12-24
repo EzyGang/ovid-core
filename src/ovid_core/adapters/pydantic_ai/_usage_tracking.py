@@ -15,6 +15,9 @@ from ovid_core.usage.models import Usage
 from ovid_core.usage.tracking import UsageTracker
 
 
+USAGE_TRACKING_ID = 'ovid_core.usage_tracking'
+
+
 class RunUsageRecorder:
     def __init__(self, *, tracker: UsageTracker | None) -> None:
         self._tracker = tracker
@@ -33,12 +36,21 @@ class RunUsageRecorder:
 
 class UsageTrackingCapability[Deps](AbstractCapability[Deps]):
     def __init__(self, *, tracker: UsageTracker | None, recorder: RunUsageRecorder) -> None:
-        self.id = 'ovid_core.usage_tracking'
+        self.id = USAGE_TRACKING_ID
         self._tracker = tracker
         self._recorder = recorder
 
     def get_ordering(self) -> CapabilityOrdering:
         return CapabilityOrdering(position='outermost')
+
+    def get_request_limit(self) -> int | None:
+        """Return the request limit of the tracker for this run, without the requests of the other tracked runs."""
+        limits = None if self._tracker is None else self._tracker.limits
+        if self._tracker is None or limits is None or limits.requests is None:
+            return None
+
+        others = self._tracker.aggregate_usage.request_count - self._recorder.usage.request_count
+        return limits.requests - others
 
     async def before_model_request(
         self,

@@ -7,6 +7,7 @@ from pydantic import PositiveInt
 
 from ovid_core.child_runs.background_child import PREVIEW_CHARS, BackgroundChild
 from ovid_core.child_runs.background_reports import BackgroundReports, ReportGroup
+from ovid_core.child_runs.messages import ParentRelays
 from ovid_core.child_runs.models import (
     BackgroundChildRecord,
     ChildProfile,
@@ -19,7 +20,8 @@ from ovid_core.child_runs.run import in_background_child
 from ovid_core.errors import OvidCoreError, ToolExecutionError, UsageLimitError
 from ovid_core.persistence import ConversationStore
 from ovid_core.policy import AgentUsageLimits
-from ovid_core.reports import ReportSink
+from ovid_core.relay import RelayConnection
+from ovid_core.reports import ReportDelivery, ReportSink
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.tools.base import ToolExecutionContext
 from ovid_core.usage.tracking import UsageTracker
@@ -57,14 +59,24 @@ class BackgroundChildRuns:
         self._children: dict[ConversationId, BackgroundChild[Any]] = {}
         self._recovered: dict[ConversationId, dict[ConversationId, RecoveredChild]] = {}
         self._trackers: dict[ConversationId, UsageTracker] = {}
+        self._relays = ParentRelays()
         self._closed = False
 
     def bind_report(self, report: ReportSink) -> None:
         self._reports.report = report
 
     def is_active(self, child_conversation_id: ConversationId) -> bool:
+        return self.get_active_child(child_conversation_id) is not None
+
+    def get_active_child(self, child_conversation_id: ConversationId) -> BackgroundChild[Any] | None:
         child = self._children.get(child_conversation_id)
-        return child is not None and child.active
+        return child if child is not None and child.active else None
+
+    def get_parent_connection(self, parent_conversation_id: ConversationId) -> RelayConnection:
+        return self._relays.get_parent_connection(parent_conversation_id)
+
+    async def send_to_parent(self, child: BackgroundChild[Any], text: str) -> ReportDelivery:
+        return await self._reports.send_message(child, text)
 
     async def start[Deps](
         self,
@@ -76,13 +88,15 @@ class BackgroundChildRuns:
         running: asyncio.Semaphore,
     ) -> ChildRunStarted:
         parent = context.run.conversation_id
+        tracker = self._admit(parent, profile)
         child = BackgroundChild(
             context,
             profile,
             store=self._store_for(parent),
             conversation_id=conversation_id,
-            tracker=self._admit(parent, profile),
+            tracker=tracker,
             prompt=prompt,
+            inbox=self._relays.open_inbox(parent, conversation_id, profile=profile.name),
             shutdown_grace_seconds=self._shutdown_grace_seconds,
             publish=self._reports.publish,
         )

@@ -1,12 +1,16 @@
 from abc import abstractmethod
-from collections.abc import Awaitable, Callable
 from typing import Literal, Protocol
 
 from ovid_core.runtime.identifiers import ConversationId
 
 
 type ReportDelivery = Literal['delivered', 'queued', 'dropped']
-type ReportSink = Callable[[ConversationId, str], Awaitable[ReportDelivery]]
+
+
+class ReportSink(Protocol):
+    @abstractmethod
+    async def __call__(self, conversation_id: ConversationId, content: str, *, urgent: bool = False) -> ReportDelivery:
+        """An active run gets urgent content in its next model request, and other content when it would end."""
 
 
 class ReportSource(Protocol):

@@ -627,8 +627,8 @@ class ReportSource(Protocol):
 
 - `create_stdio_server(report_sources=...)` takes a sequence of sources. The default is `()`.
 - The server calls `bind_report` once on each source when the server is created. The sink that it gives delivers into the run queue of the server.
-- A `ReportSink` is an async callable with the arguments `conversation_id` and `content`. It returns a `ReportDelivery`.
-- `delivered`: an active run of the conversation got the report as a follow-up.
+- A `ReportSink` is an async callable with the arguments `conversation_id` and `content`, and the keyword argument `urgent`, `False` by default. It returns a `ReportDelivery`.
+- `delivered`: an active run of the conversation got the report. The next model request of the run has an urgent report. Another report is a follow-up, so the model gets it when the run would end.
 - `queued`: no run of the conversation was active, so the report waits in the pending queue. A `continue_pending` request sends it.
 - `dropped`: the pending queue of the conversation was full, so the report is lost.
 - [Background child runs](child_runs.md#background-child-runs) describes the reports of `BackgroundChildRuns`.

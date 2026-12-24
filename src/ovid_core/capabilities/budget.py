@@ -13,7 +13,8 @@ REQUEST_BUDGET_WRAP_UP_PROMPT = (
 class RequestBudgetCapability[Deps](BaseCapability[Deps]):
     """Warn the model near the request limit and make the last allowed request a wrap-up.
 
-    `requests` must be equal to `AgentRunPolicy.limits.requests`. The run policy sets the limit that stops the run.
+    `requests` must be equal to the limit that stops the run: `AgentRunPolicy.limits.requests`, or the request limit of
+    the `UsageTracker` of the run.
     """
 
     id: str = field(default='request_budget', init=False)

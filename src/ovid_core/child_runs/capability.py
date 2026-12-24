@@ -7,6 +7,7 @@ from pydantic import PositiveInt
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.child_runs.background_tools import TaskCancelTool, TaskCollectTool, TaskStatusTool
+from ovid_core.child_runs.message_tools import ChildSendTool, ChildWaitTool, ParentSendTool
 from ovid_core.child_runs.models import ChildProfile, ChildRunStore
 from ovid_core.child_runs.run import child_depth, in_background_child
 from ovid_core.child_runs.tool import TaskTool
@@ -21,24 +22,32 @@ _BACKGROUND_INSTRUCTIONS = (
     'Start tasks in one response when the next step needs all their results, '
     'and in separate responses when each result is useful alone. '
     'Do not call task_status in a loop to wait for a report. '
-    'Use task_collect for the full output of a task, and task_cancel to stop a task.'
+    'Use task_collect for the full output of a task, and task_cancel to stop a task. '
+    'Use relay_send to correct a running background task or to answer its question. '
+    'A message from a task arrives by itself.'
 )
 
 
 class _TaskToolset[Deps](BaseToolset[Deps]):
     id = 'child_runs'
 
-    def __init__(self, tools: tuple[BaseTool[Deps, Any, Any], ...], max_depth: int) -> None:
+    def __init__(
+        self, tools: tuple[BaseTool[Deps, Any, Any], ...], max_depth: int, background: BackgroundChildRuns | None
+    ) -> None:
         self._tools = tools
         self._max_depth = max_depth
+        self._background = background
 
     async def get_tools(self, context: RunContext[Deps]) -> Sequence[BaseTool[Deps, Any, Any]]:
-        del context
         depth = child_depth.get()
         if in_background_child.get() or depth >= self._max_depth:
             return ()
+        if depth:
+            return self._tools[:1]
+        if self._background is None:
+            return self._tools
 
-        return self._tools[:1] if depth else self._tools
+        return (*self._tools, ParentSendTool[Deps](self._background.get_parent_connection(context.conversation_id)))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -76,6 +85,36 @@ class ChildRunCapability[Deps](BaseCapability[Deps]):
         )
         contributions = CapabilityContributions[Deps](
             instructions=(instructions,) if background is None else (instructions, _BACKGROUND_INSTRUCTIONS),
-            toolsets=(_TaskToolset(tools, self.max_depth),),
+            toolsets=(_TaskToolset(tools, self.max_depth, background),),
         )
+        object.__setattr__(self, 'contributions', contributions)
+
+
+class _ChildMessageToolset[Deps](BaseToolset[Deps]):
+    id = 'child_messages'
+
+    def __init__(self, background: BackgroundChildRuns) -> None:
+        self._background = background
+
+    async def get_tools(self, context: RunContext[Deps]) -> Sequence[BaseTool[Deps, Any, Any]]:
+        child = self._background.get_active_child(context.conversation_id)
+        if child is None:
+            return ()
+
+        return ChildSendTool[Deps](self._background, child), ChildWaitTool[Deps](child.inbox)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChildMessagesCapability[Deps](BaseCapability[Deps]):
+    """Give a child agent the tools to talk to its parent. Only a run as a background child gets the tools, because
+    the parent of a foreground child cannot answer during the `task` call."""
+
+    id: str = field(default='child_messages', init=False)
+    description: str = field(default='Messages between a background child and its parent', init=False)
+    defer_loading: bool = field(default=False, init=False)
+    background: BackgroundChildRuns
+    contributions: CapabilityContributions[Deps] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        contributions = CapabilityContributions[Deps](toolsets=(_ChildMessageToolset[Deps](self.background),))
         object.__setattr__(self, 'contributions', contributions)

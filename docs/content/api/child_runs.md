@@ -18,11 +18,15 @@ The capability is opt-in. Core adds no child run to an agent by itself.
 | `description` | The text that the instruction shows to the parent model |
 | `agent` | An `OvidAgent[Deps, str]` that the application builds with `AgentFactory` |
 | `limits` | The `AgentUsageLimits` of each child run of this profile |
-| `timeout_seconds` | The time limit of one `task` call, 1,800 seconds by default |
+| `timeout_seconds` | The time limit of one `task` call, 1,800 seconds by default. `None` sets no limit. |
 
 The child receives the deps of the parent run, so children and parent share the workspace.
 A profile agent must not have tools that ask the user, because a child cannot wait for an answer.
 The default timeout of 1,800 seconds fits in a server run timeout of 7,200 seconds.
+
+The policy of the profile agent also limits the child, and `AgentRunPolicy` permits 50 requests by default.
+For a higher request limit or for no limit, set `AgentRunPolicy(limits=AgentUsageLimits(requests=None))` on the profile agent.
+Add `RequestBudgetCapability` with the value of `limits.requests` to the profile agent, so that the last request of the child is a final report.
 
 ## Capability
 
@@ -50,7 +54,7 @@ The `task` arguments are `profile`, `prompt` and an optional `resume`.
 - An unknown profile asks the model to try again with the valid names.
 - `resume` is the child conversation ID of an earlier `task` call. The tool refuses an ID that the store does not hold.
 - The tool effect is `external` with `unsafe` replay, because a child can change files. A resume never runs a lost `task` call again.
-- The tool timeout is the largest profile timeout plus a grace time of 10 seconds. The default tool timeout of the agent policy does not stop a child.
+- The tool timeout is the largest profile timeout plus a grace time of 10 seconds. The tool has no timeout when a profile has none. The default tool timeout of the agent policy does not stop a child.
 
 The child conversation ID is `uuid5(parent_conversation_id, tool_call_id)`.
 A new run of the same parent call, for example after an approval, finds the same child.
@@ -78,7 +82,7 @@ The outcomes are the run end values of the journal (`RunEndOutcome`), so a child
 | --- | --- | --- |
 | `completed` | The child ended with an output | The child output |
 | `timeout` | The child did not end within `timeout_seconds`, or its run timeout ended it | The last child text |
-| `usage_limit` | The child reached its `limits` | The limit message |
+| `usage_limit` | The child reached its `limits` | The limit message, and then the last child text |
 | `context_overflow` | The child history did not fit in the context window of the model | The error message |
 | `failed` | The child raised another error | The error message |
 
@@ -172,7 +176,7 @@ server = create_stdio_server(
 
 ### Tools
 
-With a service, `task` gets the argument `background`, and the capability adds three tools.
+With a service, `task` gets the argument `background`, and the capability adds four tools.
 These tools exist only in the top-level run.
 
 | Tool | Effect | Arguments | Result |
@@ -181,12 +185,61 @@ These tools exist only in the top-level run.
 | `task_status` | `read`, `safe` replay | `ids`, optional | One line for each child: the ID, the profile, the state, the elapsed time, the tokens, the tool call count and the last tool |
 | `task_collect` | `read`, `safe` replay | `id`, `wait_seconds` from 0 to 300 | The full output and the `ChildRunMetadata` of an ended child, or the status line |
 | `task_cancel` | `external`, `safe` replay | `id` | The cancel confirmation, or the status line of a child that does not run |
+| `relay_send` | `external`, `unsafe` replay | `to`, `message`, optional `reply_to` | The receipt with the message ID. See [Messages](#messages). |
 
 - An ID that is not a background child of the parent conversation asks the model to try again with the valid IDs.
 - The `task_collect` timeout is 310 seconds, because a tool has one fixed timeout.
 - A `task` call with `resume` for a running or waiting background child gets a tool failure.
 - The start metadata has `outcome: "started"`, `background: true`, zero usage and a duration of 0.
-- The capability adds one static instruction. It tells the model that the tasks of one response report together, and when to start tasks in one response.
+- The capability adds one static instruction. It tells the model that the tasks of one response report together, when to start tasks in one response, and when to use `relay_send`.
+- A `run_code` script cannot call these tools.
+
+### Messages
+
+A parent and its background children can exchange messages while they work.
+The service keeps one in-memory [Relay](extensions.md#relay) network for each parent conversation, so a parent cannot reach the children of another conversation.
+The address of a child is its child conversation ID. The address of the parent is `main`.
+
+The parent always has `relay_send`. Add `ChildMessagesCapability` to the capabilities of a profile agent to give the child its tools:
+
+```python
+from ovid_core.child_runs import ChildMessagesCapability
+
+definition = AgentDefinition[AppDeps, str](
+    model=ModelRef(name='worker'),
+    deps_type=AppDeps,
+    output_type=str,
+    capabilities=(ChildMessagesCapability[AppDeps](background=background),),
+)
+```
+
+Only a child that runs in the background gets these tools.
+A foreground child does not get them, because its parent waits in the `task` call and cannot answer.
+
+| Child tool | Effect | Arguments | Result |
+| --- | --- | --- | --- |
+| `relay_send` | `external`, `unsafe` replay | `to`, `message`, optional `reply_to` | The receipt with the message ID. The only address is `main`. |
+| `relay_wait` | `external`, `unsafe` replay | `timeout_seconds` from 0 to 600, 600 by default | The next message from the parent |
+
+A message from the parent to a child has this path:
+
+- A `relay_wait` call that waits gets the message first.
+- Otherwise, the next model request of the child gets the message.
+- A child that waits for a slot or for an approval gets the message when it continues.
+- When the child ends before a model request takes a message, the report of the child gives the number of these messages.
+- A message to a child that does not run is a tool failure. The failure tells the model to continue the child with `task` and `resume`.
+
+A message from a child to the parent goes through the report sink:
+
+- An active run of the parent conversation gets the message in its next model request.
+- Otherwise, the message goes into the pending queue as a report, and the service emits `child_run.report_queued` after the sibling wait.
+- When the queue is full or the service has no report sink, the child gets a tool failure.
+
+The text of a message gives the sender, the message ID, the content, and the `relay_send` arguments for an answer.
+
+When `relay_wait` gets no message in time, the result tells the child to continue and to state its assumption in the report.
+A child that waits in `relay_wait` keeps its `max_running` slot, and its profile timeout continues.
+Messages are in memory only, so a process loss also loses the messages that a child did not receive.
 
 ### States
 
@@ -209,6 +262,7 @@ The text of a child holds the ID, the profile, the outcome, the duration, the to
 When the output is longer, the text tells the model to call `task_collect` for the rest.
 
 A cancelled child has the short text `Background task <id> (<profile>) was cancelled.`, so the parent model knows that the child does not run.
+When a child did not receive all messages of the parent, its text also has `Messages from you that the task did not receive: <count>.`
 `aclose()` sends no reports.
 
 A group is the set of background children that the parallel `task` calls of one parent model response start.
