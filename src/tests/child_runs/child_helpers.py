@@ -33,7 +33,7 @@ EVENTS: TypeAdapter[AgentEvent] = TypeAdapter(AgentEvent)
 def build_task_call(
     prompt: str = 'Read the file.', *, call_id: str = 'p1', resume: str | None = None, background: bool = False
 ) -> Call:
-    arguments: dict[str, JsonValue] = {'profile': 'explore', 'prompt': prompt}
+    arguments: dict[str, JsonValue] = {'profile': 'explore', 'title': 'Read one file', 'prompt': prompt}
     if resume is not None:
         arguments['resume'] = resume
     if background:

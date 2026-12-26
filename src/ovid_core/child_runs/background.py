@@ -84,6 +84,7 @@ class BackgroundChildRuns:
         profile: ChildProfile[Deps],
         *,
         conversation_id: ConversationId,
+        title: str | None,
         prompt: str,
         running: asyncio.Semaphore,
     ) -> ChildRunStarted:
@@ -95,6 +96,7 @@ class BackgroundChildRuns:
             store=self._store_for(parent),
             conversation_id=conversation_id,
             tracker=tracker,
+            title=title,
             prompt=prompt,
             inbox=self._relays.open_inbox(parent, conversation_id, profile=profile.name),
             shutdown_grace_seconds=self._shutdown_grace_seconds,
@@ -108,6 +110,7 @@ class BackgroundChildRuns:
             child_conversation_id=conversation_id,
             child_run_id=child.run.run_id,
             profile=profile.name,
+            title=title,
             depth=1,
             prompt=prompt[:PREVIEW_CHARS],
             background=True,

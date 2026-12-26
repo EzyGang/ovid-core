@@ -103,7 +103,12 @@ async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the
     assert [record.state for record in await create_background_runs(store).list_records(conversation_id)] == [
         'completed'
     ]
-    assert (record.state, record.prompt, record.started_at) == ('completed', 'Read the file.', None)
+    assert (record.state, record.title, record.prompt, record.started_at) == (
+        'completed',
+        'Read one file',
+        'Read the file.',
+        None,
+    )
     assert collected is not None and collected.content == 'child answer'
 
 

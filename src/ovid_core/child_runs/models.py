@@ -38,6 +38,13 @@ class ChildProfile[Deps]:
 
 class TaskArgs(BaseModel):
     profile: str = Field(description='Name of the child profile.')
+    title: str | None = Field(
+        default=None,
+        description=(
+            'Title of 3 to 8 words that the user sees in the list of agents. Always give one. '
+            'Name what this task does, so the user can tell it from the other tasks.'
+        ),
+    )
     prompt: str = Field(min_length=1, description='Complete task. The child does not see this conversation.')
     resume: str | None = Field(default=None, description='Child conversation ID of an earlier task to continue.')
 
@@ -56,6 +63,7 @@ class _ChildRunIdentity(BaseModel):
     child_conversation_id: ConversationId
     child_run_id: RunId
     profile: str
+    title: str | None = None
 
 
 class _ChildRunEnd(BaseModel):
@@ -134,6 +142,7 @@ class BackgroundChildRecord(BaseModel):
     parent_conversation_id: ConversationId
     parent_run_id: RunId | None
     profile: str
+    title: str | None
     prompt: str
     state: BackgroundChildState
     usage: Usage

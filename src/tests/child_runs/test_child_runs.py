@@ -60,7 +60,7 @@ async def test_parent_stream_shows_child_lifecycle_and_tool_events_without_text(
     assert {event.tool_call_id for event in run.child_events} == {'p1'}
     assert [first.event, last.event] == ['child_run.started', 'child_run.finished']
     assert {event.event for event in forwarded} == {'child_run.event'}
-    assert (started.depth, started.prompt) == (1, 'Read the file.')
+    assert (started.depth, started.title, started.prompt) == (1, 'Read one file', 'Read the file.')
     assert (finished.outcome, finished.output) == ('completed', 'child answer')
     assert kinds == {'tool_call', 'tool_result', 'usage_update'}
     assert [event.content for event in run.events if isinstance(event, TextDeltaEvent)] == ['done']

@@ -40,7 +40,12 @@ async def test_background_task_returns_at_once_and_the_parent_run_continues(mock
     [started] = run.child_events
     metadata = get_last_metadata(parent)
     assert run.result is not None and run.result.output == 'done'
-    assert (started.event, ChildRunStarted.model_validate(started.payload).background) == ('child_run.started', True)
+    child_started = ChildRunStarted.model_validate(started.payload)
+    assert (started.event, child_started.background, child_started.title) == (
+        'child_run.started',
+        True,
+        'Read one file',
+    )
     assert get_last_return(parent).content == f'Started background task {child_id} (explore).'
     assert (metadata.outcome, metadata.background, metadata.child_conversation_id) == ('started', True, child_id)
     assert child.tools == [[]]
