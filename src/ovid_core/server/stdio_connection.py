@@ -59,6 +59,7 @@ class _StdioConnection:
     ) -> None:
         self._agents = agents
         self._commands = commands
+        self._concurrent_commands = {command.id for command in commands.values() if command.concurrent}
         self._builtins = builtins
         self._authorize = authorize
         self._config = config
@@ -93,9 +94,7 @@ class _StdioConnection:
         try:
             await self._runtime.cancel_owned(run_id, self._owner)
         except Exception as error:
-            await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
-            )
+            await self._write_failure(request.request_id, error)
 
     async def _steer(self, request: StdioSteerRequest) -> None:
         try:
@@ -110,9 +109,11 @@ class _StdioConnection:
             await self.write_error(request.request_id, 'invalid_request', 'Run request id is already active')
             return
 
-        previous = tuple(self._pending)
+        concurrent = isinstance(request, StdioCommandRequest) and request.command_id in self._concurrent_commands
+        previous = () if concurrent else tuple(self._pending)
         done = asyncio.get_running_loop().create_future()
-        self._pending[done] = None
+        if not concurrent:
+            self._pending[done] = None
         execute = partial(self._dispatch_after, request, previous, done)
         try:
             if isinstance(request, StdioRunRequest):
@@ -122,11 +123,9 @@ class _StdioConnection:
             else:
                 self._tasks.create_task(execute(None), eager_start=True)
         except Exception as error:
-            self._pending.pop(done)
+            self._pending.pop(done, None)
             done.set_result(None)
-            await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
-            )
+            await self._write_failure(request.request_id, error)
 
     async def _dispatch_after(
         self,
@@ -144,13 +143,11 @@ class _StdioConnection:
                 raise
             await self.write_error(request.request_id, 'run_cancelled', 'Run cancelled')
         except Exception as error:
-            await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
-            )
+            await self._write_failure(request.request_id, error)
         finally:
             if operation is not None:
                 self._operations.pop(request.request_id, None)
-            self._pending.pop(done)
+            self._pending.pop(done, None)
             done.set_result(None)
 
     async def _dispatch(
@@ -168,9 +165,7 @@ class _StdioConnection:
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            await self._write_response(
-                StdioErrorResponse(request_id=request.request_id, error=_build_server_error(error))
-            )
+            await self._write_failure(request.request_id, error)
 
     async def _initialize(self, request: StdioInitializeRequest) -> None:
         response = StdioInitializedResponse(
@@ -233,6 +228,9 @@ class _StdioConnection:
         await self._write_response(
             StdioErrorResponse(request_id=request_id, error=ServerErrorResponse(code=code, message=message))
         )
+
+    async def _write_failure(self, request_id: str, error: Exception) -> None:
+        await self._write_response(StdioErrorResponse(request_id=request_id, error=_build_server_error(error)))
 
     async def _write_response(self, response: StdioResponse) -> None:
         payload = f'{response.model_dump_json()}\n'.encode()

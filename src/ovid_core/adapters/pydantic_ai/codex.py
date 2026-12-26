@@ -23,6 +23,7 @@ from ovid_core.codex.auth import CodexAuth
 from ovid_core.codex.catalog import CodexInstructionCatalog, load_instruction_catalog
 from ovid_core.config.models import ModelConfig
 from ovid_core.errors import CredentialError, ModelResolutionError
+from ovid_core.routing.factory import ModelFactory
 from ovid_core.routing.models import ModelHandle
 from ovid_core.routing.options import ModelProviderOption
 
@@ -36,12 +37,12 @@ class CodexSubscriptionModelFactory:
         self,
         *,
         auth: CodexAuth,
-        fallback: DefaultModelFactory | None = None,
+        fallback: ModelFactory | None = None,
         backend_transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._auth = auth
         self._config = auth.config
-        self._fallback = fallback or DefaultModelFactory()
+        self._fallback: ModelFactory = fallback or DefaultModelFactory()
         self._backend_transport = backend_transport
         self._instruction_catalog: CodexInstructionCatalog | None = None
         self._instruction_revision: int | None = None

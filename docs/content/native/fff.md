@@ -255,6 +255,11 @@ Cancelling an awaiting grep signals the native abort state.
 Cancelling a readiness wait leaves the shared index running.
 
 FFF uses the canonical workspace root and relative model-facing paths for workspace files.
+A relative `constraints.include` path or glob starts at the workspace root.
+A folder path includes all files below it, and several include paths select the files of each path.
+A `*` also matches `/`, so `*.py` matches at each depth.
+A plain name such as `key.txt` matches only at the root, and `**/key.txt` matches at each depth.
+A search never returns a file outside the include paths, also when nothing matches in them.
 `find_files`, `grep`, and `multi_grep` also accept absolute `constraints.include` paths.
 An absolute path inside the workspace root uses the index.
 An absolute file, folder, or glob outside the root is searched directly, after the workspace results, with absolute result paths.

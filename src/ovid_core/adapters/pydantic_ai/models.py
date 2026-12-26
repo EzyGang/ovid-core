@@ -4,7 +4,7 @@ from inspect import signature
 from typing import Any, cast
 
 from genai_prices import Usage as PriceUsage
-from genai_prices import calc_price
+from genai_prices import calc_price, wait_prices_updated_async
 from pydantic import SecretStr
 from pydantic_ai import ConcurrencyLimiter, UserError
 from pydantic_ai.models import Model, infer_model, known_model_names
@@ -36,7 +36,7 @@ class DefaultModelFactory:
             )
             api_key = await resolver(model_id, config.provider) if resolver is not None else None
             runtime = _build_configured_model(api_key, config=config)
-            context_window = _get_context_window(runtime)
+            context_window = await _find_context_window(runtime)
             if limiter is not None:
                 runtime = ConcurrencyLimitedModel(runtime, limiter=limiter)
 
@@ -151,6 +151,26 @@ def _get_model_identifier(config: ModelConfig) -> str:
         return 'test'
 
     return f'{config.provider}:{config.model}'
+
+
+async def _find_context_window(runtime: Model) -> int | None:
+    """Look up the window again after the first price update, when the application runs `genai_prices.UpdatePrices`."""
+    context_window = _get_context_window(runtime)
+    if context_window is not None:
+        return context_window
+
+    try:
+        updated = await wait_prices_updated_async(timeout=5)
+    except Exception:
+        # The updater raises the error of its last fetch, which can have any type.
+        return None
+    if not updated:
+        return None
+
+    # Some models read their profile in the constructor and then keep it without the window.
+    vars(runtime).pop('profile', None)
+
+    return _get_context_window(runtime)
 
 
 def _get_context_window(runtime: Model) -> int | None:

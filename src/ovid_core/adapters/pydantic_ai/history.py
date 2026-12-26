@@ -24,6 +24,11 @@ class HistoryProcessorAdapter[Deps](AbstractCapability[Deps]):
     ) -> ModelRequestContext:
         history = tuple(convert_message_from_pydantic(message) for message in request_context.messages)
         processed = await self._processor(build_run_context_from_pydantic(ctx), history)
+        if processed is history:
+            # An earlier capability can replace the messages of the request only, and the run must keep them.
+            ctx.messages[:] = request_context.messages
+            return request_context
+
         messages = list(convert_messages_to_pydantic(processed))
         request_context.messages = messages.copy()
         ctx.messages[:] = messages

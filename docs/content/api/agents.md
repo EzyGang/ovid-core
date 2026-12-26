@@ -60,6 +60,11 @@ Public attributes are:
 - `resolve`
 
 `context_window` contains discovered model metadata when the provider or `genai-prices` supplies it.
+The installed `genai-prices` package does not know models that are newer than its release.
+To get these models, start `genai_prices.UpdatePrices()` in the application before the first model build, and stop it at shutdown.
+While it runs, the build of an unknown model waits up to five seconds for the first update.
+Without an update, `context_window` is `None`, and the build does not fail.
+Ovid Core does not start this download itself.
 The read-only `runtime` property exposes the initial model snapshot for adapters.
 `repr(handle)` includes only the model ID and name.
 

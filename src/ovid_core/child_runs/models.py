@@ -1,14 +1,17 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Literal, Protocol, Self
 
 from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt
+from pydantic_core import from_json
 
 from ovid_core.agent_runtime import OvidAgent
 from ovid_core.journal import RunEndOutcome
+from ovid_core.messages.arguments import cut_strings
 from ovid_core.models import BaseModel
 from ovid_core.persistence import ConversationJournalStore, DeferredToolRequestStore
 from ovid_core.policy import AgentUsageLimits
+from ovid_core.runtime.events import ToolCallEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.models import ToolResult
 from ovid_core.usage.models import Usage
@@ -81,13 +84,39 @@ class ChildRunFinished(_ChildRunEnd):
     output: str
 
 
-class BackgroundChildFinished(ChildRunFinished):
+class _ChildToolCall(BaseModel):
+    tool_name: str
+    arguments: dict[str, JsonValue]
+
+
+class ChildRecentCall(_ChildToolCall):
+    """A tool call in a background event. Each string value of `arguments` has at most 200 characters."""
+
+    @classmethod
+    def from_event(cls, event: ToolCallEvent) -> Self:
+        try:
+            arguments = from_json(event.arguments) if isinstance(event.arguments, str) else event.arguments
+        except ValueError:
+            arguments = None
+        if not isinstance(arguments, dict):
+            arguments = {}
+
+        return cls(
+            tool_name=event.tool_name,
+            arguments={key: cut_strings(value, max_chars=200) for key, value in arguments.items()},
+        )
+
+
+class _BackgroundChildActivity(BaseModel):
     child_conversation_id: ConversationId
+    recent_calls: tuple[ChildRecentCall, ...]
+
+
+class BackgroundChildFinished(_BackgroundChildActivity, ChildRunFinished):
     profile: str
 
 
-class ChildRunProgress(BaseModel):
-    child_conversation_id: ConversationId
+class ChildRunProgress(_BackgroundChildActivity):
     state: BackgroundChildState
     usage: Usage
     tool_calls: NonNegativeInt
@@ -114,9 +143,7 @@ class BackgroundChildRecord(BaseModel):
     ended_at: datetime | None
 
 
-class ChildPendingCall(BaseModel):
-    tool_name: str
-    arguments: dict[str, JsonValue]
+class ChildPendingCall(_ChildToolCall):
     reason: str | None
 
 

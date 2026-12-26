@@ -125,6 +125,51 @@ The snapshot `status` is one of these values:
 - `timed_out`: the job reached `timeout_seconds`.
 - `killed`: a `terminate` or `kill` signal stopped the job.
 
+## Read what a command runs
+
+`parse_command` returns what a command text runs, and runs nothing. An application can check the result before it approves a command.
+
+```python
+from ovid_native.command.parse import parse_command
+
+parsed = parse_command('cat "$HOME/x" && echo $(date) > out.txt')
+print([[word.text for word in command.words] for command in parsed.commands])
+# [['cat', '$HOME/x'], ['echo', '$(date)'], ['date']]
+```
+
+The function uses the parser and the parser options of the embedded shell. It does not describe the platform shell of a job with `pty=True`. The call needs no session. It blocks its thread, so an async application calls it in a worker thread.
+
+A `ParsedCommand` has these fields:
+
+- `commands` holds each simple command in source order. It includes the commands in a compound command, a function body, or a substitution at any depth.
+- `compounds` holds the kind and the redirections of each compound command and function definition.
+- `rejected_texts` holds the text of each command substitution that the parser rejects. The shell can still run the other commands.
+
+Each `SimpleCommand` has these fields:
+
+- `words` holds the program and its arguments after quote removal.
+- `assignments` holds the variable assignments before the program.
+- `redirects` holds the files that the redirections open.
+- `here_texts` holds the texts of here-documents and here-strings.
+
+`ShellWord.expansion` tells what the shell expands in a word:
+
+| Value | Meaning | Examples |
+| --- | --- | --- |
+| `none` | The program gets `text`, with no change | `'a b'` |
+| `pattern` | A glob, a tilde, or braces | `*.py`, `~/x`, `{a,b}` |
+| `value` | The value of a parameter, a number, or the output of commands in `commands` | `$name`, `$((1 + 2))`, `$(date)` |
+| `other` | An expansion that can run or change something that the result does not show, or a process substitution | `${name@P}`, `${!name}`, `<(date)` |
+
+A word with more than one expansion has the value that is last in the table. With an expansion, `text` keeps the source of the expansion. The shell can then pass another text, no word, or many words. `is_known` is `True` only for `none`.
+
+`parse_command` raises these errors:
+
+- `CommandSyntaxError` means that the shell rejects the text.
+- `CommandParseLimitError` means that the text is too long or nested too deeply. The shell can still run such a text.
+
+The result does not show a command that only the run can show. Examples are the value of a variable that `eval` runs, or the content of a script file. An application that approves commands must reject each text that it cannot read completely.
+
 ## Report workspace changes
 
 A command can write files, but Ovid Native does not know which files changed. Each command therefore reports a change to its complete working directory:

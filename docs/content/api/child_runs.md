@@ -332,10 +332,19 @@ Each service event is a `CapabilityEvent` with these values:
 
 | Event | Payload |
 | --- | --- |
-| `child_run.progress` | `ChildRunProgress`: `child_conversation_id`, `state`, `usage`, `tool_calls` and `last_tool`, at most one time each second for each child |
+| `child_run.progress` | `ChildRunProgress`: `child_conversation_id`, `state`, `usage`, `tool_calls`, `last_tool` and `recent_calls`, at most one time each second for each child |
 | `child_run.deferred` | `ChildApproval` |
-| `child_run.finished` | `BackgroundChildFinished`: the `ChildRunFinished` fields, `child_conversation_id` and `profile` |
+| `child_run.finished` | `BackgroundChildFinished`: the `ChildRunFinished` fields, `child_conversation_id`, `profile` and `recent_calls` |
 | `child_run.report_queued` | `ChildReportQueued`: `child_conversation_id` |
+
+`recent_calls` holds one `ChildRecentCall` for each tool call since the last event with `recent_calls`, in call order.
+The finished event holds the calls that no progress event sent.
+A `ChildRecentCall` has these values:
+
+- `tool_name`: the name of the tool.
+- `arguments`: a JSON object. Each string value has at most 200 characters, at any depth. Arguments that are not a JSON object give `{}`.
+
+A call that waits for an approval arrives one time, and not again after the answer.
 
 Text and thinking deltas of a background child stay out of all streams.
 

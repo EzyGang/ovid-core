@@ -197,7 +197,7 @@ handle = await factory.build(model_id='claude', config=ModelConfig(provider='cla
 ```
 
 Use `provider='claude-subscription'` in `ModelConfig`.
-The factory sends other providers to `fallback`.
+The factory sends other providers to `fallback`, which can be any `ModelFactory`, for example a `CodexSubscriptionModelFactory`.
 
 The factory builds a model that keeps the boundary of a server-side fallback, as [`DefaultModelFactory`](adapters.md#defaultmodelfactory) gives.
 

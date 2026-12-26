@@ -35,15 +35,11 @@ def convert_request_usage_from_pydantic(
 
 
 def convert_usage_from_pydantic(value: PydanticRunUsage, requests: tuple[RequestUsage, ...]) -> Usage:
-    try:
-        usage = Usage.from_requests(requests, tool_calls=value.tool_calls)
-    except ValidationError as error:
-        raise ProviderError('Provider returned invalid aggregate usage data') from error
-
-    upstream = (value.requests, *(getattr(value, field) for field in _TOKEN_FIELDS))
-    normalized = (usage.request_count, *(getattr(usage, field) for field in _TOKEN_FIELDS))
-
-    if upstream != normalized:
+    remaining = Usage.from_requests(requests)
+    usage = convert_aggregate_usage_from_pydantic(value).model_copy(
+        update={'provider_details': remaining.provider_details, 'models': remaining.models}
+    )
+    if not usage.is_total_of(requests):
         raise ProviderError('Provider aggregate usage is inconsistent with request usage')
 
     return usage

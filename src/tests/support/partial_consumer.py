@@ -16,9 +16,11 @@ from ovid_core.runtime import ConversationId
 from ovid_core.server import (
     AgentRegistration,
     AuthorizationResult,
+    CommandRegistration,
     RequestContext,
     ServerConfig,
     StdioCancelRequest,
+    StdioCommandRequest,
     StdioRunRequest,
     create_stdio_server,
 )
@@ -30,7 +32,7 @@ from tests.support.deferred_consumer import RecordingTool, ValueArguments
 
 
 type StreamFunction = Callable[[list[ModelMessage], AgentInfo], AsyncIterator[str | DeltaToolCalls]]
-type StdioStep = StdioRunRequest | StdioCancelRequest | asyncio.Event | str | Callable[[], None]
+type StdioStep = StdioRunRequest | StdioCommandRequest | StdioCancelRequest | asyncio.Event | str | Callable[[], None]
 
 _FRAME_ADAPTER = TypeAdapter(dict[str, JsonValue])
 
@@ -144,6 +146,7 @@ async def open_stdio_session(
     store: ConversationStore | None,
     *steps: StdioStep,
     config: ServerConfig = ServerConfig(),
+    commands: Sequence[CommandRegistration] = (),
 ) -> list[dict[str, JsonValue]]:
     """Feed the steps to a stdio server, then close stdin.
 
@@ -154,14 +157,14 @@ async def open_stdio_session(
     async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
         return AuthorizationResult(allowed=True, principal='stdio-user')
 
-    server = create_stdio_server(agents=(agent,), authorize=authorize, store=store, config=config)
+    server = create_stdio_server(agents=(agent,), authorize=authorize, store=store, config=config, commands=commands)
     pending = iter(steps)
     terminal: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
     frames: list[dict[str, JsonValue]] = []
 
     async def read(_: int) -> bytes:
         for step in pending:
-            if isinstance(step, StdioRunRequest | StdioCancelRequest):
+            if isinstance(step, StdioRunRequest | StdioCommandRequest | StdioCancelRequest):
                 return f'{step.model_dump_json()}\n'.encode()
             if isinstance(step, str):
                 await terminal[step].wait()
@@ -174,7 +177,7 @@ async def open_stdio_session(
     async def write(payload: bytes) -> None:
         frame = _FRAME_ADAPTER.validate_json(payload)
         frames.append(frame)
-        if frame['type'] in ('run_result', 'error'):
+        if frame['type'] in ('run_result', 'command_result', 'error'):
             terminal[str(frame['request_id'])].set()
 
     async with asyncio.timeout(5):

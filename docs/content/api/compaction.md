@@ -70,7 +70,8 @@ The capability emits two capability events into the run event stream:
 | `compaction.completed` | `tokens` of the history after the compaction, and the `usage` of the summary run as an Ovid `Usage`. |
 
 The summary run has its own usage.
-The run result usage and the run usage limits do not include it, because the result usage is the sum of the usage of the run messages.
+The run result usage and the run usage limits do not include it, because the result usage is the total of the model requests of the run.
+This total includes the requests whose responses the compaction removed.
 Read the summary usage from the `compaction.completed` event.
 
 A compaction does not always change the history.
