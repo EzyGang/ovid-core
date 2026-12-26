@@ -9,8 +9,13 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelRequest
 from pydantic_ai.models import Model, ModelRequestParameters
 
+from ovid_core import AgentDefinition
+from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.claude import ClaudeCodeIdentity
 from ovid_core.config import ModelConfig
+from ovid_core.routing import ModelRef
+from tests.support.agent_consumer import AddTool, AgentDependencies
+from tests.support.agent_helpers import create_agent_factory
 from tests.support.claude_api import (
     build_claude_error_response,
     build_message_response,
@@ -96,6 +101,52 @@ async def test_streamed_request_carries_the_claude_code_identity_and_restores_to
     assert [tool['name'] for tool in body['tools']] == ['_read']
     assert json.loads(body['metadata']['user_id'])['session_id'] == 'conversation-1'
     assert _parse_body(requests[1])['messages'][1]['content'][0]['name'] == '_read'
+
+
+@pytest.mark.parametrize('model', ['claude-sonnet-5', 'claude-opus-5-5'])
+async def test_loaded_capability_tool_is_announced_under_its_declared_name(model: str) -> None:
+    responses = [
+        build_message_stream_response(
+            build_tool_block('_load_capability', {'id': 'arithmetic'}), stop_reason='tool_use'
+        ),
+        build_message_stream_response(build_text_block('done')),
+    ]
+    requests: list[httpx2.Request] = []
+
+    def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return responses.pop(0)
+
+    capability = BaseCapability[AgentDependencies](
+        id='arithmetic',
+        description='Integer arithmetic',
+        defer_loading=True,
+        contributions=CapabilityContributions(tools=(AddTool(),)),
+    )
+    definition = AgentDefinition[AgentDependencies, str](
+        model=ModelRef(name='claude'),
+        deps_type=AgentDependencies,
+        output_type=str,
+        capabilities=(capability,),
+    )
+    async with open_claude_factory(handle_backend_request) as (factory, _store):
+        runtime = cast(
+            Model, (await factory.build(model_id='claude', config=_CONFIG.model_copy(update={'model': model}))).runtime
+        )
+        async with runtime:
+            agent = await create_agent_factory({'claude': runtime}).build(definition)
+            async with agent.stream('Add.', deps=AgentDependencies(prefix='claude')) as stream:
+                async for _event in stream:
+                    pass
+
+    body = _parse_body(requests[1])
+    # Opus announces a loaded tool with a tool addition, and the other models with a reference in a tool result.
+    blocks = [block for message in body['messages'] for block in message['content']]
+    additions = [block['tool']['name'] for block in blocks if block['type'] == 'tool_addition']
+    items = [item for block in blocks if block['type'] == 'tool_result' for item in block['content']]
+    references = [item['tool_name'] for item in items if item['type'] == 'tool_reference']
+    assert additions + references == ['_add']
+    assert '_add' in {tool['name'] for tool in body['tools']}
 
 
 async def test_plain_request_restores_tool_names_and_uses_the_identity_session() -> None:

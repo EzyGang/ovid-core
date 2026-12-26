@@ -73,6 +73,30 @@ def test_body_prefixes_custom_tool_names_and_keeps_built_in_tools_and_cache_mark
     assert json.loads(body['metadata']['user_id'])['session_id'] == 'session-1'
 
 
+def test_body_prefixes_each_tool_reference_like_the_tool_list() -> None:
+    reference = {'type': 'tool_reference', 'tool_name': 'grep'}
+    blocks = [
+        {'type': 'tool_addition', 'tool': {'type': 'tool_reference', 'name': 'grep'}},
+        {'type': 'tool_removal', 'tool': {'type': 'tool_reference', 'name': 'web_search'}},
+        {'type': 'tool_result', 'tool_use_id': 't1', 'content': [reference, {'type': 'text', 'text': 'grep'}]},
+        {'type': 'tool_result', 'tool_use_id': 't2', 'content': 'grep'},
+        {'type': 'tool_search_tool_result', 'content': {'tool_references': [reference]}},
+        {'type': 'tool_search_tool_result', 'content': {'error_code': 'unavailable'}},
+    ]
+    prefixed = {'type': 'tool_reference', 'tool_name': '_grep'}
+
+    body = _build_body(ClaudeCodeIdentity(), {'messages': [{'role': 'user', 'content': blocks}]})
+
+    assert body['messages'][0]['content'] == [
+        {'type': 'tool_addition', 'tool': {'type': 'tool_reference', 'name': '_grep'}},
+        {'type': 'tool_removal', 'tool': {'type': 'tool_reference', 'name': 'web_search'}},
+        {'type': 'tool_result', 'tool_use_id': 't1', 'content': [prefixed, {'type': 'text', 'text': 'grep'}]},
+        {'type': 'tool_result', 'tool_use_id': 't2', 'content': 'grep'},
+        {'type': 'tool_search_tool_result', 'content': {'tool_references': [prefixed]}},
+        {'type': 'tool_search_tool_result', 'content': {'error_code': 'unavailable'}},
+    ]
+
+
 def test_body_without_system_or_tool_choice_adds_the_claude_code_blocks() -> None:
     body = _build_body(ClaudeCodeIdentity(), {'messages': [], 'tool_choice': {'type': 'auto'}})
 
