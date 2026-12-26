@@ -9,7 +9,7 @@ import httpx2
 
 from ovid_core.adapters.pydantic_ai._subscription import build_json_error_response, read_error_response, scrub_text
 from ovid_core.claude.auth import ClaudeAuth
-from ovid_core.claude.identity import ClaudeCodeIdentity, strip_tool_prefix
+from ovid_core.claude.identity import ClaudeCodeIdentity, find_tool_names, strip_tool_prefix
 from ovid_core.claude.models import ClaudeTokens
 from ovid_core.models import BaseModel
 
@@ -113,7 +113,7 @@ class _ClaudeTransport(httpx2.AsyncBaseTransport):
 
         message = json.loads(await response.aread())
         for block in message.get('content', []):
-            _strip_tool_use(block)
+            _strip_tool_names(block)
         return httpx2.Response(response.status_code, headers=headers, json=message, request=request)
 
     async def aclose(self) -> None:
@@ -137,17 +137,17 @@ class _LocalToolNameStream(httpx2.AsyncByteStream):
 
 
 def _strip_event_line_tool_prefix(line: bytes) -> bytes:
-    if not line.startswith(b'data:') or b'"tool_use"' not in line:
+    if not line.startswith(b'data:') or not (b'"tool_use"' in line or b'"tool_reference"' in line):
         return line
 
     event = json.loads(line.removeprefix(b'data:'))
-    _strip_tool_use(event.get('content_block', {}))
+    _strip_tool_names(event.get('content_block', {}))
     return f'data: {json.dumps(event, ensure_ascii=False)}'.encode()
 
 
-def _strip_tool_use(block: dict[str, Any]) -> None:
-    if block.get('type') == 'tool_use':
-        block['name'] = strip_tool_prefix(block['name'])
+def _strip_tool_names(block: dict[str, Any]) -> None:
+    for holder, key in find_tool_names(block):
+        holder[key] = strip_tool_prefix(holder[key])
 
 
 async def _redact_response(response: httpx2.Response, *, request: httpx2.Request) -> httpx2.Response:

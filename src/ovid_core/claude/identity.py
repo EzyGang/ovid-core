@@ -2,6 +2,7 @@ import hashlib
 import json
 import platform
 import re
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -138,6 +139,23 @@ def _attest_body(body: bytes) -> bytes:
     return body[:value] + cch + body[value + len(cch) :]
 
 
+def find_tool_names(block: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str]]:
+    """Yield each object of a content block that names a tool, with the key of the name.
+
+    Claude rejects a request in which a reference names a tool that the tool list does not have.
+    """
+    match block:
+        case {'type': 'tool_use'}:
+            yield block, 'name'
+        case {'type': 'tool_addition' | 'tool_removal', 'tool': dict() as tool}:
+            yield tool, 'name'
+        case {'type': 'tool_result', 'content': list() as items} | {
+            'type': 'tool_search_tool_result',
+            'content': {'tool_references': list() as items},
+        }:
+            yield from ((item, 'tool_name') for item in items if item['type'] == 'tool_reference')
+
+
 def strip_tool_prefix(name: str) -> str:
     return name.removeprefix(_TOOL_PREFIX)
 
@@ -155,8 +173,8 @@ def _prefix_tool_names(payload: dict[str, Any], messages: list[dict[str, Any]]) 
         choice['name'] = _prefix_name(choice['name'])
     for message in messages:
         for block in _get_blocks(message):
-            if block.get('type') == 'tool_use':
-                block['name'] = _prefix_name(block['name'])
+            for holder, key in find_tool_names(block):
+                holder[key] = _prefix_name(holder[key])
 
 
 def _find_first_user_text(messages: list[dict[str, Any]]) -> str:
