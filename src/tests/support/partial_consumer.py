@@ -17,6 +17,7 @@ from ovid_core.server import (
     AgentRegistration,
     AuthorizationResult,
     CommandRegistration,
+    LifecycleCallback,
     RequestContext,
     ServerConfig,
     StdioCancelRequest,
@@ -147,6 +148,8 @@ async def open_stdio_session(
     *steps: StdioStep,
     config: ServerConfig = ServerConfig(),
     commands: Sequence[CommandRegistration] = (),
+    shutdown: LifecycleCallback | None = None,
+    disconnected: Callable[[], None] | None = None,
 ) -> list[dict[str, JsonValue]]:
     """Feed the steps to a stdio server, then close stdin.
 
@@ -157,7 +160,15 @@ async def open_stdio_session(
     async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
         return AuthorizationResult(allowed=True, principal='stdio-user')
 
-    server = create_stdio_server(agents=(agent,), authorize=authorize, store=store, config=config, commands=commands)
+    server = create_stdio_server(
+        agents=(agent,),
+        authorize=authorize,
+        store=store,
+        config=config,
+        commands=commands,
+        shutdown=shutdown,
+        disconnected=disconnected,
+    )
     pending = iter(steps)
     terminal: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
     frames: list[dict[str, JsonValue]] = []

@@ -142,7 +142,10 @@ def _build_ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
         return ServerErrorResponse(code='nothing_pending', message='Conversation has no pending reports')
 
     if isinstance(error, _CommandExecutionError):
-        return ServerErrorResponse(code='command_failed', message='Command execution failed')
+        # An agent run error has a text for the user. The text of another error can hold private data.
+        cause = error.__cause__
+        message = str(cause) if isinstance(cause, AgentRunError) else 'Command execution failed'
+        return ServerErrorResponse(code='command_failed', message=message)
 
     if isinstance(error, ContextWindowError):
         return ServerErrorResponse(code='context_window_exceeded', message=str(error))

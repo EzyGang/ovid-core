@@ -5,6 +5,7 @@ from pydantic import JsonValue
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo
 
+from ovid_core.errors import AgentRunInputError
 from ovid_core.server import (
     AgentRunRequest,
     AuthorizationResult,
@@ -60,3 +61,30 @@ async def test_concurrent_commands_run_beside_other_requests_and_normal_commands
     assert [frame['request_id'] for frame in ended] == ['quick', 'failed', 'run', 'normal', 'stuck']
     assert (ended[0]['result'], ended[3]['result']) == ('during the run', 'after the run')
     assert ended[1]['error'] == {'code': 'command_failed', 'message': 'Command execution failed'}
+
+
+async def test_a_command_reports_the_text_of_a_run_error_and_the_client_loss_comes_before_the_wait() -> None:
+    order: list[str] = []
+
+    async def refuse(_: RequestContext, __: AuthorizationResult, ___: JsonValue) -> JsonValue:
+        raise AgentRunInputError('The session is open in another process')
+
+    async def shut_down() -> None:
+        order.append('shutdown')
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:  # pragma: no cover
+        del messages, info
+        yield 'unused'
+
+    frames = await open_stdio_session(
+        await build_registration(stream),
+        None,
+        StdioCommandRequest(request_id='refused', command_id='refuse'),
+        'refused',
+        commands=(CommandRegistration(id='refuse', description='Refuse.', handler=refuse),),
+        disconnected=lambda: order.append('disconnected'),
+        shutdown=shut_down,
+    )
+
+    assert frames[-1]['error'] == {'code': 'command_failed', 'message': 'The session is open in another process'}
+    assert order == ['disconnected', 'shutdown']
