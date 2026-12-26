@@ -375,6 +375,7 @@ The server constructs dependencies only after successful authorization.
 ### Registrations
 
 `AgentRegistration` and `CommandRegistration` are immutable dataclasses.
+`CommandRegistration.concurrent` is `False` by default. The [stdio server](#stdio-server) starts a command with `concurrent=True` at once.
 `AgentRegistration.session_hooks` and `AgentRegistration.session_services` configure [session hooks](sessions.md#server-sessions).
 
 IDs accept only letters, digits, `_`, and `-`. Descriptions must contain non-space characters.
@@ -668,7 +669,9 @@ Its last event response carries `run_deferred`, and its `run_result` frame carri
 A `StdioRunRequest` with `request.answers` resumes the paused run on the same `conversation_id`.
 Because runs on one connection execute in FIFO order, a resume that follows a paused run starts after the server stores that run.
 
-Runs and commands execute in FIFO order.
+Runs and commands execute in FIFO order, except commands with `concurrent=True`.
+A concurrent command does not wait for earlier requests, and later requests do not wait for it.
+Its result or error frame can arrive between the event frames of a run.
 Initialization, cancellation, and steer requests remain available while a run executes.
 A steer request gets one steer result or error response at once. [Steering](#steering) describes the contract.
 A cancellation request targets only a run request from the same stdio connection.

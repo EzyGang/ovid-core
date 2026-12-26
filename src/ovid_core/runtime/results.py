@@ -49,15 +49,14 @@ class _RunTranscript(BaseModel):
 class _RunRecord(_RunTranscript):
     @model_validator(mode='after')
     def validate_usage(self) -> Self:
+        # A history processor can add a response of its own, which has no run ID and no request in the total.
         request_usage = (
             message.request_usage
             for message in self.messages
-            if message.role == 'response' and message.request_usage is not None
+            if message.run_id == self.run_id and message.request_usage is not None
         )
-        expected_usage = Usage.from_requests(request_usage, tool_calls=self.usage.tool_calls)
-
-        if expected_usage != self.usage:
-            raise ValueError('result usage must equal the aggregate normalized request usage')
+        if not self.usage.is_total_of(request_usage):
+            raise ValueError('result usage must be the total of the normalized request usage')
 
         return self
 

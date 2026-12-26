@@ -59,6 +59,22 @@ class Usage(BaseModel):
     def is_zero(self) -> bool:
         return self == _ZERO_USAGE
 
+    def is_total_of(self, requests: Iterable[RequestUsage]) -> bool:
+        """Check a run total against the responses of the run.
+
+        A history processor or a compaction can remove responses, and the total then stays larger than their sum.
+        """
+        remaining = Usage.from_requests(requests, tool_calls=self.tool_calls)
+        if remaining.request_count == self.request_count:
+            return remaining == self
+
+        try:
+            self.compute_delta_since(remaining)
+        except ValueError:
+            return False
+
+        return True
+
     def __add__(self, other: Usage) -> Self:
         return type(self)(
             request_count=self.request_count + other.request_count,

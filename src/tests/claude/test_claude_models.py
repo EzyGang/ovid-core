@@ -1,7 +1,8 @@
 import httpx2
 import pytest
 
-from ovid_core.adapters.pydantic_ai import get_known_models
+from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory, get_known_models
+from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
 from ovid_core.errors import ClaudeAuthError
 from tests.support.claude_api import build_claude_error_response, open_claude_factory
@@ -66,6 +67,11 @@ async def test_provider_options_raise_an_authentication_error_after_a_rejected_r
 
 async def test_build_sends_other_providers_to_the_fallback_factory() -> None:
     async with open_claude_factory(lambda _request: httpx2.Response(500)) as (factory, _store):
-        handle = await factory.build(model_id='test', config=ModelConfig(provider='test', model='test'))
+        async with CodexAuth.create_ephemeral() as auth:
+            chain = CodexSubscriptionModelFactory(auth=auth, fallback=factory)
+            claude = await chain.build(
+                model_id='claude', config=ModelConfig(provider='claude-subscription', model='claude-sonnet-5')
+            )
+            test = await chain.build(model_id='test', config=ModelConfig(provider='test', model='test'))
 
-    assert handle.model_name == 'test'
+    assert (claude.model_name, test.model_name) == ('claude-sonnet-5', 'test')

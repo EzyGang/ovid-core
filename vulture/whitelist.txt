@@ -240,6 +240,7 @@ _.workspace_change
 _.abandoned_workspace_tools
 child_conversation_id
 child_run_id
+recent_calls
 _.cancel_all
 ImageFormatHandler
 error_code

@@ -11,6 +11,7 @@ from ovid_core.child_runs.models import (
     BackgroundChildRecord,
     BackgroundChildState,
     ChildProfile,
+    ChildRecentCall,
     ChildRunMetadata,
     ChildRunProgress,
     ChildRunResult,
@@ -65,6 +66,7 @@ class BackgroundChild[Deps]:
         self.outcome: RunEndOutcome | None = None
         self.output, self.tool_calls, self.duration_ms = '', 0, 0
         self.last_tool: str | None = None
+        self._recent_calls: list[ChildRecentCall] = []
         self.started_at = datetime.now(UTC)
         self.ended_at: datetime | None = None
         self.answer: asyncio.Future[bool] | None = None
@@ -98,6 +100,7 @@ class BackgroundChild[Deps]:
             output=self.output[:PREVIEW_CHARS],
             child_conversation_id=self.run.conversation_id,
             profile=self.run.profile.name,
+            recent_calls=tuple(self._recent_calls),
         )
         self.publish('child_run.finished', finished)
         self.ended.set()
@@ -141,9 +144,11 @@ class BackgroundChild[Deps]:
         return answer_requests(requests, approved=approved, denial=_USER_DENIAL)
 
     async def _observe(self, event: AgentEvent) -> None:
-        if isinstance(event, ToolCallEvent):
+        # A resumed run sends the event of each answered call again.
+        if isinstance(event, ToolCallEvent) and event.tool_call_id not in self.run.answered_calls:
             self.tool_calls += 1
             self.last_tool = event.tool_name
+            self._recent_calls.append(ChildRecentCall.from_event(event))
         now = monotonic()
         if now - self._progress_at < _PROGRESS_SECONDS:
             return
@@ -155,7 +160,9 @@ class BackgroundChild[Deps]:
             usage=self.run.tracker.usage,
             tool_calls=self.tool_calls,
             last_tool=self.last_tool,
+            recent_calls=tuple(self._recent_calls),
         )
+        self._recent_calls.clear()
         self.publish('child_run.progress', progress)
 
     def publish(self, event: str, payload: BaseModel) -> None:

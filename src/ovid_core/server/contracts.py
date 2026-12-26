@@ -131,6 +131,7 @@ class CommandRegistration:
     id: str
     description: str
     handler: CommandHandler
+    concurrent: bool = False
 
     def __post_init__(self) -> None:
         _validate_registration('command', self.id, self.description)

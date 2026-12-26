@@ -237,7 +237,7 @@ The provider registry uses it directly as the Codex model loader.
 It does not enumerate fallback providers or assemble global reasoning-effort options.
 
 Use `provider='codex-subscription'` in `ModelConfig`.
-The factory delegates other providers to `fallback`.
+The factory delegates other providers to `fallback`, which can be any `ModelFactory`, for example a `ClaudeSubscriptionModelFactory`.
 
 For subscription models, the factory:
 

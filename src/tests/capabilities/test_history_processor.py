@@ -6,7 +6,10 @@ from ovid_core.capabilities import HistoryProcessorCapability
 from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunContext, RunId
+from tests.child_runs.child_helpers import StepModel
+from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
+from tests.support.deferred_consumer import SafeTool
 
 
 async def test_history_processor_replaces_active_history_between_model_requests() -> None:
@@ -68,6 +71,29 @@ async def test_history_processor_replacement_keeps_app_entries_after_the_replace
 
     assert [message.parts for message in result.history[:2]] == [(entry,), (UserPromptPart(content='New.'),)]
     assert [message.role for message in result.history] == ['request', 'request', 'response']
+
+
+async def test_an_unchanged_history_keeps_the_original_messages() -> None:
+    async def keep(ctx: RunContext[AgentDependencies], messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
+        del ctx
+        return messages
+
+    model = StepModel((('safe', {'value': 1}, 'c1'),))
+    definition = AgentDefinition[AgentDependencies, str](
+        model=ModelRef(name='primary'),
+        deps_type=AgentDependencies,
+        output_type=str,
+        toolsets=(ConsumerToolset((SafeTool(),)),),
+        capabilities=(HistoryProcessorCapability(id='history', processor=keep),),
+    )
+    agent = await create_agent_factory({'primary': model.build_model()}).build(definition)
+
+    async with agent.stream('Go.', deps=AgentDependencies(prefix='p')) as stream:
+        async for _ in stream:
+            pass
+
+    [first, second] = model.requests
+    assert second[0].parts[0] is first[0].parts[0]
 
 
 async def test_history_processor_receives_the_run_identifiers_through_the_context() -> None:

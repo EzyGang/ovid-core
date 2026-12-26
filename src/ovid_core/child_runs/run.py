@@ -57,9 +57,11 @@ class ChildRun[Deps]:
         self.coordinator = RunCoordinator(store, shutdown_grace_seconds=shutdown_grace_seconds, resume_restart_limit=1)
         self.run_id = RunId.new()
         self.text: list[str] = []
+        self.answered_calls: frozenset[str] = frozenset()
         self._starts_response = False
 
     async def stream(self, prompt: str | None, resume: DeferredToolResume | None) -> DeferredToolRequests | str:
+        self.answered_calls = frozenset() if resume is None else frozenset(resume.answers)
         async with self.coordinator.stream(
             self.profile.agent,
             prompt,

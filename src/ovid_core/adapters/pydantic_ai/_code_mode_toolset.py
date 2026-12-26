@@ -17,6 +17,7 @@ from pydantic_core import to_jsonable_python
 from ovid_core.adapters.pydantic_ai._code_mode_api import ApiTool
 from ovid_core.adapters.pydantic_ai._events import OvidCapabilityToolEvent
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect
+from ovid_core.messages.arguments import cut_strings
 from ovid_core.models import BaseModel
 
 
@@ -49,17 +50,6 @@ def is_scriptable(tools: Literal['read_only', 'no_approval'], ctx: RunContext[An
 
     effect = resolve_effect(tool_def)
     return tools == 'no_approval' or (effect.kind, effect.replay) == ('read', 'safe')
-
-
-def cut_strings(value: JsonValue) -> JsonValue:
-    if isinstance(value, str):
-        return value[:2_000]
-    if isinstance(value, list):
-        return [cut_strings(item) for item in value]
-    if isinstance(value, dict):
-        return {key: cut_strings(item) for key, item in value.items()}
-
-    return value
 
 
 @dataclass
@@ -101,7 +91,7 @@ class OvidCodeModeToolset[Deps](CodeModeToolset[Deps]):
     ) -> JsonValue:
         """Record one call of a script. Only this method sees the final result, after all approval answerers ran."""
         name = call_part.tool_name
-        arguments = cut_strings(to_jsonable_python(call_part.args_as_dict(), fallback=str))
+        arguments = cut_strings(to_jsonable_python(call_part.args_as_dict(), fallback=str), max_chars=2_000)
         call = CodeCall(tool_call_id=call_part.tool_call_id, tool_name=name, arguments=arguments)
         await self._record(ctx, execution, call, 'started')
         try:

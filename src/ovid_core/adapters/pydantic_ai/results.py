@@ -49,13 +49,13 @@ def convert_result_from_pydantic[Output](
 ) -> RunResult[Output] | DeferredRunResult:
     try:
         messages, history = _build_run_messages(value.new_messages(), value.all_messages(), transcript)
+        run_id = RunId(value.run_id)
         request_usage = tuple(
             message.request_usage
             for message in messages
-            if message.role == 'response' and message.request_usage is not None
+            if message.run_id == run_id and message.request_usage is not None
         )
         usage = convert_usage_from_pydantic(value.usage, request_usage)
-        run_id = RunId(value.run_id)
         conversation_id = ConversationId(value.conversation_id)
         output = value.output
         if isinstance(output, PydanticDeferredToolRequests):

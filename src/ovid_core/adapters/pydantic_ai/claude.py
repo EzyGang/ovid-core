@@ -23,8 +23,8 @@ from ovid_core.adapters.pydantic_ai._claude_http import (
 from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, build_subscription_provider_option
 from ovid_core.adapters.pydantic_ai.models import (
     DefaultModelFactory,
+    _find_context_window,
     _get_capabilities,
-    _get_context_window,
     get_known_models,
 )
 from ovid_core.claude.auth import ClaudeAuth
@@ -32,6 +32,7 @@ from ovid_core.claude.identity import ClaudeCodeIdentity
 from ovid_core.config.models import ModelConfig
 from ovid_core.errors import ClaudeAuthError
 from ovid_core.models import BaseModel
+from ovid_core.routing.factory import ModelFactory
 from ovid_core.routing.models import ModelHandle
 from ovid_core.routing.options import ModelProviderOption
 
@@ -56,13 +57,13 @@ class ClaudeSubscriptionModelFactory:
         self,
         *,
         auth: ClaudeAuth,
-        fallback: DefaultModelFactory | None = None,
+        fallback: ModelFactory | None = None,
         backend_transport: httpx2.AsyncBaseTransport | None = None,
         identity: ClaudeCodeIdentity | None = None,
     ) -> None:
         self._auth = auth
         self._config = auth.config
-        self._fallback = fallback or DefaultModelFactory()
+        self._fallback: ModelFactory = fallback or DefaultModelFactory()
         self._backend_transport = backend_transport
         self._identity = identity or ClaudeCodeIdentity()
         self._model_names: tuple[str, ...] = ()
@@ -97,7 +98,7 @@ class ClaudeSubscriptionModelFactory:
             model_name=runtime.model_name,
             capabilities=_get_capabilities(runtime, image_input=config.image_input),
             runtime=runtime,
-            context_window=_get_context_window(runtime),
+            context_window=await _find_context_window(runtime),
         )
 
     def _create_http_client(self) -> httpx2.AsyncClient:
