@@ -96,11 +96,11 @@ def convert_partial_from_pydantic(
 
     Returns `None` when the run added no message. Interrupted responses lose tool calls whose arguments are not JSON.
     """
-    run_messages = [message for message in captured if message.run_id == str(run_id)]
-    if not run_messages:
+    start = next((index for index, message in enumerate(captured) if message.run_id == str(run_id)), None)
+    if start is None:
         return None
 
-    messages, history = _build_run_messages(run_messages, captured, transcript)
+    messages, history = _build_run_messages(captured[start:], captured, transcript)
     outcome, error_type, text = _classify_ending(error)
     boundary = _build_boundary(run_id, conversation_id, outcome, text)
 

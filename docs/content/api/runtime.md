@@ -401,10 +401,12 @@ Validation enforces four invariants:
 
 1. Any current-run message identity present must equal the result identity.
 2. Current-run messages must end a non-empty active history.
-3. Result usage must equal normalized current-run response usage plus the result's tool-call count.
+3. Result usage must be the total of the current-run responses. When `messages` holds one response for each request, the two must be equal. When a history processor or a compaction removed responses, each counter must be at least the sum of the remaining responses.
 4. Metadata keys must be unique and must not identify secrets.
 
 `messages` is the current run delta. `history` is the effective model history after provider compaction or history processing.
+
+After a removal, the counters of `usage` still include all requests of the run. `provider_details` and `models` include only the remaining responses.
 
 A result contains only the current run's usage. A parent `UsageTracker` may separately contain aggregate nested usage.
 

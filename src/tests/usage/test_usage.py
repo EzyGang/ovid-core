@@ -144,8 +144,10 @@ def test_pydantic_usage_adapter_rejects_invalid_or_inconsistent_values() -> None
 
     request = make_request_usage(input_tokens=10, output_tokens=5)
 
-    with pytest.raises(ProviderError, match='inconsistent'):
-        convert_usage_from_pydantic(PydanticRunUsage(requests=1, input_tokens=9, output_tokens=5), (request,))
+    for requests, input_tokens in ((1, 9), (1, 11), (2, 9), (0, 10)):
+        upstream = PydanticRunUsage(requests=requests, input_tokens=input_tokens, output_tokens=5)
+        with pytest.raises(ProviderError, match='inconsistent'):
+            convert_usage_from_pydantic(upstream, (request,))
     with pytest.raises(ProviderError, match='invalid aggregate') as run_error:
         convert_usage_from_pydantic(PydanticRunUsage(tool_calls=-1), ())
     assert isinstance(run_error.value.__cause__, ValidationError)

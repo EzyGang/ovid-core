@@ -52,7 +52,7 @@ class OvidSummarizingCompaction[Deps](SummarizingCompaction[Deps]):
 
     The capability requests its own compaction when the request is larger than the trigger.
     In a run, the summary run has its own usage, and the `compaction.completed` event reports it.
-    The run result usage holds only the usage of the run messages.
+    The run result usage holds only the usage of the model requests of the run.
     """
 
     summarizer: ModelHandle | None = None

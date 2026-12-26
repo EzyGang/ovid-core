@@ -992,6 +992,7 @@ These values change only the tool definitions presented to the model. Put broade
 Before each model request, the processor receives the run context and the normalized Ovid messages.
 It returns the effective history.
 When it returns the same tuple object, the request keeps its original messages.
+A response that the processor creates must have no `run_id`, because only the responses of model requests count in the run usage.
 
 ```python
 type MessageHistoryProcessor[Deps] = Callable[
