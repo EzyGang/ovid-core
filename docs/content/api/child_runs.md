@@ -106,6 +106,8 @@ Each payload is JSON. A client checks the `event` name, because the event union 
 | `child_run.finished` | `ChildRunFinished`: `outcome`, `usage`, `duration_ms` and the first 4,096 characters of the output |
 
 Text and thinking deltas of the child stay out of the parent stream.
+The `usage` of a `UsageUpdateEvent` is the total of one child run, and it replaces the earlier value of that run.
+The `usage` of `child_run.finished` is the total of all child runs of the `task` call, so a client must not add it to the event values.
 A `task` call that defers the parent sends no `child_run.finished` event.
 
 ## Approvals

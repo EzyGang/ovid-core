@@ -264,7 +264,7 @@ Import from `ovid_core.runtime.events`. Every event extends `EventIdentity` and 
 | `CapabilityEvent` | `capability_event` | optional `capability_id`, `event`, JSON `payload=None`, optional `tool_call_id`, optional `tool_name` |
 | `ProviderRetryEvent` | `provider_retry` | positive `attempt`, non-negative `delay_seconds`, non-empty `failure_kind`, optional positive `cycle` |
 | `MessagesEnqueuedEvent` | `messages_enqueued` | non-empty `enqueue_id` |
-| `UsageUpdateEvent` | `usage_update` | aggregate `usage`, optional latest `request_usage`, `is_final=False` |
+| `UsageUpdateEvent` | `usage_update` | run total `usage`, optional latest `request_usage`, `is_final=False` |
 | `RunCompletedEvent` | `run_completed` | final `usage` |
 | `RunDeferredEvent` | `run_deferred` | final `usage` |
 | `RunFailedEvent` | `run_failed` | non-empty `error_type`, non-empty `message`, `code`, `retryable`, `details`, `persisted=False` |
@@ -299,6 +299,13 @@ A client must ignore an event with a `kind` that it does not know.
 Later releases add event kinds without a change to the protocol version.
 This rule applies to all kinds, also to `tool_deferred` and `run_deferred`.
 A client that ignores an unknown event must continue to read the stream.
+
+A stream emits a `UsageUpdateEvent` with `is_final=False` after each model response of the run.
+Its `usage` is the run total up to that response, and its `request_usage` is the usage of that response.
+A completed run and a paused run also emit one last event with `is_final=True`.
+A failed run and a cancelled run emit no last event.
+Each event replaces the earlier events of the same `run_id`, so a client must not add their `usage` values.
+A run that continues after an approval has a new `run_id`, and its total starts at zero.
 
 A paused run ends with these events:
 

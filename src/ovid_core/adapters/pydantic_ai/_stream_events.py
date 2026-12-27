@@ -24,6 +24,7 @@ from ovid_core.adapters.pydantic_ai._events import (
     OvidProviderRetry,
     OvidToolEvent,
     OvidToolProgress,
+    OvidUsageUpdate,
 )
 from ovid_core.adapters.pydantic_ai._response_parts import convert_native_tool_return_from_pydantic
 from ovid_core.runtime.events import (
@@ -36,6 +37,7 @@ from ovid_core.runtime.events import (
     ToolCallEvent,
     ToolProgressEvent,
     ToolResultEvent,
+    UsageUpdateEvent,
 )
 from ovid_core.runtime.identifiers import ConversationId, RunId
 
@@ -78,6 +80,16 @@ class StreamEventTranslator:
         if isinstance(event, OvidProviderRetry):
             # `ProviderRetryRelay` delivered the event when it was emitted, so this later copy is a duplicate.
             return ()
+        if isinstance(event, OvidUsageUpdate):
+            return (
+                UsageUpdateEvent(
+                    run_id=self._run_id,
+                    conversation_id=self._conversation_id,
+                    sequence=self.allocate_sequence(),
+                    usage=event.usage,
+                    request_usage=event.request_usage,
+                ),
+            )
         if isinstance(event, PydanticCapabilityEvent):
             return (self._translate_capability_event(event),)
         if isinstance(event, EnqueuedMessagesEvent):
