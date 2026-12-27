@@ -2,6 +2,7 @@
 
 `CompactionCapability` summarizes the older messages of a conversation when the history becomes too large.
 It uses the `SummarizingCompaction` capability of `pydantic-ai-harness`, and the Ovid model factory supplies the summary model.
+An application can also write each summary with its own agent and prompt. [Agent summarizer](#agent-summarizer) describes this mode.
 Import `CompactionCapability`, `CompactionResult`, and `SummaryAugmenter` from `ovid_core.compaction`.
 
 ## The capability
@@ -11,10 +12,11 @@ Import `CompactionCapability`, `CompactionResult`, and `SummaryAugmenter` from `
 | Field | Value |
 | --- | --- |
 | `id` | The capability ID. It is required. |
-| `summarizer` | A `ModelRef` for the summary model, or `None` to use the model of the request. The default is `None`. |
+| `summarizer` | A `ModelRef` for the summary model, an `AgentSummarizer`, or `None` to use the model of the request. The default is `None`. |
+| `automatic` | `False` compacts only when the application calls `agent.compact`. The default is `True`. |
 | `trigger_ratio` | The fraction of the context window that starts a compaction. It is greater than 0 and at most 1. |
 | `trigger_tokens` | The estimated number of history tokens that starts a compaction. It is positive. |
-| `context_window` | The context window for `trigger_ratio`, in tokens. `None` uses the window that the model catalog gives for the request model. |
+| `context_window` | The context window in tokens, for `trigger_ratio` and for an `AgentSummarizer`. `None` uses the window that the model catalog gives for the request model. |
 | `keep_tokens` | The minimum number of recent message tokens that the compaction keeps. |
 | `keep_messages` | The number of recent messages that the compaction keeps. |
 | `summary_prompt` | The prompt template for the summary. It must contain `{messages}`. `None` uses the harness prompt. |
@@ -46,7 +48,7 @@ compaction = CompactionCapability[None](
 The summary request therefore uses the configured provider and credentials, which include Codex subscription authentication.
 The adapter resolves the model again before each summary, so a rotated credential applies.
 `AgentFactory.extend_prepared` does not resolve models.
-A capability with a `summarizer` that you add there raises `AgentConstructionError` when the agent is built.
+A capability with a `ModelRef` summarizer that you add there raises `AgentConstructionError` when the agent is built.
 
 ### Summary augmenters
 
@@ -55,12 +57,81 @@ It receives the messages that the compaction replaced, and returns text for the 
 The compaction adds each text that is not empty to the end of the summary, with a blank line before it.
 For example, an application can list the files that the replaced messages read or changed.
 
+### Agent summarizer
+
+`AgentSummarizer` writes the summary with an agent and a prompt of the application.
+Use it when the application must control the prompt text, the output limit, the retries, or the observability of the summary.
+
+| Field | Value |
+| --- | --- |
+| `agent` | A `SummaryAgent`, for example an `OvidAgent[None, str]`. Its model settings limit the output of the summary. |
+| `build_prompt` | A function that returns the prompt for a `SummaryRequest`. |
+| `keep_recent_tokens` | The estimated number of recent tokens that the compaction keeps. |
+| `prepared` | A `PreparedSummaries` object to write summaries in the background, or `None`. The default is `None`. |
+
+`SummaryRequest` has these fields:
+
+- `messages`: the messages to summarize.
+- `previous`: the summary of the messages before them, which the new summary replaces, or `None`.
+- `instructions`: the `instructions` of `agent.compact`, or `None`.
+
+`serialize_conversation(messages)` returns the messages as text for the prompt.
+A placeholder with the media type replaces each image and each other file, so the prompt contains no file data.
+
+```python
+from ovid_core.compaction import (
+    AgentSummarizer,
+    CompactionCapability,
+    PreparedSummaries,
+    SummaryRequest,
+    serialize_conversation,
+)
+
+
+def build_prompt(request: SummaryRequest) -> str:
+    previous = f'Previous summary:\n{request.previous}\n\n' if request.previous else ''
+    return f'{previous}{serialize_conversation(request.messages)}\n\nSummarize the conversation.'
+
+
+prepared = PreparedSummaries()
+compaction = CompactionCapability[None](
+    id='compaction',
+    summarizer=AgentSummarizer(
+        agent=summary_agent,
+        build_prompt=build_prompt,
+        keep_recent_tokens=20_000,
+        prepared=prepared,
+    ),
+    trigger_tokens=170_000,
+    context_window=200_000,
+)
+```
+
+This mode has these rules:
+
+- `keep_tokens`, `keep_messages` and `summary_prompt` raise `ValueError`, because the summarizer replaces them.
+- The size of the history is the usage of the last response plus an estimate for each later message. The estimate is four characters for each token, and 1,600 tokens for each image.
+- The kept messages never start with a tool result. When the limit falls on a tool result, they start after it.
+- When the summary agent fails, the run continues with the full history. When the history is larger than `context_window`, the run fails with the error of the summary agent.
+- When the summary agent returns no text, the history stays the same.
+- A summary agent that defers tool calls raises `SummaryDeferredError`.
+- The summary is a `CompactionPart` without metadata.
+
+With `prepared`, a run starts the summary in the background when the history is almost as large as the trigger.
+The distance to the trigger is one eighth of it, with a minimum of 8,192 tokens and a maximum of 32,000 tokens.
+At the trigger, the run waits for that summary and keeps the messages that came after it.
+The run writes a new summary when the background summary failed, when it makes the history larger, or when the replaced messages changed.
+Call `prepared.discard_pass(conversation_id)` after you store a manual compaction, and `prepared.aclose()` before you discard the agent.
+
 ## Compaction in a run
 
 Before each model request, the capability estimates the size of the history.
 When the size is larger than the trigger, it replaces the older messages with one summary message before the request.
 The summary is a request `CompactionPart`. The harness marks it with metadata, so the Ovid history holds it as an `OpaqueRequestPart` with `part_kind='compaction'`.
 The summary also replaces the first user message.
+
+When the provider refuses a request that is larger than its context window, the capability compacts the history and the run sends the request again.
+With `automatic=False`, a run never compacts its history.
 
 The capability emits two capability events into the run event stream:
 
@@ -89,7 +160,7 @@ The model still never receives them.
 
 `await agent.compact(messages, instructions=None)` compacts a history outside a run.
 It uses the same capability settings and summary model.
-It applies no trigger. A history that is not longer than the kept messages comes back unchanged.
+It applies no trigger, and it also works with `automatic=False`. A history that is not longer than the kept messages comes back unchanged.
 `instructions` tells the summary model what to keep.
 
 The method returns a `CompactionResult`:
@@ -100,6 +171,7 @@ The method returns a `CompactionResult`:
 | `tokens_before` | The estimated tokens of the model messages before the compaction. |
 | `tokens_after` | The estimated tokens of the model messages after the compaction. |
 | `usage` | The usage of the summary run. |
+| `compacted` | `False` when the compaction found nothing to summarize and the history stays the same. |
 
 An agent without a `CompactionCapability` raises `CompactionUnavailableError`.
 A provider failure raises the same normalized errors as a run, for example `ProviderError`.
@@ -280,6 +352,6 @@ outcome = await prune_now(
 ## Provider-native compaction
 
 `OpenAICompactionCapabilityConfig` and `AnthropicCompactionCapabilityConfig` ask the provider to compact the context.
-Do not use them together with `CompactionCapability` in one agent.
+Use them together with `CompactionCapability` in one agent only when its trigger is larger than the trigger of the provider.
 When you use both, `CompactionCapability` runs first, before the model request.
 The provider then compacts the request that it receives, so the history can be compacted two times.

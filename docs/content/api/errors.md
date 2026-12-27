@@ -27,6 +27,7 @@ OvidCoreError
 │   ├── ModelStopError
 │   ├── UsageLimitError
 │   ├── RunNotActiveError
+│   ├── SummaryDeferredError
 │   └── AgentRunInputError
 │       ├── CompactionUnavailableError
 │       ├── DeferredToolAnswerError
@@ -79,6 +80,7 @@ OvidCoreError
 | `AgentRunInputError` | A run with neither a prompt nor resume input, or a prompt together with `InterruptedRunResume`. Steering content without an item. |
 | `CompactionUnavailableError` | `OvidAgent.compact` for an agent without a `CompactionCapability`. |
 | `RunNotActiveError` | `AgentStream.steer` or `AgentStream.follow_up` after the run ended. Server code `run_not_active`. |
+| `SummaryDeferredError` | A summary agent of an `AgentSummarizer` that ended with deferred tool calls instead of a summary. |
 | `DeferredToolAnswerError` | Resume answers that miss a pending call, name a call that is not pending, or do not match the call kind. |
 | `NothingToResumeError` | An interrupted-run resume of a history without an interrupted run, or of a conversation with pending deferred calls. Server code `nothing_to_resume`. |
 | `ResumeLimitError` | A server resume after `resume_restart_limit` or more stopped runs in a row. Server code `resume_limit_exceeded`. |

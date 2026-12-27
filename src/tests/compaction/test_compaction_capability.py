@@ -1,13 +1,18 @@
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic_ai.models.test import TestModel
 
 from ovid_core import AgentConstructionError, AgentDefinition
-from ovid_core.compaction import CompactionCapability
+from ovid_core.compaction import AgentSummarizer, CompactionCapability, SummaryAgent
 from ovid_core.routing import ModelRef
 from tests.support.agent_helpers import create_agent_factory
+
+
+SUMMARIZER = AgentSummarizer(
+    agent=cast(SummaryAgent, None), build_prompt=lambda request: 'Summarize.', keep_recent_tokens=1
+)
 
 
 @pytest.mark.parametrize(
@@ -24,6 +29,7 @@ from tests.support.agent_helpers import create_agent_factory
         ),
         ({'trigger_tokens': 100, 'keep_messages': -1}, 'must not be negative'),
         ({'trigger_tokens': 100, 'summary_prompt': 'Summarize.'}, 'must contain a {messages} placeholder'),
+        ({'trigger_tokens': 100, 'summarizer': SUMMARIZER, 'keep_tokens': 10}, 'an AgentSummarizer replaces'),
     ],
 )
 def test_capability_rejects_invalid_settings(options: dict[str, Any], message: str) -> None:

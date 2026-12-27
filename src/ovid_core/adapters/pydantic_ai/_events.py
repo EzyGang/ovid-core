@@ -10,6 +10,7 @@ from pydantic_ai.settings import ThinkingLevel
 from ovid_core.adapters.pydantic_ai._user_content import convert_enqueue_content_to_pydantic
 from ovid_core.messages.content import UserContent
 from ovid_core.tools.base import EnqueuePriority
+from ovid_core.usage.models import Usage
 
 
 @dataclass(kw_only=True)
@@ -71,6 +72,18 @@ class OvidPromptPrefixChanged(CapabilityEvent, namespace='ovid', name='prompt_pr
 class OvidOutputLimitRecovery(CapabilityEvent, namespace='ovid', name='output_limit_recovery'):
     finish_reason: FinishReason
     effort: ThinkingLevel | None
+
+
+@dataclass(kw_only=True)
+class CompactionStartedEvent(CapabilityEvent, namespace='compaction', name='started'):
+    messages: int
+    tokens: int
+
+
+@dataclass(kw_only=True)
+class CompactionCompletedEvent(CapabilityEvent, namespace='compaction', name='completed'):
+    tokens: int
+    usage: Usage
 
 
 @dataclass(frozen=True, slots=True)
