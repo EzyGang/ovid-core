@@ -406,6 +406,10 @@ The output of every edit mode has these sections, in this order:
 
 The tool result `metadata` still holds the full structured edit result, for user interfaces.
 This includes each change, the generations, the matching strategy, and the source presentation.
+Each item of `changes` has a `diff` with the counts `removed_lines` and `added_lines`, and with the changed `rows`.
+A row has its `kind`, which is `removed` or `added`, its `line_number` and its `text`.
+The rows stop at 200 rows or 16 KiB of text, and the counts include the rows above these limits.
+`diff` is `None` when the old file is not readable text, or when a custom files provider gives no diff.
 The `observations` list holds the receipt of each rendered post-edit source.
 Ovid Core never sends `metadata` to the model.
 
@@ -432,6 +436,14 @@ Each entry in `files` has these fields:
 The `metadata` of a script call also lists the changed files under `changed_paths`.
 For a move, the list has the destination.
 These tools require approval by default, and a script can call them only when the application turns the approval off.
+
+### List the paths of a call
+
+An approval rule needs the paths of a call before the call runs.
+`list_written_paths(arguments)` from `ovid_native.files.written_paths` reads the raw arguments of a `write` or `edit` call in each edit mode.
+It returns each path that the call can create, change, move or delete, as the call spells it.
+The result can have paths of a call that the tool rejects, but it never omits a path that the tool writes.
+`None` means that the call does not show its paths, so a rule must not treat it as a call without paths.
 
 ## Change mode and policy live
 
@@ -583,6 +595,11 @@ Give the metadata values in transcript order.
 For a `read` result, it reads the list in the `resource` field.
 For a result that was stored before tool metadata moved out of the content, the caller gives the `metadata` object from the stored envelope.
 
+`build_observation_rehydration(workspace)` from the same module does these steps for an agent.
+It returns a `HistoryProcessorCapability` that reads the history of each conversation once, before the first model request.
+It also reads the stored envelope, and it never changes the messages.
+Build one capability for each workspace session.
+
 `rehydrate` processes the newest requests first.
 For each request, it reads the file under the normal path and read policy.
 It records the receipt only when the current digest is equal to `content_sha256`.
@@ -614,7 +631,7 @@ FFF retains one view for the index lifetime.
 Content results include its revision.
 
 A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
-`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `26`.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `28`.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.
