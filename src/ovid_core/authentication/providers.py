@@ -1,5 +1,6 @@
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 
 import httpx2
 from pydantic import SecretStr
@@ -54,9 +55,12 @@ def create_default_provider_registry(
 ) -> ProviderRegistry:
     excluded = frozenset(excluded_provider_ids)
     api_key_definitions = tuple(
-        create_api_key_provider_definition(
-            options=options,
-            binding=StoredAPIKeyBinding(api_key_store(options.value)),
+        replace(
+            create_api_key_provider_definition(
+                options=options,
+                binding=StoredAPIKeyBinding(api_key_store(options.value)),
+            ),
+            load_models=partial(_load_api_key_options, options.value),
         )
         for options in get_available_api_key_model_options().providers
         if options.value not in excluded
@@ -101,6 +105,11 @@ def create_api_key_provider_definition(
         credentials=binding,
         load_models=load_models,
     )
+
+
+async def _load_api_key_options(provider: str) -> ModelProviderOption:
+    """Read the catalog again, because a price update adds models while the application runs."""
+    return next(options for options in get_available_api_key_model_options().providers if options.value == provider)
 
 
 def create_codex_subscription_provider_definition(

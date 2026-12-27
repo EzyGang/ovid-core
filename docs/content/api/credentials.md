@@ -122,6 +122,9 @@ A new process does not know an earlier refusal.
 - If a provider raises a different exception, such as `ModelResolutionError` for an invalid model catalog, the method raises that exception.
 - If no provider is connected, the method raises `AuthenticationError`.
 
+The default registry reads the models of an API key provider again at each call.
+The result thus contains the models of a price update that ended after the start of the application.
+
 `fetch_models()` raises `ModelResolutionError` when the model-option loader returns the options of a different provider.
 
 Each `ProviderDefinition` supplies:

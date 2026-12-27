@@ -15,6 +15,7 @@ from pydantic_ai.providers.gateway import gateway_provider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
 from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
+from ovid_core.adapters.pydantic_ai._newer_models import find_newer_models
 from ovid_core.config.models import ModelConfig
 from ovid_core.credentials.resolvers import ProviderAPIKeyResolver
 from ovid_core.errors import CredentialError, ModelResolutionError
@@ -102,17 +103,28 @@ def get_known_models() -> tuple[KnownModel, ...]:
 
 
 def get_available_api_key_models() -> tuple[KnownModel, ...]:
-    models = get_known_models()
-    available: set[str] = set()
-    for provider in {model.provider for model in models if model.provider != 'test'}:
+    grouped: dict[str, list[str]] = {}
+    for model in get_known_models():
+        grouped.setdefault(model.provider, []).append(model.model)
+
+    available: list[KnownModel] = []
+    for provider, known in grouped.items():
+        # A decision model answers typed questions and writes no text, but its profile does not tell this.
+        if provider == 'test' or provider.endswith('-decisions'):
+            continue
         try:
             provider_class = infer_provider_class(provider)
         except ImportError, ValueError:
             continue
-        if 'api_key' in signature(provider_class).parameters:
-            available.add(provider)
+        if 'api_key' not in signature(provider_class).parameters:
+            continue
+        available.extend(
+            KnownModel(provider=provider, model=name)
+            for name in (*known, *find_newer_models(provider=provider, known=known))
+            if (provider_class.model_profile(name) or {}).get('supports_tools', True)
+        )
 
-    return tuple(model for model in models if model.provider in available)
+    return tuple(available)
 
 
 def get_available_api_key_model_options() -> ModelSelectionOptions:

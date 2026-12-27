@@ -50,6 +50,11 @@ factory adds providers beyond Pydantic AI's known-model catalog.
 `rejected` contains the IDs of the connected providers that rejected their saved login.
 `ProviderRegistry.get_model_options()` sets this field, and its default is `()`.
 
+`ModelProviderOption.accepts_unlisted` tells whether an application can use a model name that `models` does not contain.
+It is `True` for the catalog of an API key provider, because a new model can be missing there.
+The provider then accepts or rejects the name.
+The default is `False`, which the subscription providers use because they load the list from the provider.
+
 ### `RouteConfig`
 
 `models: tuple[str, ...]` is a non-empty ordered list of configured model names or aliases. The order is the fallback order.
