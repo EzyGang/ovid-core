@@ -566,6 +566,7 @@ server = create_stdio_server(
     store=None,
     startup=None,
     shutdown=None,
+    disconnected=None,
     report_sources=(),
     events=None,
 )
@@ -588,6 +589,9 @@ The initialize response lists them after the application commands.
 An application command with a built-in command ID makes `create_stdio_server` raise `ValueError`.
 A built-in command reports `conversation_busy`, `entry_not_found`, `fork_cancelled`, and `conversation_tree_unsupported`, not `command_failed`.
 Invalid arguments give `invalid_request`.
+
+A failed application command reports `command_failed`.
+The message is the text of the error when the command raised an `AgentRunError`, and `Command execution failed` for each other error.
 
 ### Server event hub
 
@@ -691,10 +695,11 @@ The stdio server starts cleanup when any of these conditions occurs:
 
 Cleanup follows this sequence:
 
-1. The stdio server cancels active runs.
-2. Each cancelled run starts its partial commit, waits for it for at most `shutdown_grace_seconds`, and writes its `run_failed` and error frames.
-3. The stdio server waits for the run tasks for at most `shutdown_grace_seconds`.
-4. The stdio server invokes the shutdown callback, which has its own `shutdown_grace_seconds` limit.
+1. The stdio server calls `disconnected`. An application can start a limit for its own process end there, because a blocked tool can delay the steps below.
+2. The stdio server cancels active runs.
+3. Each cancelled run starts its partial commit, waits for it for at most `shutdown_grace_seconds`, and writes its `run_failed` and error frames.
+4. The stdio server waits for the run tasks for at most `shutdown_grace_seconds`.
+5. The stdio server invokes the shutdown callback, which has its own `shutdown_grace_seconds` limit.
 
-The wait in step 3 also bounds the commit waits of step 2, so the server adds no other wait for the commits.
+The wait in step 4 also bounds the commit waits of step 3, so the server adds no other wait for the commits.
 A commit that does not finish in that time is not cancelled, and the process can exit before it ends.

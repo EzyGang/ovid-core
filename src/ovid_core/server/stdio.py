@@ -30,6 +30,7 @@ class StdioAgentServer:
         store: ConversationStore | None,
         startup: LifecycleCallback | None,
         shutdown: LifecycleCallback | None,
+        disconnected: Callable[[], None] | None,
         report_sources: Sequence[ReportSource],
         events: ServerEventHub | None = None,
     ) -> None:
@@ -41,6 +42,7 @@ class StdioAgentServer:
         self._runtime = _AgentServerRuntime(agents=agents, authorize=authorize, config=config, store=store)
         self._startup = startup
         self._shutdown = shutdown
+        self._disconnected = disconnected
         self._events = events
         for source in report_sources:
             source.bind_report(self._runtime.runs.follow_up_conversation)
@@ -77,6 +79,8 @@ class StdioAgentServer:
                         return
                     await connection.receive(line)
             finally:
+                if self._disconnected is not None:
+                    self._disconnected()
                 if forwarding is not None:
                     forwarding.cancel()
                 async with asyncio.timeout(self._config.shutdown_grace_seconds):
@@ -92,9 +96,11 @@ def create_stdio_server(
     store: ConversationStore | None = None,
     startup: LifecycleCallback | None = None,
     shutdown: LifecycleCallback | None = None,
+    disconnected: Callable[[], None] | None = None,
     report_sources: Sequence[ReportSource] = (),
     events: ServerEventHub | None = None,
 ) -> StdioAgentServer:
+    """Create the server. It calls `disconnected` when the client is gone, before it waits for the active work."""
     return StdioAgentServer(
         agents=agents,
         commands=commands,
@@ -103,6 +109,7 @@ def create_stdio_server(
         store=store,
         startup=startup,
         shutdown=shutdown,
+        disconnected=disconnected,
         report_sources=report_sources,
         events=events,
     )

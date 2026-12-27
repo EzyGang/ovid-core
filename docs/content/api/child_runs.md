@@ -49,8 +49,9 @@ The default depth of 1 lets only the top-level run start children.
 
 ## The task tool
 
-The `task` arguments are `profile`, `prompt` and an optional `resume`.
+The `task` arguments are `profile`, `title`, `prompt` and an optional `resume`.
 
+- `title` is a short text for the user. The child does not get it. It is `None` when the model gives no title.
 - An unknown profile asks the model to try again with the valid names.
 - `resume` is the child conversation ID of an earlier `task` call. The tool refuses an ID that the store does not hold.
 - The tool effect is `external` with `unsafe` replay, because a child can change files. A resume never runs a lost `task` call again.
@@ -67,6 +68,7 @@ Its `metadata` is a dumped `ChildRunMetadata` with these fields:
 - `child_conversation_id`
 - `child_run_id`
 - `profile`
+- `title`
 - `outcome`
 - `usage`, the usage of the child
 - `duration_ms`
@@ -99,7 +101,7 @@ Each payload is JSON. A client checks the `event` name, because the event union 
 
 | Event | Payload |
 | --- | --- |
-| `child_run.started` | `ChildRunStarted`: `child_conversation_id`, `child_run_id`, `profile`, `depth`, the first 4,096 characters of the prompt and `background` |
+| `child_run.started` | `ChildRunStarted`: `child_conversation_id`, `child_run_id`, `profile`, `title`, `depth`, the first 4,096 characters of the prompt and `background` |
 | `child_run.event` | One child `ToolCallEvent`, `ToolResultEvent`, `ToolDeferredEvent`, `UsageUpdateEvent` or `ProviderRetryEvent` |
 | `child_run.finished` | `ChildRunFinished`: `outcome`, `usage`, `duration_ms` and the first 4,096 characters of the output |
 
@@ -181,7 +183,7 @@ These tools exist only in the top-level run.
 
 | Tool | Effect | Arguments | Result |
 | --- | --- | --- | --- |
-| `task` with `background: true` | `external`, `unsafe` replay | `profile`, `prompt`, `resume` | `Started background task <id> (<profile>).` at once |
+| `task` with `background: true` | `external`, `unsafe` replay | `profile`, `title`, `prompt`, `resume` | `Started background task <id> (<profile>).` at once |
 | `task_status` | `read`, `safe` replay | `ids`, optional | One line for each child: the ID, the profile, the state, the elapsed time, the tokens, the tool call count and the last tool |
 | `task_collect` | `read`, `safe` replay | `id`, `wait_seconds` from 0 to 300 | The full output and the `ChildRunMetadata` of an ended child, or the status line |
 | `task_cancel` | `external`, `safe` replay | `id` | The cancel confirmation, or the status line of a child that does not run |

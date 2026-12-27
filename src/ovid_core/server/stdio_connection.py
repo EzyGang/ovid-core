@@ -222,7 +222,7 @@ class _StdioConnection:
         except asyncio.CancelledError, TimeoutError, CredentialError:
             raise
         except Exception as error:
-            raise _CommandExecutionError from error
+            raise _CommandExecutionError(error) from error
 
     async def write_error(self, request_id: str | None, code: str, message: str) -> None:
         await self._write_response(

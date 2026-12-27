@@ -35,7 +35,9 @@ class _UnknownCommandError(TransportError):
 
 
 class _CommandExecutionError(TransportError):
-    pass
+    def __init__(self, cause: Exception) -> None:
+        # An agent run error has a text for the user. The text of another error can hold private data.
+        super().__init__(str(cause) if isinstance(cause, AgentRunError) else 'Command execution failed')
 
 
 class _ConversationBusyError(TransportError):
@@ -142,7 +144,7 @@ def _build_ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
         return ServerErrorResponse(code='nothing_pending', message='Conversation has no pending reports')
 
     if isinstance(error, _CommandExecutionError):
-        return ServerErrorResponse(code='command_failed', message='Command execution failed')
+        return ServerErrorResponse(code='command_failed', message=str(error))
 
     if isinstance(error, ContextWindowError):
         return ServerErrorResponse(code='context_window_exceeded', message=str(error))

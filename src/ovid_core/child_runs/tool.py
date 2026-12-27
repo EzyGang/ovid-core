@@ -69,12 +69,13 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         if background is not None and background.is_active(conversation_id):
             raise ToolExecutionError(f'Background task {conversation_id} is still active. Collect or cancel it first.')
         if background is not None and isinstance(arguments, BackgroundTaskArgs) and arguments.background:
-            return await self._start(background, context, profile, conversation_id, arguments.prompt)
+            return await self._start(background, context, profile, conversation_id, arguments)
 
         tracker = UsageTracker(limits=profile.limits)
         child = ChildRun(
             context.run.deps,
             profile,
+            title=arguments.title,
             store=store,
             conversation_id=conversation_id,
             tracker=tracker,
@@ -89,18 +90,24 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         context: ToolExecutionContext[Deps],
         profile: ChildProfile[Deps],
         conversation_id: ConversationId,
-        prompt: str,
+        arguments: TaskArgs,
     ) -> ChildRunResult:
         if child_depth.get():
             raise ToolExecutionError('A child run cannot start a background task.')
 
         started = await background.start(
-            context, profile, conversation_id=conversation_id, prompt=prompt, running=self._running
+            context,
+            profile,
+            conversation_id=conversation_id,
+            title=arguments.title,
+            prompt=arguments.prompt,
+            running=self._running,
         )
         metadata = ChildRunMetadata(
             child_conversation_id=conversation_id,
             child_run_id=started.child_run_id,
             profile=profile.name,
+            title=arguments.title,
             outcome='started',
             usage=Usage(),
             duration_ms=0,
@@ -120,6 +127,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             child_conversation_id=child.conversation_id,
             child_run_id=child.run_id,
             profile=child.profile.name,
+            title=child.title,
             depth=depth,
             prompt=prompt[:_PREVIEW_CHARS],
         )
@@ -142,6 +150,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             child_conversation_id=child.conversation_id,
             child_run_id=child.run_id,
             profile=child.profile.name,
+            title=child.title,
             outcome=outcome,
             usage=usage,
             duration_ms=duration_ms,

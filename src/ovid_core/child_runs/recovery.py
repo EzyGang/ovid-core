@@ -17,6 +17,7 @@ class RecoveredChild:
     parent_conversation_id: ConversationId
     parent_run_id: RunId | None
     profile: str
+    title: str | None
 
     async def record(self, store: ChildRunStore) -> BackgroundChildRecord:
         journal = await store.load_journal(self.child_conversation_id)
@@ -35,6 +36,7 @@ class RecoveredChild:
             parent_conversation_id=self.parent_conversation_id,
             parent_run_id=self.parent_run_id,
             profile=self.profile,
+            title=self.title,
             prompt=prompt[:_PROMPT_CHARS],
             state=_get_state(journal),
             usage=_get_usage(journal),
@@ -54,6 +56,7 @@ class RecoveredChild:
                     child_conversation_id=self.child_conversation_id,
                     child_run_id=journal.runs[-1].run_id,
                     profile=self.profile,
+                    title=self.title,
                     outcome=outcome,
                     usage=_get_usage(journal),
                     duration_ms=0,
@@ -87,6 +90,7 @@ async def load_recovered_children(
                 parent_conversation_id=parent_conversation_id,
                 parent_run_id=message.run_id,
                 profile=metadata.profile,
+                title=metadata.title,
             )
 
     return children

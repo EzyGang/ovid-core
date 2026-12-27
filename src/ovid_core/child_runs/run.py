@@ -39,6 +39,7 @@ class ChildRun[Deps]:
         deps: Deps,
         profile: ChildProfile[Deps],
         *,
+        title: str | None,
         store: ChildRunStore,
         conversation_id: ConversationId,
         tracker: UsageTracker,
@@ -48,6 +49,7 @@ class ChildRun[Deps]:
     ) -> None:
         self.deps = deps
         self.profile = profile
+        self.title = title
         self.store = store
         self.conversation_id = conversation_id
         self.tracker = tracker
