@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, Self
@@ -11,6 +12,7 @@ from ovid_core.messages.arguments import cut_strings
 from ovid_core.models import BaseModel
 from ovid_core.persistence import ConversationJournalStore, DeferredToolRequestStore
 from ovid_core.policy import AgentUsageLimits
+from ovid_core.relay import RelayAddress, RelayMessageId
 from ovid_core.runtime.events import ToolCallEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.models import ToolResult
@@ -101,7 +103,7 @@ class ChildRecentCall(_ChildToolCall):
     """A tool call in a background event. Each string value of `arguments` has at most 200 characters."""
 
     @classmethod
-    def from_event(cls, event: ToolCallEvent) -> Self:
+    def from_event(cls, event: ToolCallEvent, *, redact: Callable[[str], str]) -> Self:
         try:
             arguments = from_json(event.arguments) if isinstance(event.arguments, str) else event.arguments
         except ValueError:
@@ -111,7 +113,7 @@ class ChildRecentCall(_ChildToolCall):
 
         return cls(
             tool_name=event.tool_name,
-            arguments={key: cut_strings(value, max_chars=200) for key, value in arguments.items()},
+            arguments={key: cut_strings(value, max_chars=200, redact=redact) for key, value in arguments.items()},
         )
 
 
@@ -133,6 +135,17 @@ class ChildRunProgress(_BackgroundChildActivity):
 
 class ChildReportQueued(BaseModel):
     child_conversation_id: ConversationId
+
+
+class ChildMessageSent(BaseModel):
+    """The sender or the recipient is the child. The other one is `main`."""
+
+    child_conversation_id: ConversationId
+    message_id: RelayMessageId
+    sender: RelayAddress
+    recipient: RelayAddress
+    text: str
+    reply_to: RelayMessageId | None
 
 
 class BackgroundChildRecord(BaseModel):

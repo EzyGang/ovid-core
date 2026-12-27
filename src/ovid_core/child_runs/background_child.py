@@ -47,6 +47,7 @@ class BackgroundChild[Deps]:
         inbox: ChildInbox,
         shutdown_grace_seconds: float,
         publish: Callable[[CapabilityEvent], None],
+        redact: Callable[[str], str],
     ) -> None:
         self.run = ChildRun(
             context.run.deps,
@@ -74,7 +75,7 @@ class BackgroundChild[Deps]:
         self.answer: asyncio.Future[bool] | None = None
         self.task: asyncio.Task[None] | None = None
         self.ended = asyncio.Event()
-        self._publish = publish
+        self._publish, self._redact = publish, redact
         self._sequence, self._running_seconds = 0, 0.0
         self._progress_at = monotonic() - _PROGRESS_SECONDS
         self.child_conversation_id = conversation_id
@@ -154,7 +155,7 @@ class BackgroundChild[Deps]:
         if isinstance(event, ToolCallEvent) and event.tool_call_id not in self.run.answered_calls:
             self.tool_calls += 1
             self.last_tool = event.tool_name
-            self._recent_calls.append(ChildRecentCall.from_event(event))
+            self._recent_calls.append(ChildRecentCall.from_event(event, redact=self._redact))
         now = monotonic()
         if now - self._progress_at < _PROGRESS_SECONDS:
             return

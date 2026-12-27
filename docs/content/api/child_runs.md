@@ -178,6 +178,10 @@ server = create_stdio_server(
 `answer` and `collect` raise `BackgroundChildError` for an unknown child.
 `answer` also raises it for a child that does not wait for an answer in this process.
 
+Set `redact` to a function that removes secrets from a text, for example when a terminal shows the events.
+The service calls it for the text of each `child_run.message` event, and for each string in `recent_calls` before the cut.
+The function does not change what a model gets.
+
 ### Tools
 
 With a service, `task` gets the argument `background`, and the capability adds four tools.
@@ -244,6 +248,10 @@ The text of a message gives the sender, the message ID, the content, and the `re
 When `relay_wait` gets no message in time, the result tells the child to continue and to state its assumption in the report.
 A child that waits in `relay_wait` keeps its `max_running` slot, and its profile timeout continues.
 Messages are in memory only, so a process loss also loses the messages that a child did not receive.
+
+The service publishes one [`child_run.message`](#events) event for each accepted message, in both directions, so an application can show the conversation.
+A message that ends in a tool failure or in a request to try again has no event.
+An event tells that the message was accepted, and not that a model read it.
 
 ### States
 
@@ -340,6 +348,16 @@ Each service event is a `CapabilityEvent` with these values:
 | `child_run.deferred` | `ChildApproval` |
 | `child_run.finished` | `BackgroundChildFinished`: the `ChildRunFinished` fields, `child_conversation_id`, `profile` and `recent_calls` |
 | `child_run.report_queued` | `ChildReportQueued`: `child_conversation_id` |
+| `child_run.message` | `ChildMessageSent`: `child_conversation_id`, `message_id`, `sender`, `recipient`, `text` and `reply_to` |
+
+A `ChildMessageSent` has these values:
+
+- `sender` and `recipient`: Relay addresses. One is `main`, and the other one is the child conversation ID.
+- `text`: the complete text that the sender wrote, after `redact`, with its line breaks and control characters. A terminal must remove the control characters.
+- `reply_to`: the ID of the answered message, or `null`.
+
+The event of a message from a child comes before the `child_run.report_queued` event of that message.
+A client that does not know an event name must ignore the event.
 
 `recent_calls` holds one `ChildRecentCall` for each tool call since the last event with `recent_calls`, in call order.
 The finished event holds the calls that no progress event sent.
