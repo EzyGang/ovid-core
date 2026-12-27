@@ -133,9 +133,13 @@ async def test_a_stream_that_drops_its_own_responses_reports_and_stores_the_comp
     run = await run_parent(await _build_agent(capability), store, conversation_id)
 
     assert run.result is not None and complete.result is not None
-    [final] = [event for event in run.events if isinstance(event, UsageUpdateEvent) and event.is_final]
+    *updates, final = [event for event in run.events if isinstance(event, UsageUpdateEvent)]
     assert _get_counts(run.result.usage) == _get_counts(complete.result.usage)
     assert (final.usage, final.request_usage) == (run.result.usage, run.result.history[-1].request_usage)
+    assert [(event.usage.request_count, event.usage.tool_calls) for event in updates] == [
+        (step + 1, step) for step in range(_STEPS + 1)
+    ]
+    assert _get_counts(updates[-1].usage) == _get_counts(final.usage)
     assert await store.load(conversation_id) == run.result.history
 
 

@@ -20,7 +20,7 @@ from ovid_core.child_runs.models import (
 from ovid_core.child_runs.run import ChildRun
 from ovid_core.journal import RunEndOutcome
 from ovid_core.models import BaseModel
-from ovid_core.runtime.events import AgentEvent, CapabilityEvent, ToolCallEvent
+from ovid_core.runtime.events import AgentEvent, CapabilityEvent, ToolCallEvent, UsageUpdateEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.base import ToolExecutionContext
 from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume
@@ -146,6 +146,10 @@ class BackgroundChild[Deps]:
         return answer_requests(requests, approved=approved, denial=_USER_DENIAL)
 
     async def _observe(self, event: AgentEvent) -> None:
+        if isinstance(event, UsageUpdateEvent) and not event.is_final:
+            # The tool call or the end of the run follows at once, and the time limit would hide its progress.
+            return
+
         # A resumed run sends the event of each answered call again.
         if isinstance(event, ToolCallEvent) and event.tool_call_id not in self.run.answered_calls:
             self.tool_calls += 1
