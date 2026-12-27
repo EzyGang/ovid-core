@@ -60,6 +60,7 @@ async def test_stream_reports_one_retry_before_the_model_answers(mocker: MockerF
         'model_request_started',
         'text_delta',
         'usage_update',
+        'usage_update',
         'run_completed',
     ]
     assert events[1] == _build_retry_event(events, sequence=1, attempt=1, delay=delay)

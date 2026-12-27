@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import pytest
+from pydantic_ai.exceptions import ModelContextWindowExceededError
 from pydantic_ai.messages import CompactionPart, ModelMessage, ModelRequest, ModelResponse, TextPart
 from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -10,7 +11,7 @@ from pytest_mock import MockerFixture
 from ovid_core import AgentDefinition, AgentFactory
 from ovid_core.compaction import CompactionCapability
 from ovid_core.config import OvidConfig
-from ovid_core.errors import CompactionUnavailableError, ProviderError
+from ovid_core.errors import CompactionUnavailableError, ContextWindowError, ProviderError
 from ovid_core.messages import AgentMessage, AppEntryPart, OpaqueRequestPart, UserPromptPart
 from ovid_core.messages import TextPart as OvidTextPart
 from ovid_core.routing import ModelRef
@@ -194,6 +195,31 @@ async def test_summary_failure_in_a_run_sends_the_request_without_a_summary() ->
     assert stream.result.output == 'Done.'
     assert len(received) == 1
     assert not any(isinstance(part, CompactionPart) for message in received[0] for part in message.parts)
+
+
+async def test_a_capability_that_is_not_automatic_compacts_only_on_request() -> None:
+    received: list[list[ModelMessage]] = []
+
+    async def refuse(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        del info
+        received.append(messages)
+        raise ModelContextWindowExceededError('primary', 'too long')
+        yield ''
+
+    capability = CompactionCapability[None](id='compaction', automatic=False, trigger_tokens=1, keep_messages=1)
+    model = FunctionModel(_respond_with_summary, stream_function=refuse)
+    agent = await create_agent_factory({'primary': model}).build(_build_definition(capability))
+
+    with pytest.raises(ContextWindowError):
+        async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
+            async for _ in stream:
+                pass
+    compacted = await agent.compact(HISTORY)
+    unchanged = await agent.compact(HISTORY[:1])
+
+    assert [len(messages) for messages in received] == [7]
+    assert (compacted.compacted, unchanged.compacted) == (True, False)
+    assert unchanged.history == HISTORY[:1]
 
 
 async def test_before_compact_cancel_keeps_the_history_without_a_summary() -> None:

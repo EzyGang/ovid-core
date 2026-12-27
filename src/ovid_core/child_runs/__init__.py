@@ -7,6 +7,7 @@ from ovid_core.child_runs.models import BackgroundChildRecord as BackgroundChild
 from ovid_core.child_runs.models import BackgroundChildState as BackgroundChildState
 from ovid_core.child_runs.models import BackgroundTaskArgs as BackgroundTaskArgs
 from ovid_core.child_runs.models import ChildApproval as ChildApproval
+from ovid_core.child_runs.models import ChildMessageSent as ChildMessageSent
 from ovid_core.child_runs.models import ChildPendingCall as ChildPendingCall
 from ovid_core.child_runs.models import ChildProfile as ChildProfile
 from ovid_core.child_runs.models import ChildRecentCall as ChildRecentCall

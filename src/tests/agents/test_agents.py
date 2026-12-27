@@ -324,9 +324,11 @@ async def test_stream_normalizes_ordered_lifecycle_tools_output_and_usage() -> N
     assert [event.kind for event in events] == [
         'run_started',
         'model_request_started',
+        'usage_update',
         'tool_call',
         'tool_result',
         'model_request_started',
+        'usage_update',
         'usage_update',
         'run_completed',
     ]
@@ -351,6 +353,7 @@ async def test_text_stream_preserves_deltas_without_implicit_tools() -> None:
         'model_request_started',
         'text_delta',
         'text_delta',
+        'usage_update',
         'usage_update',
         'run_completed',
     ]

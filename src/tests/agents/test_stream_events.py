@@ -181,7 +181,7 @@ async def test_native_tool_parts_stream_once_as_native_tool_events() -> None:
             native=True,
         ),
     ]
-    assert [event.kind for event in events][-3:] == ['text_delta', 'usage_update', 'run_completed']
+    assert [event.kind for event in events][-4:] == ['text_delta', 'usage_update', 'usage_update', 'run_completed']
 
 
 async def test_tool_arguments_in_chunks_produce_one_tool_call_event() -> None:
@@ -222,6 +222,7 @@ async def test_application_custom_events_stay_out_of_the_stream() -> None:
         'run_started',
         'model_request_started',
         'text_delta',
+        'usage_update',
         'usage_update',
         'run_completed',
     ]

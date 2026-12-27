@@ -47,7 +47,7 @@ class _TaskToolset[Deps](BaseToolset[Deps]):
         if self._background is None:
             return self._tools
 
-        return (*self._tools, ParentSendTool[Deps](self._background.get_parent_connection(context.conversation_id)))
+        return (*self._tools, ParentSendTool[Deps](self._background, context.conversation_id))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

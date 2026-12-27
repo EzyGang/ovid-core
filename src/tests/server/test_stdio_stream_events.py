@@ -85,6 +85,7 @@ async def test_stdio_frames_carry_thinking_progress_and_capability_events_that_d
         'run_started',
         'model_request_started',
         'thinking_delta',
+        'usage_update',
         'tool_call',
         'tool_progress',
         'capability_event',
@@ -93,8 +94,9 @@ async def test_stdio_frames_carry_thinking_progress_and_capability_events_that_d
         'model_request_started',
         'text_delta',
         'usage_update',
+        'usage_update',
         'run_completed',
     ]
-    assert [type(event) for event in events[2:7:2]] == [ThinkingDeltaEvent, ToolProgressEvent, ToolProgressEvent]
-    assert isinstance(events[5], CapabilityEvent)
+    assert [type(events[index]) for index in (2, 5, 7)] == [ThinkingDeltaEvent, ToolProgressEvent, ToolProgressEvent]
+    assert isinstance(events[6], CapabilityEvent)
     assert [response.model_dump(mode='json') for response in responses] == frames

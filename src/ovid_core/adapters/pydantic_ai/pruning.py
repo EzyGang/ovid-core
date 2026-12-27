@@ -10,6 +10,7 @@ from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai_harness.compaction import estimate_token_count, resolve_context_window
 
+from ovid_core.adapters.pydantic_ai.agent_compaction import AgentCompactionAdapter
 from ovid_core.adapters.pydantic_ai.compaction import OvidSummarizingCompaction
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic, convert_messages_to_pydantic
@@ -41,7 +42,7 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
         self._settings = source
 
     def get_ordering(self) -> CapabilityOrdering:
-        return CapabilityOrdering(wraps=(HistoryProcessorAdapter, OvidSummarizingCompaction))
+        return CapabilityOrdering(wraps=(HistoryProcessorAdapter, OvidSummarizingCompaction, AgentCompactionAdapter))
 
     async def before_model_request(
         self,

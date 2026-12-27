@@ -66,6 +66,7 @@ SelectionOption
 get_available_model_options
 _.label
 _.reasoning_efforts
+_.accepts_unlisted
 CodexAuth
 CodexBrowserLogin
 CodexDeviceLogin

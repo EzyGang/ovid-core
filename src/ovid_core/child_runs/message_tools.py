@@ -1,16 +1,17 @@
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from pydantic import Field
 
 from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.child_runs.background_child import BackgroundChild
 from ovid_core.child_runs.messages import MAIN_ADDRESS, ChildInbox, format_message
+from ovid_core.child_runs.models import ChildMessageSent
 from ovid_core.errors import ToolExecutionError, ToolRetryError
 from ovid_core.models import BaseModel
 from ovid_core.relay import (
     RelayAddress,
-    RelayConnection,
     RelayMessageId,
     RelayReceipt,
     RelaySendArguments,
@@ -18,6 +19,7 @@ from ovid_core.relay import (
     RelaySendTool,
     RelayWaitResult,
 )
+from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolEffect
 
@@ -28,15 +30,16 @@ _MAX_WAIT_SECONDS = 600
 class ParentSendTool[Deps](RelaySendTool[Deps]):
     scriptable = False
 
-    def __init__(self, connection: RelayConnection) -> None:
+    def __init__(self, background: BackgroundChildRuns, parent_conversation_id: ConversationId) -> None:
         super().__init__(
-            connection,
+            background.get_parent_connection(parent_conversation_id),
             description=(
                 'Send a message to a running background task. Give the task ID in to. '
                 'To answer a question, give its message ID in reply_to. '
                 'The task gets the message with its next model request.'
             ),
         )
+        self._background = background
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: RelaySendArguments) -> RelaySendResult:
         contacts = await self._connection.list_contacts()
@@ -46,7 +49,19 @@ class ParentSendTool[Deps](RelaySendTool[Deps]):
                 'To continue an ended task, call task with its ID as resume.'
             )
 
-        return await super().execute(context, arguments)
+        result = await super().execute(context, arguments)
+        self._background.publish_message(
+            ChildMessageSent(
+                child_conversation_id=ConversationId(root=UUID(str(arguments.to))),
+                message_id=result.receipt.message_id,
+                sender=MAIN_ADDRESS,
+                recipient=arguments.to,
+                text=arguments.message,
+                reply_to=arguments.reply_to,
+            )
+        )
+
+        return result
 
 
 class ChildSendTool[Deps](RelaySendTool[Deps]):
@@ -73,13 +88,14 @@ class ChildSendTool[Deps](RelaySendTool[Deps]):
             raise ToolRetryError(f'Unknown address {arguments.to}. The only address is {MAIN_ADDRESS}.')
 
         child_id = self._child.child_conversation_id
+        address = RelayAddress(str(child_id))
         message_id = RelayMessageId.new()
         text = format_message(
             arguments.message,
             message_id=message_id,
             reply_to=arguments.reply_to,
             sender=f'background task {child_id} ({self._child.run.profile.name})',
-            address=RelayAddress(str(child_id)),
+            address=address,
         )
         if await self._background.send_to_parent(self._child, text) == 'dropped':
             raise ToolExecutionError(
@@ -87,6 +103,16 @@ class ChildSendTool[Deps](RelaySendTool[Deps]):
                 'Continue with your best judgment, and state the assumption in your report.'
             )
 
+        self._background.publish_message(
+            ChildMessageSent(
+                child_conversation_id=child_id,
+                message_id=message_id,
+                sender=address,
+                recipient=MAIN_ADDRESS,
+                text=arguments.message,
+                reply_to=arguments.reply_to,
+            )
+        )
         receipt = RelayReceipt(message_id=message_id, recipient=MAIN_ADDRESS, accepted_at=datetime.now(UTC))
         return RelaySendResult(content=receipt.model_dump(mode='json'), receipt=receipt)
 

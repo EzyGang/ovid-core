@@ -75,9 +75,23 @@ An unknown future pair remains valid until model construction cannot resolve it.
 def get_available_api_key_models() -> tuple[KnownModel, ...]
 ```
 
-`get_available_api_key_models()` returns catalog models whose provider adapter is installed and accepts an explicit `api_key` argument.
+`get_available_api_key_models()` returns the models that an agent can use with an API key.
+The provider adapter must be installed and accept an explicit `api_key` argument.
 
-`get_available_api_key_model_options()` returns the same installed subset as grouped `ModelSelectionOptions`.
+The list has two sources:
+
+- the Pydantic AI model catalog
+- the models of the `genai-prices` list that continue a model line of the catalog with a higher version
+
+For example, `claude-opus-5-6` continues the line of `claude-opus-5-5`.
+A model of a new line is not in the list until the Pydantic AI catalog contains the line.
+The list leaves out decision models and each model whose Pydantic AI profile does not support tools, such as an image model.
+
+The function reads the price list from memory, so it needs no network connection and no API key.
+Without a price update, it uses the price list of the installed `genai-prices` package.
+To get newer models, run `genai_prices.UpdatePrices()` in the application.
+
+`get_available_api_key_model_options()` returns the same models as grouped `ModelSelectionOptions`.
 
 Availability does not validate remote credentials or model access.
 Provider-specific environment requirements still apply, including AWS region configuration for Bedrock and Bedrock Mantle.

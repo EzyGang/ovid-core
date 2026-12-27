@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterable
 from typing import Literal
 
@@ -18,6 +19,7 @@ class ModelProviderOption(BaseModel):
     label: str = Field(min_length=1)
     description: str = ''
     models: tuple[SelectionOption, ...] = Field(min_length=1)
+    accepts_unlisted: bool = False
 
 
 class ModelSelectionOptions(BaseModel):
@@ -51,8 +53,12 @@ def build_model_selection_options(*, models: Iterable[KnownModel]) -> ModelSelec
             description=f'Models available through the {provider} provider.',
             models=tuple(
                 SelectionOption(value=model, label=model, description=f'{provider}:{model}')
-                for model in sorted(grouped[provider])
+                for model in sorted(
+                    grouped[provider],
+                    key=lambda name: [int(part) if part.isdecimal() else part for part in re.split(r'(\d+)', name)],
+                )
             ),
+            accepts_unlisted=True,
         )
         for provider in sorted(grouped)
         if grouped[provider]

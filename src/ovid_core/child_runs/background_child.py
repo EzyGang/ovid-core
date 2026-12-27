@@ -20,7 +20,7 @@ from ovid_core.child_runs.models import (
 from ovid_core.child_runs.run import ChildRun
 from ovid_core.journal import RunEndOutcome
 from ovid_core.models import BaseModel
-from ovid_core.runtime.events import AgentEvent, CapabilityEvent, ToolCallEvent
+from ovid_core.runtime.events import AgentEvent, CapabilityEvent, ToolCallEvent, UsageUpdateEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.base import ToolExecutionContext
 from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume
@@ -47,6 +47,7 @@ class BackgroundChild[Deps]:
         inbox: ChildInbox,
         shutdown_grace_seconds: float,
         publish: Callable[[CapabilityEvent], None],
+        redact: Callable[[str], str],
     ) -> None:
         self.run = ChildRun(
             context.run.deps,
@@ -74,7 +75,7 @@ class BackgroundChild[Deps]:
         self.answer: asyncio.Future[bool] | None = None
         self.task: asyncio.Task[None] | None = None
         self.ended = asyncio.Event()
-        self._publish = publish
+        self._publish, self._redact = publish, redact
         self._sequence, self._running_seconds = 0, 0.0
         self._progress_at = monotonic() - _PROGRESS_SECONDS
         self.child_conversation_id = conversation_id
@@ -146,11 +147,15 @@ class BackgroundChild[Deps]:
         return answer_requests(requests, approved=approved, denial=_USER_DENIAL)
 
     async def _observe(self, event: AgentEvent) -> None:
+        if isinstance(event, UsageUpdateEvent) and not event.is_final:
+            # The tool call or the end of the run follows at once, and the time limit would hide its progress.
+            return
+
         # A resumed run sends the event of each answered call again.
         if isinstance(event, ToolCallEvent) and event.tool_call_id not in self.run.answered_calls:
             self.tool_calls += 1
             self.last_tool = event.tool_name
-            self._recent_calls.append(ChildRecentCall.from_event(event))
+            self._recent_calls.append(ChildRecentCall.from_event(event, redact=self._redact))
         now = monotonic()
         if now - self._progress_at < _PROGRESS_SECONDS:
             return

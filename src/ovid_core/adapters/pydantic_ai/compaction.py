@@ -1,23 +1,23 @@
 import copy
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from pydantic_ai import CapabilityEvent, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, CompactionRequest
 from pydantic_ai.capabilities import CompactionResult as PydanticCompactionResult
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.usage import RequestUsage, RunUsage
 from pydantic_ai_harness.compaction import (
-    DEFAULT_CONTEXT_WINDOW,
     SummarizingCompaction,
     compact_now,
     estimate_context_tokens,
     estimate_token_count,
-    resolve_context_window,
 )
 
+from ovid_core.adapters.pydantic_ai._events import CompactionCompletedEvent, CompactionStartedEvent
+from ovid_core.adapters.pydantic_ai.agent_compaction import AgentCompactionAdapter, resolve_window
 from ovid_core.adapters.pydantic_ai.messages import (
     convert_message_from_pydantic,
     convert_messages_to_pydantic,
@@ -26,24 +26,12 @@ from ovid_core.adapters.pydantic_ai.messages import (
 from ovid_core.adapters.pydantic_ai.models import _resolve_model
 from ovid_core.adapters.pydantic_ai.routing import _get_route_primary
 from ovid_core.adapters.pydantic_ai.usage import convert_aggregate_usage_from_pydantic
-from ovid_core.compaction.capability import CompactionCapability, SummaryAugmenter
+from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.compaction.models import CompactionResult
+from ovid_core.compaction.summarizing import AgentSummarizer, SummaryAugmenter
 from ovid_core.errors import AgentConstructionError
 from ovid_core.messages.models import AgentMessage
 from ovid_core.routing.models import ModelHandle
-from ovid_core.usage.models import Usage
-
-
-@dataclass(kw_only=True)
-class CompactionStartedEvent(CapabilityEvent, namespace='compaction', name='started'):
-    messages: int
-    tokens: int
-
-
-@dataclass(kw_only=True)
-class CompactionCompletedEvent(CapabilityEvent, namespace='compaction', name='completed'):
-    tokens: int
-    usage: Usage
 
 
 @dataclass(kw_only=True)
@@ -60,15 +48,18 @@ class OvidSummarizingCompaction[Deps](SummarizingCompaction[Deps]):
     trigger_tokens: int | None = None
     trigger_ratio: float = 1.0
     context_window: int | None = None
+    automatic: bool = True
     in_run: bool = True
 
     async def prepare_model_request(
         self, ctx: RunContext[Deps], request_context: ModelRequestContext
     ) -> ModelRequestContext:
+        if not self.automatic:
+            return request_context
+
         limit = self.trigger_tokens
         if limit is None:
-            window = self.context_window or resolve_context_window(request_context.model) or DEFAULT_CONTEXT_WINDOW
-            limit = int(window * self.trigger_ratio)
+            limit = int(resolve_window(self.context_window, request_context.model) * self.trigger_ratio)
         tokens = estimate_context_tokens(
             request_context.messages, model_request_parameters=request_context.model_request_parameters
         )
@@ -82,6 +73,8 @@ class OvidSummarizingCompaction[Deps](SummarizingCompaction[Deps]):
     ) -> PydanticCompactionResult | None:
         if not self.in_run:
             return await self._summarize_history(ctx, request)
+        if not self.automatic:
+            return None
 
         messages = request.messages
         await ctx.emit(CompactionStartedEvent(messages=len(messages), tokens=estimate_token_count(messages)))
@@ -119,7 +112,7 @@ class ManualCompaction:
     strategy: OvidSummarizingCompaction[Any]
     model: ModelHandle
 
-    async def __call__(self, messages: tuple[AgentMessage, ...], *, instructions: str | None) -> CompactionResult:
+    async def __call__(self, messages: tuple[AgentMessage, ...], instructions: str | None) -> CompactionResult:
         strategy = copy.copy(self.strategy)
         strategy.in_run = False
         sent = list(convert_messages_to_pydantic(messages))
@@ -133,10 +126,15 @@ class ManualCompaction:
             tokens_before=estimate_token_count(sent),
             tokens_after=estimate_token_count(compacted),
             usage=convert_aggregate_usage_from_pydantic(usage),
+            compacted=compacted is not sent,
         )
 
 
-def adapt_compaction_capability[Deps](source: CompactionCapability[Deps]) -> OvidSummarizingCompaction[Deps]:
+def adapt_compaction_capability[Deps](
+    source: CompactionCapability[Deps],
+) -> OvidSummarizingCompaction[Deps] | AgentCompactionAdapter[Deps]:
+    if isinstance(source.summarizer, AgentSummarizer):
+        return AgentCompactionAdapter(source, source.summarizer)
     if source.summarizer is not None and source._summarizer is None:
         raise AgentConstructionError('AgentFactory.prepare must resolve the compaction summarizer')
 
@@ -154,6 +152,7 @@ def adapt_compaction_capability[Deps](source: CompactionCapability[Deps]) -> Ovi
         defer_loading=source.defer_loading,
         trigger_tokens=source.trigger_tokens,
         context_window=source.context_window,
+        automatic=source.automatic,
         keep_tokens=source.keep_tokens,
         summarizer=source._summarizer,
         augmenters=source.summary_augmenters,
@@ -163,12 +162,21 @@ def adapt_compaction_capability[Deps](source: CompactionCapability[Deps]) -> Ovi
 
 def find_manual_compaction(
     capabilities: Sequence[AbstractCapability[Any]], model: ModelHandle
-) -> ManualCompaction | None:
-    strategies = [capability for capability in capabilities if isinstance(capability, OvidSummarizingCompaction)]
+) -> Callable[[tuple[AgentMessage, ...], str | None], Awaitable[CompactionResult]] | None:
+    strategies = [
+        capability
+        for capability in capabilities
+        if isinstance(capability, OvidSummarizingCompaction | AgentCompactionAdapter)
+    ]
     if len(strategies) > 1:
         raise AgentConstructionError('an agent accepts only one compaction capability')
+    if not strategies:
+        return None
 
-    return ManualCompaction(strategy=strategies[0], model=model) if strategies else None
+    strategy = strategies[0]
+    if isinstance(strategy, AgentCompactionAdapter):
+        return strategy.compact
+    return ManualCompaction(strategy=strategy, model=model)
 
 
 def _augment_summary(

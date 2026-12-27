@@ -26,6 +26,7 @@ from ovid_core.read.capability import ReadCapability
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.read.router import ResourceRouter
 from ovid_core.routing.factory import ModelFactory
+from ovid_core.routing.models import ModelRef
 from ovid_core.routing.router import ModelRouter
 
 
@@ -81,7 +82,7 @@ class AgentFactory:
         )
         caller_capabilities = [
             replace(capability, _summarizer=(await self._router.resolve(capability.summarizer)).handle)
-            if isinstance(capability, CompactionCapability) and capability.summarizer is not None
+            if isinstance(capability, CompactionCapability) and isinstance(capability.summarizer, ModelRef)
             else capability
             for capability in definition.capabilities
         ]

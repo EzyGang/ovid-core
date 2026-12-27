@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Generator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from typing import Never
 
@@ -12,7 +12,6 @@ from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryRelay
 from ovid_core.adapters.pydantic_ai._run_input import RunInput, RunRequest
 from ovid_core.adapters.pydantic_ai._usage_tracking import build_usage_limits
-from ovid_core.adapters.pydantic_ai.compaction import ManualCompaction
 from ovid_core.adapters.pydantic_ai.results import convert_result_from_pydantic
 from ovid_core.agent_runtime import AgentRuntime, AgentStream, PendingContent
 from ovid_core.compaction.models import CompactionResult
@@ -34,7 +33,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         agent: Agent[Deps, Output],
         policy: AgentRunPolicy,
         stream_thinking: bool,
-        compaction: ManualCompaction | None,
+        compaction: Callable[[tuple[AgentMessage, ...], str | None], Awaitable[CompactionResult]] | None,
     ) -> None:
         self._agent = agent
         self._policy = policy
@@ -98,7 +97,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         if self._compaction is None:
             raise CompactionUnavailableError('this agent has no compaction capability')
         try:
-            return await self._compaction(messages, instructions=instructions)
+            return await self._compaction(messages, instructions)
         except Exception as error:
             _raise_normalized(error)
 
