@@ -1,12 +1,8 @@
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
-from ovid_core.messages.models import AgentMessage
+from ovid_core.compaction.summarizing import AgentSummarizer, SummaryAugmenter
 from ovid_core.routing.models import ModelHandle, ModelRef
-
-
-type SummaryAugmenter = Callable[[tuple[AgentMessage, ...]], str]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -15,10 +11,13 @@ class CompactionCapability[Deps](BaseCapability[Deps]):
 
     Set exactly one of `trigger_ratio` and `trigger_tokens`.
     Set at most one of `keep_tokens` and `keep_messages`. When you set neither, the compaction keeps 20 messages.
-    `AgentFactory.prepare` resolves `summarizer` through the model factory.
+    `AgentFactory.prepare` resolves a `ModelRef` summarizer through the model factory.
+    An `AgentSummarizer` has its own prompt and its own number of kept tokens.
+    With `automatic=False`, only `OvidAgent.compact` compacts.
     """
 
-    summarizer: ModelRef | None = None
+    summarizer: ModelRef | AgentSummarizer | None = None
+    automatic: bool = True
     trigger_ratio: float | None = None
     trigger_tokens: int | None = None
     context_window: int | None = None
@@ -34,8 +33,11 @@ class CompactionCapability[Deps](BaseCapability[Deps]):
             raise ValueError('compaction requires exactly one of trigger_ratio and trigger_tokens')
         if self.trigger_ratio is not None and not 0 < self.trigger_ratio <= 1:
             raise ValueError('compaction trigger_ratio must be greater than 0 and at most 1')
-        if self.context_window is not None and self.trigger_ratio is None:
-            raise ValueError('compaction context_window requires trigger_ratio')
+        agent_summarizer = isinstance(self.summarizer, AgentSummarizer)
+        if self.context_window is not None and self.trigger_ratio is None and not agent_summarizer:
+            raise ValueError('compaction context_window requires trigger_ratio or an AgentSummarizer')
+        if agent_summarizer and (self.keep_tokens, self.keep_messages, self.summary_prompt) != (None, None, None):
+            raise ValueError('an AgentSummarizer replaces keep_tokens, keep_messages and summary_prompt')
         if any(value is not None and value < 1 for value in (self.trigger_tokens, self.context_window)):
             raise ValueError('compaction trigger_tokens and context_window must be positive')
         if self.keep_tokens is not None and self.keep_messages is not None:

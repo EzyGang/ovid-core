@@ -125,6 +125,10 @@ class CompactionUnavailableError(AgentRunInputError):
     """Refuse a manual compaction for an agent without a compaction capability."""
 
 
+class SummaryDeferredError(AgentRunError):
+    """The summary agent ended with deferred tool calls instead of a summary."""
+
+
 class DeferredToolAnswerError(AgentRunInputError):
     pass
 

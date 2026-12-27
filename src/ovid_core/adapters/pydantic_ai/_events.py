@@ -80,6 +80,18 @@ class OvidUsageUpdate(CapabilityEvent, namespace='ovid', name='usage_update'):
     request_usage: RequestUsage
 
 
+@dataclass(kw_only=True)
+class CompactionStartedEvent(CapabilityEvent, namespace='compaction', name='started'):
+    messages: int
+    tokens: int
+
+
+@dataclass(kw_only=True)
+class CompactionCompletedEvent(CapabilityEvent, namespace='compaction', name='completed'):
+    tokens: int
+    usage: Usage
+
+
 @dataclass(frozen=True, slots=True)
 class PydanticAIToolEvents[Deps]:
     """Emit Ovid tool events into the stream of the run that executes the tool.

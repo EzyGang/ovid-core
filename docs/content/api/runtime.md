@@ -97,6 +97,9 @@ prompt = (
 )
 ```
 
+`get_user_content_text(content)` returns the content of a `UserPromptPart` as text, with a placeholder such as `[binary: image/png, 6 bytes]` for each file.
+`count_images(message)` returns the number of images in the prompt, the files and the tool results of a message.
+
 The adapter keeps a Pydantic AI user prompt as a typed `UserPromptPart` only when the conversion is exact.
 A plain string item converts to `TextContent`, and `TextContent` converts to a plain string item.
 The adapter stores the full prompt as an `OpaqueRequestPart` when the prompt contains one of these items:
