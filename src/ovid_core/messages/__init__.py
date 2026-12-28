@@ -7,6 +7,7 @@ from ovid_core.messages.content import ToolFile as ToolFile
 from ovid_core.messages.content import UserContent as UserContent
 from ovid_core.messages.content import VideoUrl as VideoUrl
 from ovid_core.messages.media import count_images as count_images
+from ovid_core.messages.media import get_prompt_text as get_prompt_text
 from ovid_core.messages.media import get_user_content_text as get_user_content_text
 from ovid_core.messages.models import AgentMessage as AgentMessage
 from ovid_core.messages.models import AppEntryPart as AppEntryPart

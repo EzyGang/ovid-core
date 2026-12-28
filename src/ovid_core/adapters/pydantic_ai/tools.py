@@ -21,6 +21,7 @@ from ovid_core.adapters.pydantic_ai._tool_execution import convert_tool_result_t
 from ovid_core.capabilities.base import BaseCapability, CapabilityModelSettings
 from ovid_core.errors import ExtensionCollisionError, ToolExecutionError
 from ovid_core.policy import AgentRetryPolicy
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
 from ovid_core.tools.base import BaseTool, BaseToolset
 from ovid_core.tools.models import ToolApproval
@@ -41,6 +42,7 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
     capability_id: str | None = None
     deferred_capability_id: str | None = None
     retries: AgentRetryPolicy = AgentRetryPolicy()
+    redactor: SecretRedactor = field(default_factory=SecretRedactor, repr=False)
     _listed: dict[str, BaseTool[Deps, Any, Any]] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
@@ -99,10 +101,13 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
             raise ToolExecutionError(f'Tool {name!r} is not available for this model step')
 
         events = PydanticAIToolEvents(
-            ctx=ctx, capability_id=self.capability_id, deferred_capability_id=self.deferred_capability_id
+            ctx=ctx,
+            capability_id=self.capability_id,
+            deferred_capability_id=self.deferred_capability_id,
+            redactor=self.redactor,
         )
         return convert_tool_result_to_pydantic(
-            await execute_tool(name, tool.source_tool, tool_args, ctx, self.retries, events)
+            await execute_tool(name, tool.source_tool, tool_args, ctx, self.retries, events, self.redactor)
         )
 
     def get_listed_tool(self, name: str) -> BaseTool[Deps, Any, Any] | None:

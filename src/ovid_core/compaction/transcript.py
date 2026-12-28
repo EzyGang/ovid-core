@@ -17,11 +17,16 @@ from ovid_core.messages.models import (
     RetryPromptPart,
     SystemPromptPart,
     TextPart,
+    ThinkingPart,
     ToolArguments,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
+
+
+# The pieces of one transcript row stay apart, so a token estimate adds their lengths without a copy of the text.
+type _Row = tuple[str, ...]
 
 
 def serialize_conversation(messages: tuple[AgentMessage, ...]) -> str:
@@ -31,17 +36,25 @@ def serialize_conversation(messages: tuple[AgentMessage, ...]) -> str:
     The text leaves out thinking and the summary of an earlier compaction, which `SummaryRequest.previous` holds.
     """
     return '\n\n'.join(
-        row
+        ''.join(map(_truncate, row) if isinstance(part, ToolReturnPart | NativeToolReturnPart) else row)
         for message in messages
         for part in message.parts
-        if (row := _format_request_row(part) or _format_response_row(part))
+        if (row := _build_request_row(part) or _build_response_row(part))
     )
 
 
 def estimate_message_tokens(message: AgentMessage) -> int:
-    """Estimate four characters per token, plus a fixed cost for each image that a placeholder replaces."""
-    summaries = (get_summary_text(part) for part in message.parts)
-    length = len(serialize_conversation((message,))) + sum(len(text) for text in summaries if text is not None)
+    """Estimate four characters per token, plus a fixed cost for each image that a placeholder replaces.
+
+    The estimate counts the full tool results, the thinking and the summary that `serialize_conversation` shortens or
+    leaves out, because the model reads them.
+    """
+    rows = [
+        row
+        for part in message.parts
+        if (row := _build_request_row(part) or _build_response_row(part) or _build_unserialized_row(part))
+    ]
+    length = sum(len(piece) for row in rows for piece in row) + 2 * max(0, len(rows) - 1)
     return max(1, (length + 3) // 4) + 1_600 * count_images(message)
 
 
@@ -55,56 +68,61 @@ def get_summary_text(part: MessagePart) -> str | None:
     return None
 
 
-def _format_request_row(part: MessagePart) -> str | None:
+def _build_request_row(part: MessagePart) -> _Row:
     if isinstance(part, UserPromptPart):
-        return f'[User]: {get_user_content_text(part.content)}'
+        return '[User]: ', get_user_content_text(part.content)
     if isinstance(part, SystemPromptPart):
-        return f'[System]: {part.content}'
+        return '[System]: ', part.content
     if isinstance(part, ToolReturnPart):
-        return _format_tool_result_row('Tool result', part)
+        return _build_tool_result_row('Tool result', part)
     if isinstance(part, RetryPromptPart):
-        return f'[Retry]: {part.content}'
+        return '[Retry]: ', part.content
     if isinstance(part, CapabilityLoadReturnPart) and part.instructions:
-        return f'[Capability instructions]: {part.instructions}'
+        return '[Capability instructions]: ', part.instructions
     if isinstance(part, OpaqueRequestPart):
-        return _format_opaque_row(part)
-    return None
+        return _build_opaque_row(part)
+    return ()
 
 
-def _format_response_row(part: MessagePart) -> str | None:
+def _build_response_row(part: MessagePart) -> _Row:
     if isinstance(part, TextPart):
-        return f'[Assistant]: {part.content}'
+        return '[Assistant]: ', part.content
     if isinstance(part, ToolCallPart):
-        return f'[Assistant tool call]: {part.tool_name}({_format_json(part.arguments)})'
+        return f'[Assistant tool call]: {part.tool_name}(', _format_json(part.arguments), ')'
     if isinstance(part, NativeToolCallPart):
-        return f'[Assistant native tool call]: {part.tool_name}({_format_json(part.arguments)})'
+        return f'[Assistant native tool call]: {part.tool_name}(', _format_json(part.arguments), ')'
     if isinstance(part, NativeToolReturnPart):
-        return _format_tool_result_row('Native tool result', part)
+        return _build_tool_result_row('Native tool result', part)
     if isinstance(part, FilePart):
-        return f'[Assistant file]: {get_user_content_text((part.content,))}'
+        return '[Assistant file]: ', get_user_content_text((part.content,))
     if isinstance(part, CapabilityLoadCallPart):
-        return f'[Capability load]: {part.capability_id}'
+        return '[Capability load]: ', part.capability_id
     if isinstance(part, OpaqueResponsePart):
-        return f'[Provider part]: {part.part_kind}'
+        return '[Provider part]: ', part.part_kind
     if isinstance(part, CompactionPart) and part.content and part.provider_name is not None:
-        return f'[Provider summary]: {part.content}'
-    return None
+        return '[Provider summary]: ', part.content
+    return ()
 
 
-def _format_tool_result_row(label: str, part: ToolReturnPart | NativeToolReturnPart) -> str:
+def _build_unserialized_row(part: MessagePart) -> _Row:
+    text = part.content if isinstance(part, ThinkingPart) else get_summary_text(part)
+    return () if text is None else (text,)
+
+
+def _build_tool_result_row(label: str, part: ToolReturnPart | NativeToolReturnPart) -> _Row:
     outcome = '' if part.outcome == 'success' else f' ({part.outcome})'
-    return f'[{label} {part.tool_name}{outcome}]: {_truncate(_format_json(strip_file_data(part.content)))}'
+    return f'[{label} {part.tool_name}{outcome}]: ', _format_json(strip_file_data(part.content))
 
 
-def _format_opaque_row(part: OpaqueRequestPart) -> str | None:
+def _build_opaque_row(part: OpaqueRequestPart) -> _Row:
     content = strip_file_data(part.payload.get('content'))
     if part.part_kind == 'user-prompt':
-        return f'[User]: {_format_json(content)}'
+        return '[User]: ', _format_json(content)
     if part.part_kind == 'retry-feedback':
-        return f'[Retry]: {_format_json(content)}'
+        return '[Retry]: ', _format_json(content)
     if part.part_kind == 'instruction-delta' and content and str(part.payload.get('id')).startswith('capability:'):
-        return f'[Capability instructions]: {_format_json(content)}'
-    return None
+        return '[Capability instructions]: ', _format_json(content)
+    return ()
 
 
 def _format_json(value: JsonValue | ToolArguments) -> str:

@@ -28,6 +28,7 @@ from ovid_core.mcp import (
 from ovid_core.messages import ToolReturnPart
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.hook_consumer import DecisionHook
+from tests.support.leak_consumer import LABEL, SECRET, LeakRun
 
 
 _SERVER_PATH = Path(__file__).with_name('mcp_server.py')
@@ -90,6 +91,19 @@ async def test_agent_hook_denies_an_mcp_tool_call_and_sees_its_source_and_capabi
     ]
 
 
+async def test_the_error_text_of_an_mcp_tool_shows_no_secret() -> None:
+    capability: MCPServerCapability[None] = await create_mcp_capability(
+        build_stdio_config(
+            include_tools=('fail_with_credential',), environment=MCPValues(plain={'MCP_TEST_SECRET': SECRET})
+        )
+    )
+
+    run = await LeakRun(tool='server_fail_with_credential').run(capabilities=(capability,), arguments={})
+
+    assert f'The token {LABEL} is expired' in run.exits
+    assert 'sk-live' not in run.exits
+
+
 async def test_mcp_inspection_launches_server_and_reports_effective_tools() -> None:
     inspection = await inspect_mcp_server(
         build_stdio_config(include_tools=('credential_loaded',), environment=MCPValues())
@@ -105,7 +119,8 @@ async def test_mcp_inspection_redacts_connection_failures() -> None:
         transport=MCPStdioTransportConfig(command='ovid-core-command-that-does-not-exist'),
     )
 
-    with pytest.raises(AgentConstructionError, match='MCP server inspection failed') as captured:
+    reason = 'the command or its working folder does not exist'
+    with pytest.raises(AgentConstructionError, match=f'^MCP server inspection failed: {reason}$') as captured:
         await inspect_mcp_server(config)
 
     assert 'ovid-core-command-that-does-not-exist' not in repr(captured.value)

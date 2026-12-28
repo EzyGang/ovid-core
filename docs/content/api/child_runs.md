@@ -86,7 +86,7 @@ The outcomes are the run end values of the journal (`RunEndOutcome`), so a child
 | `timeout` | The child did not end within `timeout_seconds`, or its run timeout ended it | The last child text |
 | `usage_limit` | The child reached its `limits` | The limit message, and then the last child text |
 | `context_overflow` | The child history did not fit in the context window of the model | The error message |
-| `failed` | The child raised another error | The error message |
+| `failed` | The child raised another error | The message of an Ovid error, or `Agent run failed` with the class name of the exception |
 
 A background child also has the outcomes `started` and `cancelled`. See [Background child runs](#background-child-runs).
 
@@ -122,7 +122,8 @@ A profile agent without approvals runs every call without a parent deferral.
 5. When the application denies the call, the child keeps its pending calls.
 
 `ChildApproval` holds the child conversation ID, a one-line `summary` and one `ChildPendingCall` for each pending call.
-A `ChildPendingCall` holds the tool name, the arguments and the approval reason.
+A `ChildPendingCall` holds the tool name, the arguments, the approval reason and the `metadata` of the `DeferredToolRequest`.
+The `metadata` is `None` when the request of the child has none.
 
 A later `task` call with `resume` answers the pending approvals of the child as denied.
 The denial message is `The parent run continued with a new prompt.`
@@ -150,6 +151,15 @@ A report tells the parent model when the child ends, so the parent model does no
 It publishes its events to the `ServerEventHub` that the application gives as `events`.
 The application creates one instance for its lifetime and gives it to `ChildRunCapability(background=...)`.
 A new agent build with the same service keeps the running children.
+These children still use the agents and the resources of the old build.
+Close the resources of the old build only after `wait_for_profiles` ends for its profiles:
+
+```python
+await background.wait_for_profiles(old_capability.profiles)
+await old_workspace.aclose()
+```
+
+The next example creates the service and gives it to the server:
 
 ```python
 events = ServerEventHub()
@@ -172,15 +182,17 @@ server = create_stdio_server(
 | `collect(parent_conversation_id, child_conversation_id, wait_seconds=0)` | The `ChildRunResult` of an ended child, or `None` when the child does not end within `wait_seconds` |
 | `cancel(child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
 | `cancel_all(parent_conversation_id)` | Cancel every running or waiting child of the conversation, and return the count |
+| `cancel_for_profiles(profiles, reason=...)` | Cancel every running or waiting child of these `ChildProfile` objects in all conversations, and return the count. The report and the event of each child contain `reason`. |
+| `wait_for_profiles(profiles)` | Wait until every child of these `ChildProfile` objects ended, also a child that waits for an approval. A cancellation of the wait does not cancel a child. |
 | `answer(child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
 | `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits. The hub stays open. |
 
 `answer` and `collect` raise `BackgroundChildError` for an unknown child.
 `answer` also raises it for a child that does not wait for an answer in this process.
+`cancel_for_profiles` and `wait_for_profiles` compare the identity of the profiles, because two agent builds can have equal profiles.
 
-Set `redact` to a function that removes secrets from a text, for example when a terminal shows the events.
-The service calls it for the text of each `child_run.message` event, and for each string in `recent_calls` before the cut.
-The function does not change what a model gets.
+The `AgentDefinition.redactor` of the parent agent also applies to the events, the reports, the records, and the results of its children.
+The text that one model sends to another model does not change, and only its event is redacted.
 
 ### Tools
 
@@ -274,6 +286,7 @@ The text of a child holds the ID, the profile, the outcome, the duration, the to
 When the output is longer, the text tells the model to call `task_collect` for the rest.
 
 A cancelled child has the short text `Background task <id> (<profile>) was cancelled.`, so the parent model knows that the child does not run.
+After `cancel_for_profiles`, the given reason follows this sentence.
 When a child did not receive all messages of the parent, its text also has `Messages from you that the task did not receive: <count>.`
 `aclose()` sends no reports.
 
@@ -346,14 +359,14 @@ Each service event is a `CapabilityEvent` with these values:
 | --- | --- |
 | `child_run.progress` | `ChildRunProgress`: `child_conversation_id`, `state`, `usage`, `tool_calls`, `last_tool` and `recent_calls`, at most one time each second for each child |
 | `child_run.deferred` | `ChildApproval` |
-| `child_run.finished` | `BackgroundChildFinished`: the `ChildRunFinished` fields, `child_conversation_id`, `profile` and `recent_calls` |
+| `child_run.finished` | `BackgroundChildFinished`: the `ChildRunFinished` fields, `child_conversation_id`, `profile`, `recent_calls` and `reason`, the reason of `cancel_for_profiles` or `null` |
 | `child_run.report_queued` | `ChildReportQueued`: `child_conversation_id` |
 | `child_run.message` | `ChildMessageSent`: `child_conversation_id`, `message_id`, `sender`, `recipient`, `text` and `reply_to` |
 
 A `ChildMessageSent` has these values:
 
 - `sender` and `recipient`: Relay addresses. One is `main`, and the other one is the child conversation ID.
-- `text`: the complete text that the sender wrote, after `redact`, with its line breaks and control characters. A terminal must remove the control characters.
+- `text`: the complete redacted text that the sender wrote, with its line breaks and control characters. A terminal must remove the control characters.
 - `reply_to`: the ID of the answered message, or `null`.
 
 The event of a message from a child comes before the `child_run.report_queued` event of that message.

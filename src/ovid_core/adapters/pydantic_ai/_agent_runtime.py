@@ -20,6 +20,7 @@ from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage, AppEntryPart
 from ovid_core.persistence import RunJournal
 from ovid_core.policy import AgentRunPolicy
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.runtime.results import DeferredRunResult, RunResult
 from ovid_core.tools.deferred import DeferredToolResume, InterruptedRunResume
@@ -34,11 +35,13 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         policy: AgentRunPolicy,
         stream_thinking: bool,
         compaction: Callable[[tuple[AgentMessage, ...], str | None], Awaitable[CompactionResult]] | None,
+        redactor: SecretRedactor,
     ) -> None:
         self._agent = agent
         self._policy = policy
         self._stream_thinking = stream_thinking
         self._compaction = compaction
+        self._redactor = redactor
 
     @property
     def upstream_agent(self) -> Agent[Deps, Output]:
@@ -85,7 +88,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         capabilities=run.capabilities,
                     )
                 normalized = convert_result_from_pydantic(
-                    result, approvals=run.approvals.approvals, transcript=run.transcript
+                    result, approvals=run.approvals.approvals, transcript=run.transcript, redactor=self._redactor
                 )
                 await run.recorder.record(normalized.usage)
             except Exception as error:
@@ -164,6 +167,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         steering=run.steering,
                         retries=retries.events,
                         stream_thinking=self._stream_thinking,
+                        redactor=self._redactor,
                     )
                     yield stream
             except (Exception, asyncio.CancelledError) as error:

@@ -129,6 +129,35 @@ def test_token_estimate_adds_a_fixed_cost_for_each_image_and_none_for_other_file
     assert estimate_message_tokens(plain) == 10
 
 
+def test_token_estimate_counts_full_tool_results_and_thinking_so_a_cut_point_exists() -> None:
+    calls = tuple(
+        message
+        for index in range(11)
+        for message in (
+            AgentMessage(
+                role='response',
+                parts=(ToolCallPart(tool_name='read', arguments={}, tool_call_id=f'call-{index}'),),
+                request_usage=RequestUsage(),
+            ),
+            AgentMessage(
+                role='request',
+                parts=(ToolReturnPart(tool_name='read', content='x' * 60_000, tool_call_id=f'call-{index}'),),
+            ),
+        )
+    )
+    history = (AgentMessage(role='request', parts=(UserPromptPart(content='Read all.'),)), *calls)
+    thinking = AgentMessage(role='response', parts=(ThinkingPart(content='t' * 40_000),), request_usage=RequestUsage())
+    native = AgentMessage(
+        role='response',
+        parts=(NativeToolReturnPart(tool_name='web', content={'text': 'n' * 40_000}, tool_call_id='native'),),
+        request_usage=RequestUsage(),
+    )
+
+    assert find_cut_point(history, start=0, keep_recent_tokens=20_000) == 21
+    assert estimate_message_tokens(thinking) == 10_000
+    assert 10_000 < estimate_message_tokens(native) < 10_020
+
+
 def test_a_written_summary_counts_in_the_estimate_but_is_not_in_the_transcript() -> None:
     parts = (
         CompactionPart(content='s' * 400),

@@ -1,8 +1,7 @@
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Any
 
 from ovid_core.child_runs.approvals import answer_requests, build_child_approval
 from ovid_core.child_runs.messages import ChildInbox
@@ -47,7 +46,6 @@ class BackgroundChild[Deps]:
         inbox: ChildInbox,
         shutdown_grace_seconds: float,
         publish: Callable[[CapabilityEvent], None],
-        redact: Callable[[str], str],
     ) -> None:
         self.run = ChildRun(
             context.run.deps,
@@ -74,8 +72,9 @@ class BackgroundChild[Deps]:
         self.ended_at: datetime | None = None
         self.answer: asyncio.Future[bool] | None = None
         self.task: asyncio.Task[None] | None = None
+        self.cancel_reason: str | None = None
         self.ended = asyncio.Event()
-        self._publish, self._redact = publish, redact
+        self._publish, self.redactor = publish, context.redactor
         self._sequence, self._running_seconds = 0, 0.0
         self._progress_at = monotonic() - _PROGRESS_SECONDS
         self.child_conversation_id = conversation_id
@@ -90,6 +89,7 @@ class BackgroundChild[Deps]:
             self.outcome, self.output = await self._run_to_outcome(running)
         except asyncio.CancelledError:
             self.outcome, self.output = 'cancelled', ''.join(self.run.text)
+        self.output = self.redactor.redact(self.output)
 
         # A resume of this child can start when the state changes, so the address must be free before that.
         self.unread_messages = await self.inbox.close()
@@ -104,6 +104,7 @@ class BackgroundChild[Deps]:
             child_conversation_id=self.run.conversation_id,
             profile=self.run.profile.name,
             recent_calls=tuple(self._recent_calls),
+            reason=self.cancel_reason,
         )
         self.publish('child_run.finished', finished)
         self.ended.set()
@@ -155,7 +156,7 @@ class BackgroundChild[Deps]:
         if isinstance(event, ToolCallEvent) and event.tool_call_id not in self.run.answered_calls:
             self.tool_calls += 1
             self.last_tool = event.tool_name
-            self._recent_calls.append(ChildRecentCall.from_event(event, redact=self._redact))
+            self._recent_calls.append(ChildRecentCall.from_event(event, redact=self.redactor.redact))
         now = monotonic()
         if now - self._progress_at < _PROGRESS_SECONDS:
             return
@@ -194,7 +195,7 @@ class BackgroundChild[Deps]:
             parent_run_id=self.parent_run_id,
             profile=self.run.profile.name,
             title=self.run.title,
-            prompt=self.prompt[:_PROMPT_CHARS],
+            prompt=self.redactor.redact(self.prompt)[:_PROMPT_CHARS],
             state=self.state,
             usage=self.run.tracker.usage,
             tool_calls=self.tool_calls,
@@ -226,7 +227,8 @@ class BackgroundChild[Deps]:
             f' Messages from you that the task did not receive: {self.unread_messages}.' if self.unread_messages else ''
         )
         if self.state == 'cancelled':
-            return f'{name} was cancelled.{unread}'
+            reason = f' {self.cancel_reason}' if self.cancel_reason else ''
+            return f'{name} was cancelled.{reason}{unread}'
 
         tokens = self.run.tracker.usage.total_tokens
         rest = (
@@ -239,9 +241,3 @@ class BackgroundChild[Deps]:
             f'{name} ended: {self.state} after '
             f'{self.duration_ms / 1_000:.1f} s and {tokens} tokens.{unread}\n\n{self.output[:PREVIEW_CHARS]}{rest}'
         )
-
-
-def build_joined_report(children: Sequence[BackgroundChild[Any]]) -> str:
-    reports = '\n\n'.join(child.report() for child in children)
-
-    return f'{len(children)} background tasks started together have ended.\n\n{reports}'

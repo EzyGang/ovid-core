@@ -73,7 +73,7 @@ OvidCoreError
 | `ModelResolutionError` | Unknown selectors, alias collisions, provider construction, Codex catalog, or incompatible model settings. |
 | `AgentConstructionError` | Agent or adapter extension compilation failures, and invalid Agent Skills libraries at run start. |
 | `ExtensionCollisionError` | Duplicate capability, tool, or toolset IDs, and a tool name that two toolsets share. Server code `extension_collision`. |
-| `AgentRunError` | Normalized agent execution failures. For an unexpected exception, the message is `Agent run failed` and `details` contains only `cause`, the class name of the exception. |
+| `AgentRunError` | Normalized agent execution failures. For an unexpected exception, the message is `Agent run failed` and `details` contains only `cause`, the class name of the exception. For an exception group, the first exception in the group decides the error. |
 | `AgentTimeoutError` | Whole-run timeout. Catch this error as `AgentRunError` or built-in `TimeoutError`. |
 | `ModelStopError` | A model response that ended without output that the run can use, for example at the output token limit or at a provider content filter. Its code is `model_stopped`, and its server error code is `agent_run_failed`. |
 | `UsageLimitError` | Preflight or post-update aggregate usage limit violation. |

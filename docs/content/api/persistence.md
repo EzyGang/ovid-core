@@ -143,7 +143,7 @@ A durable store can keep `entry.model_dump_json()` and read it with `TypeAdapter
 
 An inline approval runs a call again with the same `tool_call_id`, so the journal can hold two intents for one call.
 
-**Warning:** The journal stores tool arguments without redaction, the same as transcripts. Arguments can contain secrets.
+**Warning:** The journal stores tool arguments without redaction, the same as transcripts. Arguments can contain secrets, also when the agent has a `redactor`.
 
 `ToolSettledEntry` records how the call ended:
 
@@ -347,7 +347,7 @@ Pending calls stay answerable after a branch away from them and back.
 
 `resolve_branch_target(tree, entry_id, mode)` returns the `BranchTarget` of a branch (`mode='branch'`) or a fork (`mode='fork'`):
 
-- For a branch, a request with a user prompt selects its parent. `draft` holds the text of its string prompt parts.
+- For a branch, a request with a user prompt selects its parent. `draft` holds the text of its prompt parts, and leaves out images and files. A prompt without text gives `None`.
 - For a fork, that request selects itself, and `pending_prompt` is `True`. A resume run with no prompt answers the request.
 - A response with tool calls selects its child request with the results of those calls. The child on the active path wins, otherwise the newest child.
 - Any other entry selects itself.

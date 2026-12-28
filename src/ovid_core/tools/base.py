@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any, ClassVar, Literal, Protocol, Self, cast
 
@@ -8,6 +8,7 @@ from pydantic import JsonValue
 
 from ovid_core.messages.content import UserContent
 from ovid_core.models import BaseModel
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
 from ovid_core.tools.models import AgentToolDescriptor, AgentToolsetDescriptor, ToolApproval, ToolEffect, ToolResult
 
@@ -45,6 +46,8 @@ class ToolExecutionContext[Deps]:
     approval_metadata: JsonValue = None
     events: ToolEventSink | None = None
     script_call: bool = False
+    redactor: SecretRedactor = field(default_factory=SecretRedactor)
+    """The redactor of the agent. A tool that cuts a text uses it first, because a cut can leave a part of a secret."""
 
     async def report_progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
         if self.events is not None:

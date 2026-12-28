@@ -7,7 +7,7 @@ from pydantic import Field
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.errors import ToolRetryError
 from ovid_core.mcp.capability import MCPServerCapability
-from ovid_core.mcp.errors import MCPSignInRequiredError
+from ovid_core.mcp.errors import MCPServerUnavailableError, MCPSignInRequiredError
 from ovid_core.messages.content import BinaryContent
 from ovid_core.models import BaseModel
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
@@ -76,7 +76,7 @@ class _MCPResourceTool[Deps, Args: ListMCPResourcesArgs | ReadMCPResourceArgs](B
 
         try:
             return await self._call(server._connection[0], arguments)
-        except MCPSignInRequiredError as error:
+        except (MCPSignInRequiredError, MCPServerUnavailableError) as error:
             return ToolResult(content=str(error))
 
     @abstractmethod

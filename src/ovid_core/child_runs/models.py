@@ -113,7 +113,9 @@ class ChildRecentCall(_ChildToolCall):
 
         return cls(
             tool_name=event.tool_name,
-            arguments={key: cut_strings(value, max_chars=200, redact=redact) for key, value in arguments.items()},
+            arguments={
+                redact(key): cut_strings(value, max_chars=200, redact=redact) for key, value in arguments.items()
+            },
         )
 
 
@@ -123,7 +125,10 @@ class _BackgroundChildActivity(BaseModel):
 
 
 class BackgroundChildFinished(_BackgroundChildActivity, ChildRunFinished):
+    """`reason` tells why the application cancelled the child."""
+
     profile: str
+    reason: str | None = None
 
 
 class ChildRunProgress(_BackgroundChildActivity):
@@ -167,6 +172,7 @@ class BackgroundChildRecord(BaseModel):
 
 class ChildPendingCall(_ChildToolCall):
     reason: str | None
+    metadata: dict[str, JsonValue] | None = None
 
 
 class ChildApproval(BaseModel):

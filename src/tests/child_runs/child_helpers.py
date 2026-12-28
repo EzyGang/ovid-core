@@ -12,6 +12,7 @@ from ovid_core import AgentDefinition, AgentRunPolicy, AgentUsageLimits, OvidAge
 from ovid_core.capabilities import BaseCapability
 from ovid_core.child_runs import BackgroundChildRuns, ChildProfile, ChildRunCapability, ChildRunMetadata
 from ovid_core.persistence import InMemoryConversationStore
+from ovid_core.redaction import SecretRedactor
 from ovid_core.reports import ReportSink
 from ovid_core.routing import ModelRef
 from ovid_core.runs import RunCoordinator
@@ -191,6 +192,7 @@ async def build_child_agent(
     max_running: int = 4,
     policy: AgentRunPolicy = AgentRunPolicy(),
     background: BackgroundChildRuns | None = None,
+    redactor: SecretRedactor | None = None,
 ) -> OvidAgent[AgentDependencies, str]:
     factory = create_agent_factory({'parent': parent.build_model(), 'child': child.build_model()})
     child_definition = AgentDefinition[AgentDependencies, str](
@@ -217,6 +219,7 @@ async def build_child_agent(
             output_type=str,
             capabilities=(capability,),
             policy=policy,
+            redactor=redactor,
         )
     )
 

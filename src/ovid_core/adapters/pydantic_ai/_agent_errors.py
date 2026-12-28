@@ -31,6 +31,9 @@ _STOP_TOKEN = re.compile(r'[a-z0-9_]{1,40}')
 
 
 def normalize_run_error(error: Exception) -> OvidCoreError:
+    # Parallel work of one step fails as a group, and the first member started the failure.
+    while isinstance(error, ExceptionGroup):
+        error = error.exceptions[0]
     input_limit_exceeded = isinstance(error, UsageLimitExceeded) and 'per_request_input_tokens_limit' in str(error)
     if input_limit_exceeded or is_context_window_error(error):
         return ContextWindowError('Model context window is full. Compact the conversation or start a new one')

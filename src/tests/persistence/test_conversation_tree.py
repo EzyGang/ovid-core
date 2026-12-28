@@ -13,7 +13,15 @@ from ovid_core import (
     resolve_branch_target,
 )
 from ovid_core.journal import JournalToolCall
-from ovid_core.messages import AgentMessage, TextContent, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from ovid_core.messages import (
+    AgentMessage,
+    BinaryContent,
+    TextContent,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from ovid_core.persistence import get_workspace_tool_names
 from ovid_core.runtime import ConversationId, EntryId, RunId
 from ovid_core.tools import ToolEffect
@@ -73,20 +81,23 @@ def test_path_and_history_use_the_last_context_entry_and_stop_at_cycles_and_miss
 def test_prompt_branch_selects_the_parent_with_a_draft_and_fork_selects_the_prompt() -> None:
     first = build_entry(build_prompt('one'), None)
     answer = build_entry(build_reply(TextPart(content='a')), first)
+    image = BinaryContent(data='eA==', media_type='image/png')
     rich = build_entry(
         AgentMessage(
             role='request',
-            parts=(UserPromptPart(content='two'), UserPromptPart(content=(TextContent(content='file'),))),
+            parts=(
+                UserPromptPart(content='two'),
+                UserPromptPart(content=(TextContent(content='see'), image, TextContent(content='@a.png'))),
+                UserPromptPart(content=(image,)),
+            ),
         ),
         answer,
     )
-    media = build_entry(
-        AgentMessage(role='request', parts=(UserPromptPart(content=(TextContent(content='x'),)),)), answer
-    )
+    media = build_entry(AgentMessage(role='request', parts=(UserPromptPart(content=(image,)),)), answer)
     conversation = build_tree(rich, first, answer, rich, media)
 
     assert resolve_branch_target(conversation, rich.id, 'branch') == BranchTarget(
-        leaf_id=answer.id, draft='two', moved=True
+        leaf_id=answer.id, draft='two\nsee\n@a.png', moved=True
     )
     assert resolve_branch_target(conversation, first.id, 'branch').leaf_id is None
     assert resolve_branch_target(conversation, media.id, 'branch').draft is None

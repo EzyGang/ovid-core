@@ -9,6 +9,8 @@ from pydantic_ai.settings import ThinkingLevel
 
 from ovid_core.adapters.pydantic_ai._user_content import convert_enqueue_content_to_pydantic
 from ovid_core.messages.content import UserContent
+from ovid_core.messages.redaction import redact_user_content
+from ovid_core.redaction import SecretRedactor
 from ovid_core.tools.base import EnqueuePriority
 from ovid_core.usage.models import RequestUsage, Usage
 
@@ -103,6 +105,7 @@ class PydanticAIToolEvents[Deps]:
     ctx: PydanticRunContext[Deps]
     capability_id: str | None
     deferred_capability_id: str | None
+    redactor: SecretRedactor
 
     async def report_progress(self, message: str, *, progress: float | None = None, data: JsonValue = None) -> None:
         event_type = OvidCapabilityToolProgress if self._capability_owned else OvidToolProgress
@@ -113,7 +116,9 @@ class PydanticAIToolEvents[Deps]:
         await self.ctx.emit(event_type(event=event, payload=payload, owner_capability_id=self.capability_id))
 
     def enqueue(self, content: str | Sequence[UserContent], *, priority: EnqueuePriority) -> str | None:
-        return self.ctx.enqueue(*convert_enqueue_content_to_pydantic(content), priority=priority)
+        redacted = redact_user_content(content, self.redactor)
+
+        return self.ctx.enqueue(*convert_enqueue_content_to_pydantic(redacted), priority=priority)
 
     @property
     def _capability_owned(self) -> bool:

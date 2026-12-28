@@ -2,7 +2,7 @@ import asyncio
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
-from ovid_core.child_runs.background_child import BackgroundChild, build_joined_report
+from ovid_core.child_runs.background_child import BackgroundChild
 from ovid_core.child_runs.models import ChildReportQueued
 from ovid_core.reports import ReportDelivery, ReportSink
 from ovid_core.runtime.events import CapabilityEvent
@@ -50,7 +50,9 @@ class BackgroundReports:
 
         del self._held[group]
         parent = child.parent_conversation_id
-        text = child.report() if len(held) == 1 else build_joined_report(sorted(held, key=self._groups[group].index))
+        text = '\n\n'.join(ended.report() for ended in sorted(held, key=self._groups[group].index))
+        if len(held) > 1:
+            text = f'{len(held)} background tasks started together have ended.\n\n{text}'
         if await self.report(parent, text) != 'queued':
             return
 

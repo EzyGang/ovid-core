@@ -98,6 +98,7 @@ prompt = (
 ```
 
 `get_user_content_text(content)` returns the content of a `UserPromptPart` as text, with a placeholder such as `[binary: image/png, 6 bytes]` for each file.
+`get_prompt_text(content)` returns only the text items of the same content, joined with line breaks.
 `count_images(message)` returns the number of images in the prompt, the files and the tool results of a message.
 
 The adapter keeps a Pydantic AI user prompt as a typed `UserPromptPart` only when the conversion is exact.
@@ -285,7 +286,7 @@ A stream that runs without a server always emits `persisted=False`.
 `details` contains safe structured data about the failure.
 For a `ProviderError`, it contains `failure_kind`, `status_code`, `provider_code`, and `retry_after_seconds`.
 For a `ModelStopError`, it contains `finish_reason` and, when available, `stop_reason`, `category`, and `output_tokens`.
-For an unexpected exception, it contains `cause`, the class name of the exception.
+For an unexpected exception, it contains `cause`, the class name of the exception, or of the first exception in an exception group.
 For other failures, it is empty.
 The event removes each `details` key that identifies a secret value, with the key filter of `ResultMetadataEntry`.
 An event from an earlier release decodes with `code='internal'`, `retryable=False`, and empty `details`.

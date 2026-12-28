@@ -11,7 +11,8 @@ from pytest_mock import MockerFixture
 from ovid_core import AgentDefinition, AgentUsageLimits, InMemoryConversationStore
 from ovid_core.capabilities import RequestBudgetCapability
 from ovid_core.child_runs import ChildProfile, ChildRunCapability
-from ovid_core.errors import ContextWindowError
+from ovid_core.errors import ContextWindowError, PersistenceError
+from ovid_core.journal import ConversationJournal
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId
 from tests.child_runs.child_helpers import (
@@ -69,18 +70,44 @@ async def test_a_child_at_its_request_limit_returns_its_last_text_or_a_final_rep
 
 
 @pytest.mark.parametrize(
-    ('error', 'outcome'),
-    [(RuntimeError('boom'), 'failed'), (ContextWindowError('The context window is full'), 'context_overflow')],
+    ('error', 'outcome', 'content'),
+    [
+        (RuntimeError('private text'), 'failed', 'Agent run failed (RuntimeError)'),
+        (
+            ExceptionGroup('tools', [ExceptionGroup('files', [KeyError('private text')]), ValueError('second')]),
+            'failed',
+            'Agent run failed (KeyError)',
+        ),
+        (ExceptionGroup('tools', [PersistenceError('The store is closed')]), 'failed', 'The store is closed'),
+        (ContextWindowError('The context window is full'), 'context_overflow', 'The context window is full'),
+    ],
 )
-async def test_child_error_returns_its_journal_outcome(mocker: MockerFixture, error: Exception, outcome: str) -> None:
+async def test_child_error_returns_its_journal_outcome_and_a_safe_cause(
+    mocker: MockerFixture, error: Exception, outcome: str, content: str
+) -> None:
     store, parent, child = InMemoryConversationStore(), ScriptedModel(build_task_call()), ChildModel()
     mocker.patch.object(child, 'stream', side_effect=error)
     agent = await build_child_agent(parent, child, store)
 
     await run_parent(agent, store, ConversationId.new())
 
-    assert get_last_metadata(parent).outcome == outcome
-    assert get_last_return(parent).content
+    assert (get_last_metadata(parent).outcome, get_last_return(parent).content) == (outcome, content)
+
+
+async def test_an_unknown_error_outside_the_child_agent_reports_only_its_type(mocker: MockerFixture) -> None:
+    store, parent, conversation_id = InMemoryConversationStore(), ScriptedModel(build_task_call()), ConversationId.new()
+    agent, load_journal = await build_child_agent(parent, ChildModel(), store), store.load_journal
+
+    async def fail_for_the_child(target: ConversationId) -> ConversationJournal:
+        if target != conversation_id:
+            raise OSError('private text')
+        return await load_journal(target)
+
+    mocker.patch.object(store, 'load_journal', side_effect=fail_for_the_child)
+
+    await run_parent(agent, store, conversation_id)
+
+    assert get_last_return(parent).content == 'Agent run failed (OSError)'
 
 
 async def test_cancelling_the_parent_cancels_the_child() -> None:

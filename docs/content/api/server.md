@@ -303,6 +303,7 @@ A branch or a fork holds the conversation until it ends:
 
 A branch moves the active leaf with `move_leaf`.
 A branch to a user prompt selects the parent of the prompt and returns the prompt text as `draft`.
+`draft` and the `preview` of a prompt hold no placeholder for an image or a file.
 When the selected leaf is the current leaf, `moved` is `false`, and the server changes nothing.
 A branch also drops the queued steering content of the conversation, because that content belongs to the old path.
 

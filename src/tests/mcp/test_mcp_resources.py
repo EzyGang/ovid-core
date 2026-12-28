@@ -8,7 +8,6 @@ from pytest_mock import MockerFixture
 
 import tests.support.integration_consumer as consumer
 from ovid_core.adapters.pydantic_ai import adapt_integration_capability
-from ovid_core.errors import AgentRunError
 from ovid_core.mcp import (
     MCPHTTPTransportConfig,
     MCPOAuthRecord,
@@ -47,7 +46,8 @@ def call(call_id: str, tool: str, **args: str) -> ModelResponse:
     return ModelResponse(parts=(ToolCallPart(tool, args, call_id),))
 
 
-_LOAD = ModelResponse(parts=(LoadCapabilityCallPart(args={'id': 'mcp_resources'}, tool_call_id='load'),))
+def build_load_call() -> ModelResponse:
+    return ModelResponse(parts=(LoadCapabilityCallPart(args={'id': 'mcp_resources'}, tool_call_id='load'),))
 
 
 async def test_resource_tools_page_read_text_and_files_through_the_server_session(fake: FakeOAuthServer) -> None:
@@ -58,7 +58,7 @@ async def test_resource_tools_page_read_text_and_files_through_the_server_sessio
     seen: list[set[str]] = []
     model = build_model(
         (
-            _LOAD,
+            build_load_call(),
             call('first', 'list_mcp_resources', server='remote'),
             call('second', 'list_mcp_resources', server='remote', cursor='2'),
             call('templates', 'list_mcp_resource_templates', server='remote'),
@@ -142,20 +142,37 @@ async def test_run_starts_without_a_server_that_needs_sign_in_and_reports_it_onc
     assert result.output == 'done'
 
 
-async def test_connection_failure_that_is_not_sign_in_fails_the_run_and_the_resource_call() -> None:
+async def test_a_resource_tool_names_a_server_that_does_not_start_and_the_run_continues() -> None:
     closed = MCPServerConfig(
         id='closed',
-        transport=MCPHTTPTransportConfig(url='http://127.0.0.1:9/mcp', headers=MCPValues(plain={'Authorization': 'x'})),
+        transport=MCPHTTPTransportConfig(
+            url='http://127.0.0.1:9/mcp?token=hidden', headers=MCPValues(plain={'Authorization': 'x'})
+        ),
     )
-    factory = create_agent_factory({'primary': build_model((), [])}, mcp_servers=(closed,))
+    read = call('read', 'read_mcp_resource', server='closed', uri='test://doc/0')
+    model = build_model((build_load_call(), read), [])
+    factory = create_agent_factory({'primary': model}, mcp_servers=(closed,))
     agent = await factory.build(consumer.build_integration_definition(()))
-    server: MCPServerCapability[None] = await create_mcp_capability(closed)
-    adapt_integration_capability(server)
 
-    with pytest.raises(AgentRunError, match='Agent run failed'):
-        await agent.run('Use the server.', deps=None)
-    with pytest.raises(RuntimeError, match='connect'):
-        await server._connection[0].read_resource('test://doc/0')
+    result = await agent.run('Use the server.', deps=None)
+
+    returns = [part for message in result.messages for part in message.parts if isinstance(part, ToolReturnPart)]
+    assert result.output == 'done'
+    assert returns[-1].content == 'MCP server closed is not available: the connection failed.'
+
+
+async def test_a_resource_error_of_a_server_that_answers_stays_the_original_error(
+    fake: FakeOAuthServer, mocker: MockerFixture
+) -> None:
+    store = MemoryTokenStore[MCPOAuthRecord]()
+    config = MCPServerConfig(id='remote', transport=MCPHTTPTransportConfig(url=fake.mcp_url))
+    await sign_in(fake, config, store)
+    server: MCPServerCapability[None] = await create_mcp_capability(config, token_store=store)
+    adapt_integration_capability(server)
+    mocker.patch.object(MCPToolset, 'read_resource', side_effect=ValueError('unknown resource'))
+
+    with pytest.raises(ValueError, match='unknown resource'):
+        await server._connection[0].read_resource('test://nope')
 
 
 async def test_server_without_resources_gives_empty_results(fake: FakeOAuthServer, mocker: MockerFixture) -> None:

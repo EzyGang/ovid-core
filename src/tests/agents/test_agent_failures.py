@@ -34,6 +34,7 @@ from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
 from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
 from ovid_core.adapters.pydantic_ai.results import RunTranscript
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
+from ovid_core.redaction import SecretRedactor
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent
 from ovid_core.usage import UsageTracker
@@ -238,6 +239,7 @@ async def test_multiple_response_parts_share_one_model_request_event() -> None:
         steering=SteeringCapability[Any](None),
         retries=asyncio.Queue(),
         stream_thinking=True,
+        redactor=SecretRedactor(),
     )
 
     assert [event.kind for event in await _collect(stream)] == ['run_started', 'model_request_started']

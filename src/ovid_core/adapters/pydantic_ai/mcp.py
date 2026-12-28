@@ -1,15 +1,14 @@
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field, replace
-from typing import Any, Self, cast
+from typing import Any, cast
 
 from fastmcp.client.transports import StdioTransport
-from pydantic_ai import CapabilityEvent, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset, ToolsetTool, WrapperToolset
+from pydantic_ai.toolsets import AbstractToolset
 
-from ovid_core.adapters.pydantic_ai._error_chain import find_chained_error
+from ovid_core.adapters.pydantic_ai._mcp_guard import MCPGuardToolset, build_start_error, find_connection_error
 from ovid_core.adapters.pydantic_ai._user_content import convert_binary_content_from_pydantic
 from ovid_core.credentials.resolvers import CredentialResolver
 from ovid_core.errors import AgentConstructionError
@@ -34,10 +33,10 @@ async def inspect_mcp_server(
         async with toolset:
             discovered = await toolset.list_tools()
     except Exception as error:
-        sign_in = find_chained_error(error, MCPSignInRequiredError)
-        if sign_in is not None:
-            raise sign_in from None
-        raise AgentConstructionError('MCP server inspection failed') from None
+        failure = build_start_error(error, server_id=config.id)
+        if isinstance(failure, MCPSignInRequiredError):
+            raise failure from None
+        raise AgentConstructionError(f'MCP server inspection failed: {failure.reason}') from None
 
     included = None if config.include_tools is None else frozenset(config.include_tools)
     names = (tool.name for tool in discovered if included is None or tool.name in included)
@@ -53,7 +52,7 @@ def adapt_mcp_capability(source: MCPServerCapability[Any]) -> AbstractCapability
         if not source._connection:
             source._connection.append(_MCPConnection(server_id=source.id, toolset=_build_mcp_toolset(source)))
         connection = cast(_MCPConnection, source._connection[0])
-        guarded = _SignInGuardToolset(connection.toolset, server_id=source.id)
+        guarded = MCPGuardToolset(connection.toolset, server_id=source.id)
 
         return Capability(
             id=source.id,
@@ -63,46 +62,6 @@ def adapt_mcp_capability(source: MCPServerCapability[Any]) -> AbstractCapability
         )
     except Exception:
         raise AgentConstructionError('MCP capability construction failed') from None
-
-
-@dataclass(kw_only=True)
-class _MCPSignInRequired(CapabilityEvent, namespace='ovid', name='mcp_sign_in_required'):
-    server_id: str
-
-
-@dataclass
-class _SignInGuardToolset(WrapperToolset[Any]):
-    server_id: str
-    _needs_sign_in: bool = field(default=False, init=False)
-    _reported: bool = field(default=False, init=False)
-
-    async def for_run(self, ctx: RunContext[Any]) -> AbstractToolset[Any]:
-        return replace(self, wrapped=await self.wrapped.for_run(ctx))
-
-    async def __aenter__(self) -> Self:
-        try:
-            await self.wrapped.__aenter__()
-        except Exception as error:
-            if find_chained_error(error, MCPSignInRequiredError) is None:
-                raise
-            self._needs_sign_in = True
-
-        return self
-
-    async def __aexit__(self, *args: object) -> bool | None:
-        if self._needs_sign_in:
-            return None
-
-        return await self.wrapped.__aexit__(*args)
-
-    async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
-        if not self._needs_sign_in:
-            return await self.wrapped.get_tools(ctx)
-        if not self._reported:
-            self._reported = True
-            await ctx.emit(_MCPSignInRequired(server_id=self.server_id))
-
-        return {}
 
 
 class _MCPConnection:
@@ -142,10 +101,10 @@ class _MCPConnection:
             async with self.toolset:
                 return await request() if self.toolset.capabilities.resources else empty
         except Exception as error:
-            sign_in = find_chained_error(error, MCPSignInRequiredError)
-            if sign_in is None:
+            failure = find_connection_error(error, server_id=self._server_id)
+            if failure is None:
                 raise
-            raise sign_in from None
+            raise failure from None
 
 
 def _build_mcp_toolset(source: MCPServerCapability[Any]) -> MCPToolset[Any]:

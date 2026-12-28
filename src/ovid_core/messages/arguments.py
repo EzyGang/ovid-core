@@ -10,6 +10,6 @@ def cut_strings(value: JsonValue, *, max_chars: int, redact: Callable[[str], str
     if isinstance(value, list):
         return [cut_strings(item, max_chars=max_chars, redact=redact) for item in value]
     if isinstance(value, dict):
-        return {key: cut_strings(item, max_chars=max_chars, redact=redact) for key, item in value.items()}
+        return {redact(key): cut_strings(item, max_chars=max_chars, redact=redact) for key, item in value.items()}
 
     return value

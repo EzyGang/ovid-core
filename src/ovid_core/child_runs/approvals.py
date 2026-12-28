@@ -56,6 +56,7 @@ def build_child_approval(
             tool_name=call.tool_name,
             arguments=call.arguments,
             reason=call.approval.reason if call.approval is not None else None,
+            metadata=call.metadata,
         )
         for call in requests.calls
     )

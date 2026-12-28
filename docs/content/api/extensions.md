@@ -159,11 +159,13 @@ Frozen dataclass with:
 - `approval_metadata: JsonValue = None`
 - `events: ToolEventSink | None = None`
 - `script_call: bool = False`
+- `redactor: SecretRedactor = SecretRedactor()`
 
 `approved` is `True` when the application approved this call with `ToolCallApproved` or a Pydantic AI capability approved it.
 `approval_metadata` holds the metadata that a Pydantic AI capability supplies with an approval.
 An Ovid resume supplies no approval metadata, so the value is `None`.
 `script_call` is `True` when a `run_code` script made the call.
+`redactor` holds the known secret values of the agent. Use it in a tool that cuts a text or writes a file, because the adapter can redact only the complete result. [Secret redaction](agents.md#secret-redaction) describes it.
 
 The context has two async methods that send events into the stream of the run:
 
@@ -350,6 +352,7 @@ A truncated text ends with `... [truncated]`, and the limit includes this marker
 
 **Security:** The exception text goes to the model provider and into the stored conversation history.
 Do not put credentials, tokens, or other secret values in an exception that a tool raises.
+`AgentDefinition.redactor` removes only the values that it knows.
 The text of an unexpected exception can contain file paths or request data.
 
 These conditions always stop the run, because the model cannot correct them:
@@ -1521,6 +1524,30 @@ Missing resolver support raises `CredentialError`.
 - `hidden`: the agent gets no tools of the server. `inspect_mcp_server` still connects to the server.
 
 A settings value with the removed `defer_loading` field fails validation. The error names `exposure`.
+
+### Unavailable servers
+
+A server that does not start does not stop a run. The run starts without the tools of that server, for each exposure.
+The run emits one `CapabilityEvent` with `event='ovid.mcp_server_unavailable'`, `capability_id=<server id>` and `payload={'server_id': <server id>, 'reason': <reason>}`.
+The next run tries to connect again.
+
+| `reason` | Cause |
+| --- | --- |
+| `the connection closed` | The server process ended. |
+| `the server did not answer in time` | The server did not complete the MCP handshake in 5 seconds. |
+| `the command or its working folder does not exist` | The settings name a wrong `command` or `cwd`. |
+| `the command is not executable` | The operating system refused the command. |
+| `the connection failed` | The network address does not answer. |
+| `the server gave an error at the start` | The server answered with an error, for example an HTTP status 500. |
+
+The reason contains only these fixed words. It never contains a command argument, an environment value, a URL, a header or a text of the server.
+
+When the connection ends during a run, the run continues.
+Each later call of a tool of that server gives the model a failed result, for example `MCP server files is not available: the connection closed.`
+The resource tools return the same text. `inspect_mcp_server` raises `AgentConstructionError` with the reason.
+
+A child run also continues without the server. The parent stream does not contain this event of a child, so only the parent run reports the server.
+An application that must not run without a server has to check for the event.
 
 ### OAuth sign-in
 
