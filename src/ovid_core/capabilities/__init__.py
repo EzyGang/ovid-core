@@ -10,6 +10,7 @@ from ovid_core.capabilities.deferred import DeferredToolAnswerCapability as Defe
 from ovid_core.capabilities.deferred import DeferredToolAnswerer as DeferredToolAnswerer
 from ovid_core.capabilities.history import HistoryProcessorCapability as HistoryProcessorCapability
 from ovid_core.capabilities.history import MessageHistoryProcessor as MessageHistoryProcessor
+from ovid_core.capabilities.instructions import PerRunInstructions as PerRunInstructions
 from ovid_core.capabilities.integrations import (
     AnthropicCompactionCapabilityConfig as AnthropicCompactionCapabilityConfig,
 )

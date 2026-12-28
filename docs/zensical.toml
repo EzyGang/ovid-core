@@ -31,6 +31,8 @@ nav = [
     { "Warm indexed FFF search" = "native/fff.md" },
     { "AST search and rewrites" = "native/ast.md" },
     { "File and program discovery" = "native/discovery.md" },
+    { "Project rules and Git facts" = "native/project.md" },
+    { "Questions about images" = "native/images.md" },
     { "Workspace snapshots and undo" = "native/snapshots.md" },
     { "Write your own capability" = "native/extend.md" },
   ] },

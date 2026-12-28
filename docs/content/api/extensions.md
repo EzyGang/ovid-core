@@ -636,6 +636,7 @@ An instruction source that returns `None` or an empty string adds no text to tha
 A model-settings source that returns `None` adds no settings to that request.
 A model-settings source must be synchronous.
 The adapter calls a synchronous source on the event loop, so keep it fast and free of blocking I/O.
+`PerRunInstructions` wraps an instruction source and calls it once for each run, as [Keep one text for each run](../guides/extend-an-agent.md#keep-one-text-for-each-run) shows.
 
 A source that raises an exception stops the run.
 The run fails with the normalized `AgentRunError('Agent run failed')`, and a server commits the partial transcript.

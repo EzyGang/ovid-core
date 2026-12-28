@@ -195,7 +195,7 @@ Tool calls made before the failure:
 - grep: failed
 ```
 
-The parentheses contain the `changed_paths` of the call. A script that fails or stops leaves the changes that it already made. Ovid Core does not undo them.
+The parentheses contain the `changed_paths` of the call. A script that fails or stops leaves the changes that it already made. Ovid Core does not undo them. The metadata of the failed result has the key `changed_paths` with all files that the script changed.
 
 After a time limit, a memory limit or a tool call limit, the sandbox text lists the started calls itself. Ovid Core then adds only the calls that changed files, under the title `Files changed before the failure:`.
 

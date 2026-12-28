@@ -183,9 +183,36 @@ Follow these rules:
 
 - Put volatile text last. Put the capability with dynamic sources after stable capabilities, and put each source after the static strings of its capability.
 - Prefer values that stay the same during a run, such as the date or the working directory, over values that change on each step.
+- Put a source whose text can change during a run in `PerRunInstructions`, as the next section shows.
 - For text that changes during a run, use a Pydantic AI passthrough capability whose instruction function returns `InstructionPart(name=..., on_change='append')`. Pydantic AI then adds the change after the cached prompt and does not rewrite it.
 - Add `wrap_pydantic_ai_capability(WarnOnCacheBusts())` from `pydantic_ai_harness.warn_on_cache_busts` to get a warning when the cached prefix becomes shorter between requests.
 - Read the `ovid.prompt_prefix_changed` capability events of a run. Each event names the first piece of a request that differs from the previous request. See [Prompt prefix change log](../api/extensions.md#prompt-prefix-change-log).
+
+### Keep one text for each run
+
+`PerRunInstructions` calls its source at the first request of a run, and gives the same text to all later requests of that run.
+The next run gets a new text:
+
+```python
+from datetime import datetime
+
+from ovid_core.capabilities import PerRunInstructions
+from ovid_core.runtime.context import RunContext
+
+
+def describe_time(_context: RunContext[AppDeps]) -> str:
+    return f'This run started at {datetime.now().astimezone().isoformat(timespec="minutes")}.'
+
+
+instructions = ('You are a coding agent.', PerRunInstructions(describe_time))
+```
+
+Use it for a fact that changes during a run, or for a source that reads files or starts a program.
+The source can be synchronous or asynchronous, and it can return `None`.
+
+One instance can serve concurrent runs of several conversations.
+It keeps the texts of the `max_runs` runs that asked last, and the default is 32.
+Set a higher value when more runs are active at the same time, because an active run without a kept text calls the source again.
 
 ## Add explicit Relay messaging
 For complete setup, automatic delivery, delegation, custom descriptions, and alternative connections, see

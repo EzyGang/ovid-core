@@ -76,6 +76,29 @@ No grammar goes to the model.
 The Hashline grammar is kept only in `ToolDefinition.metadata['ovid_grammar']`, and no provider adapter reads it.
 Each model step captures the schema, grammar, description, and source rendering.
 
+## Give an agent read access only
+
+`WorkspaceFileReadsCapability` registers the `file` scheme handler and nothing else.
+Use it for an agent that must not change a file, for example a child agent that answers questions about the code:
+
+```python
+from ovid_core.read import ReadCapability
+from ovid_native.files import WorkspaceFileReadsCapability
+from ovid_native.search import SearchCapability
+
+
+capabilities = (ReadCapability(), WorkspaceFileReadsCapability(), SearchCapability())
+```
+
+It is a class of its own and not an option of `WorkspaceFilesCapability`.
+Thus no wrong argument, also not in a configuration file, can add a tool that writes.
+Its ID and its serialization name are `ovid_native.file_reads`.
+Do not add both capabilities to one agent, because both register the `file` scheme.
+
+The capability limits only the file tools.
+A shell tool or another tool of the same agent can still change files.
+The `read` tool can read each file that the user account can read, also outside the workspace root.
+
 ## Read and observe source
 
 ```python
@@ -444,6 +467,50 @@ An approval rule needs the paths of a call before the call runs.
 It returns each path that the call can create, change, move or delete, as the call spells it.
 The result can have paths of a call that the tool rejects, but it never omits a path that the tool writes.
 `None` means that the call does not show its paths, so a rule must not treat it as a call without paths.
+
+### List the files of a conversation
+
+A summary of a long conversation can lose the names of the files.
+`collect_file_use(messages)` finds them again in the tool calls and their results:
+
+```python
+from ovid_core.compaction import CompactionCapability
+from ovid_native.files.file_use import collect_file_use
+
+
+use = collect_file_use(result.messages)
+print(use.read_paths, use.changed_paths, use.resource_urls)
+
+compaction = CompactionCapability(
+    id='compaction',
+    trigger_ratio=0.8,
+    summary_augmenters=(lambda messages: collect_file_use(messages).render(),),
+)
+```
+
+`FileUse` has three sorted tuples:
+
+- `read_paths` contains the files and folders that a read tool returned.
+- `changed_paths` contains the files that a tool created, changed, moved or deleted. A move gives both paths.
+- `resource_urls` contains the other resources that a read tool returned, for example `https://example.com`.
+
+`render()` returns the lists as text for a model, with the tags `<read-files>`, `<read-resources>`, and `<modified-files>`.
+A file that the agent read and changed is only in the last list.
+
+Two arguments name the tools, as the model sees them.
+Set them when you use `wire_names`, or when your own tool takes the same arguments:
+
+| Argument | Default |
+| --- | --- |
+| `read_tools` | `read` |
+| `change_tools` | `write`, `edit`, `ast_edit_apply` |
+
+These rules apply:
+
+- A failed call does not count. A call without a result counts with the paths of its arguments, because it can have changed the file.
+- Each tool can report its changes as a list of paths in the metadata key `changed_paths`. The function finds them for every tool name.
+- The changes of a [`run_code` script](../guides/code-mode.md) count, also when the script failed later. Files that only a script read are not in `read_paths`, because the model did not see them.
+- The function cannot know the files that a shell command changed.
 
 ## Change mode and policy live
 

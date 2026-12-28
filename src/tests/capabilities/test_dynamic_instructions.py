@@ -9,10 +9,11 @@ from ovid_core.capabilities import (
     CapabilityContributions,
     CapabilityModelSettings,
     InstructionSource,
+    PerRunInstructions,
 )
 from ovid_core.errors import AgentRunError
 from ovid_core.routing import ModelRef
-from ovid_core.runtime import RunContext
+from ovid_core.runtime import ConversationId, RunContext, RunId
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import SafeTool
@@ -126,6 +127,37 @@ async def test_prepared_definition_accepts_static_and_dynamic_instructions() -> 
     requests = await _run(instructions=('Replaced.',), prepared_instructions=('Rendered.', _get_later_instruction))
 
     assert [text for text, _ in requests] == ['Rendered.', 'Rendered.\n\nReport now.']
+
+
+@pytest.mark.parametrize('text', ('counted', None))
+async def test_per_run_instructions_give_one_text_to_all_requests_of_a_run(text: str | None) -> None:
+    calls: list[RunId] = []
+
+    async def count_calls(ctx: RunContext[AgentDependencies]) -> str | None:
+        calls.append(ctx.run_id)
+        return text and f'{text} {len(calls)}'
+
+    source = PerRunInstructions(count_calls)
+
+    first = await _run(instructions=('Agent.', source))
+    second = await _run(instructions=('Agent.', source))
+
+    assert len(calls) == len(set(calls)) == 2
+    assert [found for found, _ in (*first, *second)] == (
+        ['Agent.'] * 4 if text is None else ['Agent.\n\ncounted 1'] * 2 + ['Agent.\n\ncounted 2'] * 2
+    )
+
+
+async def test_per_run_instructions_keep_the_text_of_an_active_run_and_forget_an_old_one() -> None:
+    texts = iter(range(10))
+    source = PerRunInstructions[None](lambda _: str(next(texts)), max_runs=2)
+    active, old, new = (
+        RunContext(deps=None, run_id=RunId.new(), conversation_id=ConversationId.new()) for _ in range(3)
+    )
+
+    answers = [await source(context) for context in (active, old, active, new, active, old)]
+
+    assert answers == ['0', '1', '0', '2', '0', '3']
 
 
 async def test_failing_instruction_source_ends_run_with_normalized_error() -> None:

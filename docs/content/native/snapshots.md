@@ -50,11 +50,7 @@ async def run_and_undo(factory: AgentFactory, definition: AgentDefinition[None, 
     finally:
         await hook.finish_run(conversation_id, run_id)
 
-    snapshots = {item.stage: item.snapshot_id for item in records}
-    if 'before' not in snapshots:
-        return
-
-    plan = await plan_undo(store, root=root, runs=((snapshots['before'], snapshots.get('after')),))
+    plan = await plan_undo(store, root=root, snapshots=records)
     if plan.snapshot_id is not None and not plan.conflicts:
         await store.restore(root, plan.snapshot_id, plan.paths)
 ```
@@ -88,12 +84,13 @@ Without an available store, the runs continue without snapshots.
 
 ## Plan an undo
 
-`plan_undo(store, root=..., runs=...)` changes no files.
-Each item of `runs` is the `before` snapshot ID and the last `after` snapshot ID of one run, or `None` without an `after` snapshot.
-Give the runs in start order.
+`plan_undo(store, root=..., snapshots=...)` changes no files.
+Give it the `RunSnapshot` records of the runs to undo, in the order in which the hook recorded them.
+The function finds the first and the last snapshot of each run.
+To undo the last run only, pass the records with its `run_id`.
 The result has these fields:
 
-- `snapshot_id` is the `before` snapshot of the first run. It is `None` when `runs` is empty.
+- `snapshot_id` is the first snapshot of the first run. It is `None` when `snapshots` is empty.
 - `paths` contains the paths that the runs changed. A file that the user changed between two runs is not in `paths`.
 - `conflicts` contains each of these paths that changed after the last run.
 

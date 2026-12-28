@@ -7,7 +7,7 @@ from typing import Any, cast
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering, ToolSearch, ValidatedToolArgs
 from pydantic_ai.exceptions import ToolFailedError, ToolRetryError
-from pydantic_ai.messages import ToolCallPart, ToolReturn
+from pydantic_ai.messages import ToolCallPart, ToolReturn, ToolReturnPart
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset
 
@@ -74,15 +74,23 @@ class CodeModeAdapter[Deps](AbstractCapability[Deps]):
         try:
             result = cast(ToolReturn[Any], await handler(args))
         except ToolRetryError as error:
-            retry = error.tool_retry
-            calls = self._calls.pop(call.tool_call_id, {})
-            raise ToolRetryError(replace(retry, content=describe_failure(str(retry.content), calls))) from error
+            assert isinstance(error.tool_retry, ToolReturnPart)
+            raise ToolRetryError(self._describe_calls(error.tool_retry)) from error
         except ToolFailedError as error:
-            failed = error.tool_failed
-            calls = self._calls.pop(call.tool_call_id, {})
-            raise ToolFailedError(replace(failed, content=describe_failure(str(failed.content), calls))) from error
+            raise ToolFailedError(self._describe_calls(error.tool_failed)) from error
         finally:
             current_code_parent.reset(token)
 
         records = [record.model_dump(mode='json') for record in self._calls.pop(call.tool_call_id, {}).values()]
         return replace(result, metadata={'ovid_code_calls': records})
+
+    def _describe_calls(self, failed: ToolReturnPart) -> ToolReturnPart:
+        """Report the files that the script changed before it failed, because these changes stay."""
+        calls = self._calls.pop(failed.tool_call_id, {})
+        changed = dict.fromkeys(path for call in calls.values() for path in call.changed_paths)
+
+        return replace(
+            failed,
+            content=describe_failure(str(failed.content), calls),
+            metadata={'changed_paths': [*changed]} if changed else None,
+        )
