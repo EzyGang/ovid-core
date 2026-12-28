@@ -121,7 +121,7 @@ async def test_messages_before_and_during_an_approval_arrive_after_the_answer(mo
     sent.set()
     await wait_for_event(events, 'child_run.deferred')
     await run_parent(agent, store, conversation_id)
-    service.answer(child_id, approved=True)
+    service.answer(conversation_id, child_id, approved=True)
     await wait_for_event(events, 'child_run.report_queued')
 
     early, late = _get_message_id(parent, 's1'), _get_message_id(parent, 's2')
@@ -189,7 +189,7 @@ async def test_the_report_of_a_cancelled_child_counts_the_messages_that_it_did_n
     await run_parent(agent, store, conversation_id)
     await (wait_for_event(events, 'child_run.deferred') if waits_for_approval else child.stalled.wait())
     await run_parent(agent, store, conversation_id)
-    await service.cancel(child_id)
+    await service.cancel(conversation_id, child_id)
 
     report.assert_awaited_once_with(
         conversation_id,

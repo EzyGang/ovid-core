@@ -3,7 +3,13 @@ import asyncio
 import pytest
 from pytest_mock import MockerFixture
 
-from ovid_core.child_runs import BackgroundChildFinished, ChildRunMetadata, ChildRunProgress, ChildRunStarted
+from ovid_core.child_runs import (
+    BackgroundChildError,
+    BackgroundChildFinished,
+    ChildRunMetadata,
+    ChildRunProgress,
+    ChildRunStarted,
+)
 from ovid_core.runtime import ConversationId
 from ovid_core.server import ServerEventHub
 from tests.child_runs.child_helpers import (
@@ -119,7 +125,7 @@ async def test_status_collect_and_cancel_tools_see_only_the_children_of_the_conv
     assert f'Unknown background tasks: other. Use one of: {child_id}' in str(second['c3'].content)
     assert third['c4'].content == f'Cancelled background task {child_id}.'
     assert str(fourth['c5'].content).startswith(f'{child_id} explore cancelled, ')
-    assert await service.cancel(ConversationId.new()) is False
+    assert await service.cancel(conversation_id, ConversationId.new()) is False
 
 
 async def test_a_start_above_max_background_or_after_close_gets_a_tool_failure(mocker: MockerFixture) -> None:
@@ -156,7 +162,9 @@ async def test_a_single_cancel_of_the_parent_run_leaves_the_background_child_run
     with pytest.raises(asyncio.CancelledError):
         await running
 
+    with pytest.raises(BackgroundChildError, match='Unknown background task'):
+        await service.cancel(ConversationId.new(), child_id)
     assert service.is_active(child_id)
-    assert await service.cancel(child_id) is True
+    assert await service.cancel(conversation_id, child_id) is True
     assert not service.is_active(child_id)
     assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['cancelled']

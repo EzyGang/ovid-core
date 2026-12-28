@@ -1572,6 +1572,12 @@ The run emits one `CapabilityEvent` with `event='ovid.mcp_sign_in_required'`, `c
 - `poll()` returns `None` until the sign-in ends. Then it returns a `completed` or `failed` interaction.
 - `cancel()` stops the sign-in and closes the callback server.
 
+`ovid_core.mcp.sign_in.MCPSignInService(token_stores=..., credential_resolver=...)` keeps one of these sessions for each server ID.
+Its methods are `start(server)`, `poll(session_id)`, `submit(session_id, value)`, `cancel(session_id)` and `sign_out(server)`.
+`token_stores` has the type of `mcp_token_stores`, so pass the same function to both.
+`sign_out` cancels the open session of the server and deletes its tokens.
+[`build_mcp_commands`](server.md#command-sets) gives a stdio client these operations.
+
 The MCP SDK does the discovery (RFC 9728 and RFC 8414), the dynamic client registration, PKCE with S256 and the `state` check.
 Error text, events and logs of Ovid never contain a token, a code or a verifier.
 

@@ -366,12 +366,22 @@ class DependenciesFactory[Deps](Protocol):
         self,
         context: RequestContext,
         authorization: AuthorizationResult,
+        /,
     ) -> Deps: ...
 ```
+
+Both callbacks get their arguments by position, so you can select the names of the parameters.
 
 `AuthorizationResult(allowed, principal=None)` is immutable.
 
 Agent transports pass the agent ID as `resource_id`. Stdio commands pass `command:<id>`.
+The callback does not get the prompt of a run, the conversation ID, or the arguments of a command.
+
+`allow_parent_process` is a ready-made `AuthorizationCallback` for the stdio server of one local user:
+
+- It allows each request on stdin with the principal `parent-process`, and checks nothing else.
+- It refuses each HTTP request.
+- Do not use it when the parent process forwards requests of other users, because each of them gets all rights of the server.
 
 The server constructs dependencies only after successful authorization.
 
@@ -386,6 +396,8 @@ The server constructs dependencies only after successful authorization.
 ### Registrations
 
 `AgentRegistration` and `CommandRegistration` are immutable dataclasses.
+`AgentRegistration.dependencies` is `None` by default, and each run then gets `None` as its dependencies.
+An agent that `AgentFactory` built with a `deps_type` other than `type(None)` needs a factory. Without it, the registration raises `ValueError`.
 `CommandRegistration.concurrent` is `False` by default. The [stdio server](#stdio-server) starts a command with `concurrent=True` at once.
 `AgentRegistration.session_hooks` and `AgentRegistration.session_services` configure [session hooks](sessions.md#server-sessions).
 
@@ -406,22 +418,7 @@ Supply the application's `authorize` callback.
 ```python
 from ovid_core.agents import AgentDefinition
 from ovid_core.routing import ModelRef
-from ovid_core.server import (
-    AgentRegistration,
-    AgentRegistry,
-    AuthorizationResult,
-    RequestContext,
-    create_agent_app,
-    create_stdio_server,
-)
-
-
-async def dependencies(
-    context: RequestContext,
-    authorization: AuthorizationResult,
-) -> None:
-    return None
-
+from ovid_core.server import AgentRegistration, AgentRegistry, create_agent_app, create_stdio_server
 
 registry = AgentRegistry()
 app = create_agent_app(agents=registry, authorize=authorize)
@@ -435,12 +432,7 @@ agent = await factory.build(
         instructions=('Answer writing requests concisely.',),
     )
 )
-registration = AgentRegistration(
-    id='writer',
-    description='Answer writing requests.',
-    agent=agent,
-    dependencies=dependencies,
-)
+registration = AgentRegistration(id='writer', description='Answer writing requests.', agent=agent)
 registry.register((registration,))
 ```
 
@@ -603,6 +595,109 @@ Invalid arguments give `invalid_request`.
 
 A failed application command reports `command_failed`.
 The message is the text of the error when the command raised an `AgentRunError`, and `Command execution failed` for each other error.
+These errors keep their own codes: a `CredentialError` gives `credential_error` or `authentication_error`, and a deadline gives `timeout`.
+
+### Command helpers
+
+Import these names from `ovid_core.server`:
+
+| Name | Effect |
+| --- | --- |
+| `register_command(command_id=, description=, handler=, timeout_seconds=300, concurrent=False)` | Return a `CommandRegistration`. The handler returns a Pydantic model, and the client gets it as JSON. |
+| `build_command_handler(arguments_type, operation)` | Validate the arguments, and call `operation` with them |
+| `validate_command_arguments(arguments_type)` | A decorator for a handler that also needs the `RequestContext` and the `AuthorizationResult` |
+| `wrap_contextless_command(callback)` | Make a handler from an async function that needs nothing of the request |
+| `ConversationArguments` | A base model with `conversation_id` |
+| `CancelArguments[Id]` | A `conversation_id` with either `id` or `all: true` |
+
+```python
+class RenameArguments(ConversationArguments):
+    title: str
+
+
+async def rename(arguments: RenameArguments) -> RenameArguments:
+    await titles.save(arguments.conversation_id, arguments.title)
+
+    return arguments
+
+
+rename_command = register_command(
+    command_id='rename', description='Rename a conversation', handler=build_command_handler(RenameArguments, rename)
+)
+```
+
+- `timeout_seconds` and `ServerConfig.request_timeout_seconds` both limit the command. With `None`, only the limit of the server applies.
+- Arguments that are not valid give `command_failed`.
+
+### Command sets
+
+Core has builders for three sets of commands. Pass their results to `commands`:
+
+```python
+server = create_stdio_server(
+    agents=registrations,
+    authorize=allow_parent_process,
+    commands=(
+        *build_authentication_commands(service),
+        *build_task_commands(background, redactor),
+        *build_mcp_commands(
+            load_servers=load_servers, token_stores=token_stores, credential_resolver=EnvironmentCredentialResolver()
+        ),
+    ),
+)
+```
+
+These commands exist only on the stdio server. The native HTTP server and the AG-UI app have no commands.
+The authorization callback gets `command:<id>`, and not the arguments of the command.
+It cannot decide about one conversation, one provider or one MCP server, so use the command sets only for one local user.
+[Serve a local application](../guides/serve-a-local-application.md) shows a complete server.
+
+`build_authentication_commands(service)` takes an [`AuthenticationService`](credentials.md#sign-in-sessions):
+
+| Command ID | Arguments | Result |
+| --- | --- | --- |
+| `auth-status` | None | `AuthenticationStatus` |
+| `auth-start` | `provider`, `flow` | `AuthenticationSessionStarted` |
+| `auth-poll` | `session_id` | `AuthenticationSessionUpdate` |
+| `auth-submit` | `session_id`, `value` | `AuthenticationSessionUpdate` |
+| `auth-cancel` | `session_id` | `status: AuthenticationStatus` |
+| `auth-disconnect` | `provider` | `status: AuthenticationStatus` |
+
+`build_task_commands(background, redactor)` takes the [`BackgroundChildRuns`](child_runs.md#service) of the application, or `None` for a server without background tasks:
+
+| Command ID | Arguments | Result |
+| --- | --- | --- |
+| `tasks-list` | `conversation_id` | `tasks`, one item for each background task, with its state, its usage and its output |
+| `task-cancel` | `conversation_id`, and `id` or `all: true` | `cancelled`, the number of cancelled tasks |
+| `task-answer` | `conversation_id`, `id`, `approved` | `id`, `approved` |
+
+- These commands are concurrent, so they work while a run of the conversation is active.
+- The redactor removes the known secrets from the title, the prompt and the output of each task.
+- A task of another conversation, and a second answer to the same calls, give `command_failed`.
+
+`build_mcp_commands` takes these arguments:
+
+| Argument | Use |
+| --- | --- |
+| `load_servers` | An async function that returns the `MCPServerConfig` values. Each command calls it again. |
+| `token_stores` | A function that returns the token store of a server, as `AgentFactory(mcp_token_stores=...)` |
+| `credential_resolver` | Resolves the credential references of the servers |
+| `describe_sign_in` | A function that gets a server ID and returns the text for a server that needs sign-in |
+| `probe_timeout_seconds` | The limit for the test of one server. The default is 15 seconds. |
+
+| Command ID | Arguments | Result |
+| --- | --- | --- |
+| `mcp-list` | None | `servers`, without a connection to them |
+| `mcp-status` | None | `servers`, each with its `state`, its `tools` and its `error` |
+| `mcp-debug` | `server_id` | The status of one server |
+| `mcp-login-start` | `server_id` | `AuthenticationSessionStarted` |
+| `mcp-login-poll` | `session_id` | `AuthenticationSessionUpdate` |
+| `mcp-login-submit` | `session_id`, `value` | `AuthenticationSessionUpdate` |
+| `mcp-login-cancel` | `session_id` | The server |
+| `mcp-logout` | `server_id` | The server |
+
+The `state` is `connected`, `failed` or `needs_sign_in`.
+The `target` of a server is its command, or its host and port. It contains no argument, path or query.
 
 ### Server event hub
 

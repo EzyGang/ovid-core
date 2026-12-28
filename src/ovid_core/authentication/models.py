@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 from ovid_core.models import BaseModel, UUIDRootModel
 
@@ -96,3 +96,24 @@ class AuthenticationSessionStarted(BaseModel):
 
 class AuthenticationSessionUpdate(BaseModel):
     interaction: AuthenticationInteraction | None = None
+
+
+class StartAuthenticationRequest(BaseModel):
+    provider: str = Field(min_length=1)
+    flow: str = Field(min_length=1)
+
+
+class AuthenticationSessionRequest(BaseModel):
+    session_id: AuthenticationSessionId
+
+
+class SubmitAuthenticationRequest(AuthenticationSessionRequest):
+    value: SecretStr
+
+
+class ProviderRequest(BaseModel):
+    provider: str = Field(min_length=1)
+
+
+class AuthenticationResult(BaseModel):
+    status: AuthenticationStatus

@@ -140,6 +140,7 @@ class AgentFactory:
             diagnostics=build_diagnostics(definition, prepared._resolved, prepared.context),
             runtime_resolver=lambda selector: self._build_runtime_for_model(definition, selector),
             redactor=definition.redactor,
+            deps_type=definition.deps_type,
         )
 
     async def build[Deps, Output](

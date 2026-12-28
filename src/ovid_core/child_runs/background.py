@@ -190,9 +190,9 @@ class BackgroundChildRuns:
 
         return [self._children.get(key) or recovered[key] for key in dict.fromkeys((*recovered, *started))]
 
-    async def cancel(self, child_conversation_id: ConversationId) -> bool:
+    async def cancel(self, parent_conversation_id: ConversationId, child_conversation_id: ConversationId) -> bool:
         """Only a child of this process can be cancelled."""
-        child = self._children.get(child_conversation_id)
+        child = self._find_child(parent_conversation_id, child_conversation_id)
 
         return child is not None and await self._cancel((child,)) == 1
 
@@ -226,12 +226,22 @@ class BackgroundChildRuns:
 
         return len(tasks)
 
-    def answer(self, child_conversation_id: ConversationId, *, approved: bool) -> None:
-        child = self._children.get(child_conversation_id)
-        if child is None or child.answer is None:
+    def answer(
+        self, parent_conversation_id: ConversationId, child_conversation_id: ConversationId, *, approved: bool
+    ) -> None:
+        child = self._find_child(parent_conversation_id, child_conversation_id)
+        # The child takes the answer in a later step of the event loop, so a second answer can find the first one.
+        if child is None or child.answer is None or child.answer.done():
             raise BackgroundChildError(f'Background task {child_conversation_id} does not wait for an answer')
 
         child.answer.set_result(approved)
+
+    def _find_child(self, parent: ConversationId, child_conversation_id: ConversationId) -> BackgroundChild[Any] | None:
+        child = self._children.get(child_conversation_id)
+        if child is not None and child.parent_conversation_id != parent:
+            raise BackgroundChildError(f'Unknown background task {child_conversation_id}')
+
+        return child
 
     async def aclose(self) -> None:
         """Partial commits of the cancelled children get only the grace time."""

@@ -133,7 +133,7 @@ async def test_a_stop_ends_a_child_that_waits_for_an_answer(mocker: MockerFixtur
     await run_parent(agent, store, conversation_id)
     await waiting.wait()
     async with asyncio.timeout(5):
-        await (service.cancel(child_id) if stop == 'cancel' else service.aclose())
+        await (service.cancel(conversation_id, child_id) if stop == 'cancel' else service.aclose())
 
     assert [record.state for record in await service.list_records(conversation_id)] == ['cancelled']
     assert [run.outcome for run in (await store.load_journal(child_id)).runs] == ['cancelled']

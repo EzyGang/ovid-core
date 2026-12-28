@@ -55,3 +55,5 @@ from ovid_core.authentication.providers import (
 from ovid_core.authentication.providers import create_default_provider_registry as create_default_provider_registry
 from ovid_core.authentication.registry import ProviderDefinition as ProviderDefinition
 from ovid_core.authentication.registry import ProviderRegistry as ProviderRegistry
+from ovid_core.authentication.service import AuthenticationService as AuthenticationService
+from ovid_core.authentication.sessions import SignInSessions as SignInSessions

@@ -71,7 +71,7 @@ async def test_the_wait_for_a_profile_ends_after_a_child_that_waited_for_an_appr
         async with asyncio.timeout(0):
             await service.wait_for_profiles(profiles)
     waiting = asyncio.create_task(service.wait_for_profiles(profiles))
-    service.answer(child_id, approved=True)
+    service.answer(conversation_id, child_id, approved=True)
     await waiting
 
     assert [record.state for record in await service.list_records(conversation_id)] == ['completed']

@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 from pydantic import JsonValue
 
@@ -23,11 +23,18 @@ class ScriptedModel:
     A tool call without an ID gets `call-1`, `call-2` and so on, in the order of all tool calls of this model.
 
     Pass the instance as the `model_factory` of an `AgentFactory`. It then answers for each configured model.
+    `models` gives a model ID of the configuration its own scripted model, for example the model of a child agent.
     `requests`, `visible_tools` and `instructions` have one item for each model request.
     A request without a step raises `AgentRunError`.
     """
 
-    def __init__(self, *steps: ModelStep, context_window: int | None = None) -> None:
+    def __init__(
+        self,
+        *steps: ModelStep,
+        context_window: int | None = None,
+        models: Mapping[str, ScriptedModel] | None = None,
+    ) -> None:
+        self._models = models or {}
         self._steps = iter(steps)
         self._context_window = context_window
         self._tool_calls = 0
@@ -36,6 +43,9 @@ class ScriptedModel:
         self.instructions: list[str | None] = []
 
     async def build(self, *, model_id: str, config: ModelConfig) -> ModelHandle:
+        if model_id in self._models:
+            return await self._models[model_id].build(model_id=model_id, config=config)
+
         return ModelHandle(
             model_id=model_id,
             model_name=config.model,

@@ -191,7 +191,7 @@ class _AgentServerRuntime:
 
                 yield _AgentServerSession(
                     agent=registration.agent,
-                    deps=await registration.dependencies(context, authorization),
+                    deps=await registration.build_dependencies(context, authorization),
                     messages=messages,
                     conversation_id=conversation_id,
                     deadline=deadline,

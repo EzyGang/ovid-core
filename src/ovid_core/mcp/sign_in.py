@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from urllib.parse import parse_qs, urlsplit
 
 from fastmcp import Client
@@ -8,8 +9,15 @@ from mcp.shared.auth import AuthorizationCodeResult
 from pydantic import SecretStr
 
 from ovid_core.authentication.contracts import AuthenticationFlowSession
-from ovid_core.authentication.models import AuthenticationInteraction, BrowserAuthorizationAuthenticationInteraction
+from ovid_core.authentication.models import (
+    AuthenticationInteraction,
+    AuthenticationSessionId,
+    AuthenticationSessionStarted,
+    AuthenticationSessionUpdate,
+    BrowserAuthorizationAuthenticationInteraction,
+)
 from ovid_core.authentication.oauth import get_finished_interaction, get_task_interaction
+from ovid_core.authentication.sessions import SignInSessions
 from ovid_core.credentials.resolvers import CredentialResolver
 from ovid_core.errors import AuthenticationError
 from ovid_core.mcp.capability import resolve_credentials
@@ -18,6 +26,9 @@ from ovid_core.mcp.oauth import MCPOAuthRecord, MCPTokenStorage, build_client_me
 from ovid_core.oauth.callback import CodeSubmission, LoopbackCallbackServer
 from ovid_core.oauth.errors import OAuthErrors
 from ovid_core.oauth.store import TokenStore
+
+
+type MCPTokenStoreFactory = Callable[[MCPServerConfig], TokenStore[MCPOAuthRecord]]
 
 
 class _MCPSignInSession:
@@ -146,3 +157,31 @@ def create_mcp_sign_in_session(
         raise AuthenticationError(f'MCP server {config.id} does not use OAuth sign-in')
 
     return _MCPSignInSession(server_id=config.id, transport=transport, store=store, resolver=resolver)
+
+
+class MCPSignInService:
+    """Sign a user in to MCP servers, with one active sign-in session for each server ID."""
+
+    def __init__(self, *, token_stores: MCPTokenStoreFactory, credential_resolver: CredentialResolver) -> None:
+        self._token_stores = token_stores
+        self._resolver = credential_resolver
+        self._sessions = SignInSessions()
+
+    async def start(self, server: MCPServerConfig) -> AuthenticationSessionStarted:
+        session = create_mcp_sign_in_session(server, self._token_stores(server), resolver=self._resolver)
+        return await self._sessions.start(server.id, session)
+
+    async def poll(self, session_id: AuthenticationSessionId) -> AuthenticationSessionUpdate:
+        return await self._sessions.poll(session_id)
+
+    async def submit(self, session_id: AuthenticationSessionId, value: SecretStr) -> AuthenticationSessionUpdate:
+        return await self._sessions.submit(session_id, value)
+
+    async def cancel(self, session_id: AuthenticationSessionId) -> str:
+        """Cancel the session and return the ID of its server."""
+        return await self._sessions.cancel(session_id)
+
+    async def sign_out(self, server: MCPServerConfig) -> None:
+        store = self._token_stores(server)
+        await self._sessions.cancel_owner(server.id)
+        await store.delete()

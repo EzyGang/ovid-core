@@ -20,6 +20,7 @@ nav = [
     { "Track phased work with Todo" = "guides/use-todos.md" },
     { "Run tools from code" = "guides/code-mode.md" },
     { "Embed and expose agents" = "guides/embed-agents.md" },
+    { "Serve a local application" = "guides/serve-a-local-application.md" },
     { "Observe agents" = "guides/observability.md" },
     { "Test an agent" = "guides/test-an-agent.md" },
   ] },
