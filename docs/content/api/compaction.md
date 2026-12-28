@@ -77,6 +77,7 @@ Use it when the application must control the prompt text, the output limit, the 
 
 `serialize_conversation(messages)` returns the messages as text for the prompt.
 A placeholder with the media type replaces each image and each other file, so the prompt contains no file data.
+The text keeps the first 2,000 characters of each tool result, and it leaves out the thinking of the model.
 
 ```python
 from ovid_core.compaction import (
@@ -110,7 +111,8 @@ compaction = CompactionCapability[None](
 This mode has these rules:
 
 - `keep_tokens`, `keep_messages` and `summary_prompt` raise `ValueError`, because the summarizer replaces them.
-- The size of the history is the usage of the last response plus an estimate for each later message. The estimate is four characters for each token, and 1,600 tokens for each image.
+- The size of the history is the usage of the last response plus an estimate for each later message.
+- `estimate_message_tokens(message)` returns that estimate. It is four characters for each token, and 1,600 tokens for each image. It counts the full tool results and the thinking, which `serialize_conversation` shortens or leaves out.
 - The kept messages never start with a tool result. When the limit falls on a tool result, they start after it.
 - When the summary agent fails, the run continues with the full history. When the history is larger than `context_window`, the run fails with the error of the summary agent.
 - When the summary agent returns no text, the history stays the same.
