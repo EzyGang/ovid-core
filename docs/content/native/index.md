@@ -92,6 +92,8 @@ Each capability contributes a bounded set of tools:
 - `FffCapability` can also contribute native `glob`.
 - `AstCapability` contributes `ast_grep`, `ast_edit_preview`, and `ast_edit_apply`.
 - `ViewImageCapability` contributes `view_image`, for a model that cannot read images.
+- `ShellCapability` contributes `shell`, which runs a command.
+- `ShellJobsCapability` contributes `shell_start`, `shell_status`, `shell_output` and `shell_cancel`, for commands in the background.
 
 `WorkspaceFilesCapability` and `SearchCapability` tools are in the tool list from the first model request.
 `AstCapability` and `FffCapability` are deferred capabilities.
@@ -128,6 +130,7 @@ The name is the same as the capability ID:
 | `AstCapability` | `ovid_native.ast` |
 
 `ViewImageCapability` needs an agent, so configuration cannot add it.
+Configuration also cannot add `ShellCapability` and `ShellJobsCapability`, because it must not turn off the approval of a command.
 
 Give the types to `AgentFactory` in the `capability_types` argument.
 Then `OvidConfig.capabilities` can add them.
@@ -174,6 +177,8 @@ It sees the wire name of the tool.
 | `FffCapability` | `ovid_native.fff` | `ovid_native.fff.glob`, `ovid_native.fff.find_files`, `ovid_native.fff.grep`, `ovid_native.fff.multi_grep` | `glob`, `find_files`, `grep`, `multi_grep` |
 | `AstCapability` | `ovid_native.ast` | `ovid_native.ast.grep`, `ovid_native.ast.edit_preview`, `ovid_native.ast.edit_apply` | `ast_grep`, `ast_edit_preview`, `ast_edit_apply` |
 | `ViewImageCapability` | `ovid_native.images` | `ovid_native.images.view` | `view_image` |
+| `ShellCapability` | `ovid_native.shell` | `ovid_native.shell.run` | `shell` |
+| `ShellJobsCapability` | `ovid_native.shell_jobs` | `ovid_native.shell_jobs.start`, `ovid_native.shell_jobs.status`, `ovid_native.shell_jobs.output`, `ovid_native.shell_jobs.cancel` | `shell_start`, `shell_status`, `shell_output`, `shell_cancel` |
 
 The dynamic toolset IDs are `ovid_native.files.edit_mode`, `ovid_native.search.source`, `ovid_native.fff.source`, and `ovid_native.ast.source`.
 
@@ -264,4 +269,5 @@ The following guides contain direct API and agent-tool examples:
 - [file and program discovery](discovery.md)
 - [project rules and Git facts](project.md)
 - [questions about images](images.md)
+- [shell tools and background commands](shell.md)
 - [workspace snapshots and undo](snapshots.md)

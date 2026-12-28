@@ -510,7 +510,7 @@ These rules apply:
 - A failed call does not count. A call without a result counts with the paths of its arguments, because it can have changed the file.
 - Each tool can report its changes as a list of paths in the metadata key `changed_paths`. The function finds them for every tool name.
 - The changes of a [`run_code` script](../guides/code-mode.md) count, also when the script failed later. Files that only a script read are not in `read_paths`, because the model did not see them.
-- The function cannot know the files that a shell command changed.
+- The function knows only the files that a redirect of a shell command changed, and not the files that its programs changed.
 
 ## Change mode and policy live
 
