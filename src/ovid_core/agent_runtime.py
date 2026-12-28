@@ -11,6 +11,7 @@ from ovid_core.errors import ModelResolutionError
 from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage, AppEntryPart
 from ovid_core.persistence import RunJournal
+from ovid_core.redaction import SecretRedactor
 from ovid_core.routing.models import ResolvedModel
 from ovid_core.runtime.events import AgentEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
@@ -104,10 +105,12 @@ class OvidAgent[Deps, Output]:
         runtime: AgentRuntime[Deps, Output],
         diagnostics: AgentConstructionDiagnostics,
         runtime_resolver: Callable[[AgentModelSelector], Awaitable[AgentRuntime[Deps, Output]]] | None = None,
+        redactor: SecretRedactor | None = None,
     ) -> None:
         self._runtime = runtime
         self._runtime_resolver = runtime_resolver
         self.diagnostics = diagnostics
+        self.redactor = redactor or SecretRedactor()
 
     async def run(
         self,

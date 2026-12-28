@@ -17,6 +17,7 @@ from ovid_core.journal import JournalToolCall
 from ovid_core.messages.media import get_prompt_text
 from ovid_core.messages.models import TextPart, ToolCallPart, UserPromptPart
 from ovid_core.persistence import ConversationJournalStore, ConversationStore, ConversationTreeStore
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runs.history import _close_open_runs
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.server.active_runs import _ActiveRuns
@@ -83,7 +84,7 @@ class _ConversationTrees:
         self, agent_id: str, conversation_id: ConversationId, context: RequestContext
     ) -> ConversationTreeResponse:
         store = self._get_tree_store()
-        await self._authorized(agent_id, context)
+        registration, _ = await self._authorized(agent_id, context)
 
         tree = await store.load_tree(conversation_id)
         tool_calls = (
@@ -92,13 +93,15 @@ class _ConversationTrees:
             else None
         )
         on_path = {entry.id for entry in tree.get_path(tree.leaf_id)}
+        redactor = registration.agent.redactor
 
         return ConversationTreeResponse(
             conversation_id=conversation_id,
             leaf_id=tree.leaf_id,
             origin=tree.origin,
             entries=tuple(
-                _build_item(entry, on_path=entry.id in on_path, tool_calls=tool_calls) for entry in tree.entries
+                _build_item(entry, on_path=entry.id in on_path, tool_calls=tool_calls, redactor=redactor)
+                for entry in tree.entries
             ),
         )
 
@@ -190,7 +193,11 @@ def _unwrap_decision[Response](result: Response | ForkDecision) -> Response:
 
 
 def _build_item(
-    entry: ConversationEntry, *, on_path: bool, tool_calls: Sequence[JournalToolCall] | None
+    entry: ConversationEntry,
+    *,
+    on_path: bool,
+    tool_calls: Sequence[JournalToolCall] | None,
+    redactor: SecretRedactor,
 ) -> ConversationTreeItem:
     message = None if isinstance(entry, ContextEntry) else entry.message
     parts = () if message is None else message.parts
@@ -206,7 +213,7 @@ def _build_item(
         kind=entry.kind,
         role=None if message is None else message.role,
         user_prompt=bool(contents),
-        preview=preview[:200],
+        preview=redactor.redact(preview)[:200],
         created_at=entry.created_at,
         on_path=on_path,
         workspace_change=None if tool_calls is None else bool(get_workspace_tool_names((entry,), tool_calls)),

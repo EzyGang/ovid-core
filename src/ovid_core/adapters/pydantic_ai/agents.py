@@ -13,6 +13,7 @@ from ovid_core.adapters.pydantic_ai._instruction_sources import convert_instruct
 from ovid_core.adapters.pydantic_ai._output_limit_recovery import OutputLimitRecoveryCapability
 from ovid_core.adapters.pydantic_ai._prefix_changes import PromptPrefixChangesCapability
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryEvents
+from ovid_core.adapters.pydantic_ai._redaction import RawResultRedaction, ToolOutcomeRedaction
 from ovid_core.adapters.pydantic_ai._tool_collisions import OvidToolCollisionsCapability
 from ovid_core.adapters.pydantic_ai._tool_hooks import OvidToolHooksCapability
 from ovid_core.adapters.pydantic_ai.compaction import find_manual_compaction
@@ -21,6 +22,7 @@ from ovid_core.adapters.pydantic_ai.models import _resolve_model
 from ovid_core.adapters.pydantic_ai.routing import _get_route_primary, _Route, _RouteFallback
 from ovid_core.agents import AgentDefinition, AgentRuntime
 from ovid_core.errors import AgentConstructionError, OvidCoreError
+from ovid_core.redaction import SecretRedactor
 from ovid_core.routing.models import ResolvedModel
 
 
@@ -46,15 +48,20 @@ class DefaultAgentCompiler:
             raise AgentConstructionError('Resolved model is not compatible with the Pydantic AI adapter')
 
         policy = definition.policy
+        redactor = definition.redactor or SecretRedactor()
         try:
             extensions = adapt_agent_extensions(
                 definition.capabilities,
                 definition.toolsets,
                 tool_approval=definition.tool_approval,
                 retries=policy.retries,
+                redactor=redactor,
             )
             tool_hooks = OvidToolHooksCapability[Deps](
-                hooks=definition.hooks, capabilities=definition.capabilities, retries=policy.retries
+                hooks=definition.hooks,
+                capabilities=definition.capabilities,
+                retries=policy.retries,
+                redactor=redactor,
             )
             provider_retry = policy.provider_retry
             observability = definition.observability
@@ -80,6 +87,11 @@ class DefaultAgentCompiler:
                 ),
                 PromptPrefixChangesCapability[Deps](),
                 OvidToolCollisionsCapability[Deps](),
+                *(
+                    ()
+                    if definition.redactor is None
+                    else (RawResultRedaction[Deps](redactor), ToolOutcomeRedaction[Deps](redactor))
+                ),
                 *(
                     (_SpanAttributes[Deps]({**observability.attributes, 'ovid.core.version': version('ovid-core')}),)
                     if instrumented
@@ -121,4 +133,5 @@ class DefaultAgentCompiler:
             policy=policy,
             stream_thinking=definition.observability.stream_thinking,
             compaction=find_manual_compaction(extensions.capabilities, resolved.handle),
+            redactor=redactor,
         )

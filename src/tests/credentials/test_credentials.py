@@ -3,10 +3,16 @@ from pathlib import Path
 
 import pytest
 from pydantic import SecretStr, TypeAdapter, ValidationError
+from pydantic_ai.exceptions import UserError
+from pydantic_ai.providers import infer_provider_class
 from pytest_mock import MockerFixture
 
 from ovid_core import CredentialError
+from ovid_core.adapters.pydantic_ai import get_known_models
 from ovid_core.credentials import (
+    MODEL_KEY_VARIABLES,
+    PROVIDER_SECRET_VARIABLES,
+    SECRET_VARIABLES,
     CallbackCredentialRef,
     CredentialRef,
     CredentialResolver,
@@ -65,3 +71,29 @@ async def test_environment_resolver_reports_missing_and_unsupported_references()
 
     assert 'secret-value' not in repr(missing.value)
     assert 'secret-value' not in repr(unsupported.value)
+
+
+def test_each_provider_of_the_catalog_names_its_secret_variables() -> None:
+    providers = {model.provider for model in get_known_models()} - {'test'}
+
+    assert providers - PROVIDER_SECRET_VARIABLES.keys() == set()
+    assert all(PROVIDER_SECRET_VARIABLES.values())
+
+
+@pytest.mark.parametrize('provider', ('anthropic', 'cohere', 'groq', 'huggingface', 'mistral', 'xai', 'zai'))
+def test_the_secret_variables_contain_each_key_that_a_provider_reads(provider: str, mocker: MockerFixture) -> None:
+    getenv = mocker.patch('os.getenv', side_effect=lambda name, default=None: default)
+
+    with pytest.raises(UserError):
+        infer_provider_class(provider)()
+
+    keys = {call.args[0] for call in getenv.call_args_list if call.args[0].endswith(('KEY', 'TOKEN'))}
+    assert keys
+    assert keys <= set(PROVIDER_SECRET_VARIABLES[provider])
+
+
+def test_a_command_keeps_the_variables_that_other_tools_need() -> None:
+    kept = SECRET_VARIABLES - MODEL_KEY_VARIABLES
+
+    assert {'AWS_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GITHUB_TOKEN'} <= kept
+    assert {'OPENAI_API_KEY', 'AWS_BEARER_TOKEN_BEDROCK', 'HF_TOKEN'} <= MODEL_KEY_VARIABLES

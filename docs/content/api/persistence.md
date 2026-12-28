@@ -143,7 +143,7 @@ A durable store can keep `entry.model_dump_json()` and read it with `TypeAdapter
 
 An inline approval runs a call again with the same `tool_call_id`, so the journal can hold two intents for one call.
 
-**Warning:** The journal stores tool arguments without redaction, the same as transcripts. Arguments can contain secrets.
+**Warning:** The journal stores tool arguments without redaction, the same as transcripts. Arguments can contain secrets, also when the agent has a `redactor`.
 
 `ToolSettledEntry` records how the call ended:
 

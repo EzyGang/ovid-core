@@ -5,6 +5,7 @@ from pytest_mock import MockerFixture
 
 from ovid_core.child_runs import BackgroundChildFinished, BackgroundChildRuns, ChildProfile
 from ovid_core.errors import PersistenceError
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime import ConversationId
 from ovid_core.server import ServerEventHub
 from tests.child_runs.child_helpers import (
@@ -81,22 +82,20 @@ async def test_the_report_and_the_event_of_a_failed_child_name_the_cause_without
 ) -> None:
     store, hub, conversation_id = TranscriptStore(), ServerEventHub(), ConversationId.new()
     report, child = mocker.AsyncMock(return_value='queued'), ChildModel()
-    service = BackgroundChildRuns(
-        history_store=store,
-        store_for=lambda _: store,
-        events=hub,
-        report=report,
-        shutdown_grace_seconds=1,
-        redact=lambda text: text.replace('top-secret', '[]'),
-    )
-    events = hub.subscribe()
+    service, events = create_background_runs(store, events=hub, report=report), hub.subscribe()
     mocker.patch.object(child, 'stream', side_effect=PersistenceError('The store top-secret is closed'))
-    agent = await build_child_agent(StepModel((build_background_task_call(),)), child, store, background=service)
+    agent = await build_child_agent(
+        StepModel((build_background_task_call(),)),
+        child,
+        store,
+        background=service,
+        redactor=SecretRedactor((('KEY', 'top-secret'),)),
+    )
 
     await run_parent(agent, store, conversation_id)
     finished = BackgroundChildFinished.model_validate((await wait_for_event(events, 'child_run.finished')).payload)
     await wait_for_event(events, 'child_run.report_queued')
 
-    assert (finished.outcome, finished.output) == ('failed', 'The store [] is closed')
+    assert (finished.outcome, finished.output) == ('failed', 'The store [secret: KEY] is closed')
     [(_, text)] = [call.args for call in report.await_args_list]
-    assert text.endswith('\n\nThe store [] is closed')
+    assert text.endswith('\n\nThe store [secret: KEY] is closed')

@@ -19,6 +19,7 @@ from ovid_core.adapters.pydantic_ai._events import OvidCapabilityToolEvent
 from ovid_core.adapters.pydantic_ai.effects import resolve_effect
 from ovid_core.messages.arguments import cut_strings
 from ovid_core.models import BaseModel
+from ovid_core.redaction import SecretRedactor
 
 
 RUN_CODE_TOOL_NAME = 'run_code'
@@ -55,6 +56,7 @@ def is_scriptable(tools: Literal['read_only', 'no_approval'], ctx: RunContext[An
 @dataclass
 class OvidCodeModeToolset[Deps](CodeModeToolset[Deps]):
     calls: dict[str, dict[str, CodeCall]] = field(kw_only=True, repr=False)
+    redactor: SecretRedactor = field(kw_only=True, repr=False)
     _short_catalog: str = field(default='', init=False, repr=False)
 
     async def get_tools(self, ctx: RunContext[Deps]) -> dict[str, ToolsetTool[Deps]]:
@@ -91,7 +93,9 @@ class OvidCodeModeToolset[Deps](CodeModeToolset[Deps]):
     ) -> JsonValue:
         """Record one call of a script. Only this method sees the final result, after all approval answerers ran."""
         name = call_part.tool_name
-        arguments = cut_strings(to_jsonable_python(call_part.args_as_dict(), fallback=str), max_chars=2_000)
+        arguments = cut_strings(
+            to_jsonable_python(call_part.args_as_dict(), fallback=str), max_chars=2_000, redact=self.redactor.redact
+        )
         call = CodeCall(tool_call_id=call_part.tool_call_id, tool_name=name, arguments=arguments)
         await self._record(ctx, execution, call, 'started')
         try:
@@ -134,7 +138,7 @@ class OvidCodeModeToolset[Deps](CodeModeToolset[Deps]):
             changed = ()
         update = {
             'outcome': outcome,
-            'error': None if error is None else error[:500],
+            'error': None if error is None else self.redactor.redact(error)[:500],
             'changed_paths': tuple(changed),
         }
         await self._record(ctx, execution, call.model_copy(update=update), outcome)

@@ -22,6 +22,7 @@ from ovid_core.errors import (
 )
 from ovid_core.models import BaseModel
 from ovid_core.policy import AgentRetryPolicy
+from ovid_core.redaction import SecretRedactor
 from ovid_core.tools.base import BaseTool, ToolEventSink
 from ovid_core.tools.models import ToolResult
 
@@ -36,9 +37,10 @@ async def execute_tool[Deps](
     ctx: PydanticRunContext[Deps],
     retries: AgentRetryPolicy,
     events: ToolEventSink,
+    redactor: SecretRedactor,
 ) -> ToolResult:
-    context = build_tool_context_from_pydantic(ctx, events=events)
-    arguments = _validate_arguments(name, tool, raw_arguments, retries)
+    context = build_tool_context_from_pydantic(ctx, events=events, redactor=redactor)
+    arguments = _validate_arguments(name, tool, raw_arguments, retries, redactor)
     returning = retries.tool_failures == 'return'
     deadline = asyncio.timeout(tool.timeout_seconds)
     validating_result = False
@@ -54,7 +56,8 @@ async def execute_tool[Deps](
     except Exception as error:
         if returning and isinstance(error, (ModelRetry, ToolFailed)):
             raise
-        failure, reply = _classify_failure(name, tool, error, deadline.expired(), validating_result, retries)
+        expired = deadline.expired()
+        failure, reply = _classify_failure(name, tool, error, expired, validating_result, retries, redactor)
 
     if not returning:
         raise failure
@@ -88,13 +91,13 @@ def convert_tool_result_from_pydantic[Value](value: Value) -> ToolResult:
     )
 
 
-def format_invalid_arguments_message(name: str, error: ValidationError, limit: int) -> str:
+def format_invalid_arguments_message(name: str, error: ValidationError, limit: int, redactor: SecretRedactor) -> str:
     lines = '\n'.join(
         f'{".".join(str(item) for item in detail["loc"]) or "arguments"}: {detail["msg"]}'
         for detail in error.errors(include_url=False)
     )
 
-    return _truncate_text(f'Invalid arguments for tool {name!r}:\n{lines}', limit)
+    return _truncate_text(redactor.redact(f'Invalid arguments for tool {name!r}:\n{lines}'), limit)
 
 
 def _convert_to_upstream_deferral(error: ToolApprovalRequired | ToolDeferred) -> ApprovalRequired | CallDeferred:
@@ -109,6 +112,7 @@ def _validate_arguments(
     tool: BaseTool[Any, Any, Any],
     raw_arguments: dict[str, Any],
     retries: AgentRetryPolicy,
+    redactor: SecretRedactor,
 ) -> BaseModel:
     try:
         return tool.args_type.model_validate(raw_arguments)
@@ -116,7 +120,7 @@ def _validate_arguments(
         if retries.tool_failures == 'raise':
             raise ToolValidationError(f'Invalid arguments for tool {tool.id!r}') from error
 
-        raise ModelRetry(format_invalid_arguments_message(name, error, retries.error_max_chars)) from error
+        raise ModelRetry(format_invalid_arguments_message(name, error, retries.error_max_chars, redactor)) from error
 
 
 def _classify_failure(
@@ -126,14 +130,17 @@ def _classify_failure(
     deadline_expired: bool,
     invalid_result: bool,
     retries: AgentRetryPolicy,
+    redactor: SecretRedactor,
 ) -> tuple[ToolExecutionError, ModelRetry | ToolFailed]:
     limit = retries.error_max_chars
     if isinstance(error, ToolExecutionError) and not isinstance(error, TimeoutError):
         reply_type = ModelRetry if isinstance(error, ToolRetryError) else ToolFailed
+        # The hooks and the caller of a failed run also get this error.
+        error.args = (redactor.redact(str(error)),)
         return error, reply_type(_truncate_text(str(error), limit))
 
     failure = ToolExecutionError(f'Tool {tool.id!r} failed')
-    detail = f'failed: {type(error).__name__}: {error}'
+    detail = redactor.redact(f'failed: {type(error).__name__}: {error}')
     if invalid_result:
         detail = 'returned an invalid result'
     if isinstance(error, TimeoutError):

@@ -5,7 +5,8 @@ import pytest
 from pydantic_ai.messages import ModelMessage
 from pytest_mock import MockerFixture
 
-from ovid_core.child_runs import BackgroundChildRuns, ChildMessagesCapability
+from ovid_core.child_runs import ChildMessagesCapability
+from ovid_core.redaction import SecretRedactor
 from ovid_core.reports import ReportDelivery
 from ovid_core.runtime import ConversationId
 from ovid_core.runtime.events import CapabilityEvent
@@ -131,28 +132,21 @@ async def test_the_events_redact_a_secret_before_the_cut_and_the_models_get_the_
 ) -> None:
     store, conversation_id, hub = TranscriptStore(), ConversationId.new(), ServerEventHub()
     report, text = mocker.AsyncMock(return_value='delivered'), 'x' * 195 + 'top-secret'
-    service = BackgroundChildRuns(
-        history_store=store,
-        store_for=lambda _: store,
-        events=hub,
-        report=report,
-        shutdown_grace_seconds=1,
-        redact=lambda text: text.replace('top-secret', '[]'),
-    )
-    events = hub.subscribe()
+    service, events = create_background_runs(store, events=hub, report=report), hub.subscribe()
     agent = await build_child_agent(
         StepModel((build_background_task_call(),)),
         StepModel((('relay_send', {'to': 'main', 'message': text}, 'q1'),)),
         store,
         child_capabilities=(ChildMessagesCapability[AgentDependencies](background=service),),
         background=service,
+        redactor=SecretRedactor((('KEY', 'top-secret'),)),
     )
 
     async with asyncio.timeout(10):
         await run_parent(agent, store, conversation_id)
         received = await _collect_until(events, 'child_run.finished')
 
-    assert received['child_run.message'].payload['text'] == 'x' * 195 + '[]'
+    assert received['child_run.message'].payload['text'] == 'x' * 195 + '[secret: KEY]'
     calls = [call for event in received.values() for call in event.payload.get('recent_calls', ())]
-    assert [call['arguments']['message'] for call in calls] == ['x' * 195 + '[]']
+    assert [call['arguments']['message'] for call in calls] == ['x' * 195 + '[secr']
     assert text in report.await_args_list[0].args[1]

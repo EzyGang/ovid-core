@@ -28,6 +28,7 @@ from ovid_core.adapters.pydantic_ai.results import (
 from ovid_core.agent_runtime import AgentStream
 from ovid_core.errors import AgentRunError, OvidCoreError
 from ovid_core.messages.content import UserContent
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.events import (
     AgentEvent,
     ModelRequestStartedEvent,
@@ -42,6 +43,7 @@ from ovid_core.runtime.events import (
     UsageUpdateEvent,
 )
 from ovid_core.runtime.identifiers import ConversationId, RunId
+from ovid_core.runtime.redaction import redact_event
 from ovid_core.runtime.results import DeferredRunResult, PartialRunResult, RunResult
 from ovid_core.tools.models import ToolApproval
 from ovid_core.usage.models import Usage
@@ -59,6 +61,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
         steering: SteeringCapability[Any],
         retries: asyncio.Queue[OvidProviderRetry],
         stream_thinking: bool,
+        redactor: SecretRedactor,
     ) -> None:
         self._events = events
         self._retries = retries
@@ -68,6 +71,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
         self._approvals = approvals
         self._transcript = transcript
         self._steering = steering
+        self._redactor = redactor
         self._pending: deque[AgentEvent] = deque(
             (RunStartedEvent(run_id=run_id, conversation_id=conversation_id, sequence=0),)
         )
@@ -77,7 +81,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
         self._expect_request = True
         self._request_index = 0
         self._translator = StreamEventTranslator(
-            run_id=run_id, conversation_id=conversation_id, stream_thinking=stream_thinking
+            run_id=run_id, conversation_id=conversation_id, stream_thinking=stream_thinking, redactor=redactor
         )
 
     @property
@@ -128,22 +132,29 @@ class PydanticAIStream[Output](AgentStream[Output]):
                 raise
             except Exception as error:
                 self._error = normalize_run_error(error)
-                return RunFailedEvent(
-                    run_id=self._run_id,
-                    conversation_id=self._conversation_id,
-                    sequence=self._translator.allocate_sequence(),
-                    error_type=type(self._error).__name__,
-                    message=str(self._error),
-                    code=self._error.code,
-                    retryable=self._error.code.retryable,
-                    details=self._error.details,
-                )
+                self._pending.extend(self._build_failure_events(self._error))
+                return self._pending.popleft()
 
             if isinstance(received, ProviderRetryEvent):
                 return received
-            self._pending.extend(self._translate(received))
+            self._pending.extend(redact_event(event, self._redactor) for event in self._translate(received))
             if self._pending:
                 return self._pending.popleft()
+
+    def _build_failure_events(self, error: OvidCoreError) -> tuple[AgentEvent, ...]:
+        held = self._translator.flush_text()
+        failure = RunFailedEvent(
+            run_id=self._run_id,
+            conversation_id=self._conversation_id,
+            sequence=self._translator.allocate_sequence(),
+            error_type=type(error).__name__,
+            message=str(error),
+            code=error.code,
+            retryable=error.code.retryable,
+            details=error.details,
+        )
+
+        return (*held, redact_event(failure, self._redactor))
 
     async def _receive(self) -> AgentStreamEvent | AgentRunResultEvent[Any] | ProviderRetryEvent:
         """Keep the upstream read open between calls, because a cancelled read can lose the run result."""
@@ -185,7 +196,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
         return self._translator.translate(event)
 
     def _build_part_start_events(self, event: PartStartEvent) -> tuple[AgentEvent, ...]:
-        events: list[AgentEvent] = []
+        events = list(self._translator.flush_text())
         if self._expect_request:
             events.append(
                 ModelRequestStartedEvent(
@@ -220,7 +231,9 @@ class PydanticAIStream[Output](AgentStream[Output]):
         )
 
     def _build_result_events(self, value: AgentRunResult[Output]) -> tuple[AgentEvent, ...]:
-        result = convert_result_from_pydantic(value, approvals=self._approvals, transcript=self._transcript)
+        result = convert_result_from_pydantic(
+            value, approvals=self._approvals, transcript=self._transcript, redactor=self._redactor
+        )
         self._result = result
         request_usage = next(
             (

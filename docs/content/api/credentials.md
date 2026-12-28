@@ -212,3 +212,16 @@ from ovid_core.credentials.resolvers import EnvironmentCredentialResolver
 resolver = EnvironmentCredentialResolver({'TOKEN': 'secret'})
 secret = await resolver.resolve(EnvironmentCredentialRef(variable='TOKEN'))
 ```
+
+## Secret environment variables
+
+Import these values from `ovid_core.credentials`:
+
+| Name | Content |
+| --- | --- |
+| `PROVIDER_SECRET_VARIABLES` | The names of the secret variables of each model provider |
+| `SECRET_VARIABLES` | All these names. Use their values in a [`SecretRedactor`](agents.md#secret-redaction). |
+| `MODEL_KEY_VARIABLES` | The names that only a model provider needs. Remove them from the environment of the commands that an agent runs. |
+
+`MODEL_KEY_VARIABLES` does not contain variables that common command line tools need.
+These are `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `CLOUDFLARE_API_TOKEN`, `GITHUB_TOKEN`, `SNOWFLAKE_TOKEN`, and `VERCEL_OIDC_TOKEN`.

@@ -1,4 +1,5 @@
 from base64 import b64encode
+from dataclasses import replace
 
 import pytest
 from pydantic import ValidationError
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 from ovid_core.errors import ToolApprovalRequired
 from ovid_core.messages.content import BinaryContent, ImageUrl
 from ovid_core.read import ReadArguments, Resource, ResourceLimits, ResourceReadError, ResourceSpec
+from ovid_core.redaction import SecretRedactor
 from ovid_core.tools import ToolEffect
 from tests.support.resource_consumer import (
     FakeFiles,
@@ -102,6 +104,19 @@ async def test_text_cap_truncates_whole_lines_and_the_next_offset_continues() ->
     )
     assert second.content == 'URL: notes://n\nContent type: text/plain\nWindow: from 3 of 4\n\ncharlie\ndelta\n'
     assert (second.metadata['offset'], second.metadata['next_offset'], second.metadata['total']) == (3, None, 4)
+
+
+async def test_a_text_cap_in_the_middle_of_a_line_leaves_no_part_of_a_secret() -> None:
+    line = Resource(text=f'{"x" * 20}secret-value')
+    tool = await read_tool(
+        HandlerCapability(schemes=(FakeScheme('notes', 'notes', resource=line),)),
+        limits=ResourceLimits(output_chars=28),
+    )
+    context = replace(read_context(), redactor=SecretRedactor((('key', 'secret-value'),)))
+
+    result = await tool.execute(context, ReadArguments(path='notes://n'))
+
+    assert f'\n{"x" * 20}[secret:\n' in str(result.content)
 
 
 async def test_source_over_the_input_cap_is_diagnostic_text_and_the_format_is_not_called() -> None:

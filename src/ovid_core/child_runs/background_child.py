@@ -46,7 +46,6 @@ class BackgroundChild[Deps]:
         inbox: ChildInbox,
         shutdown_grace_seconds: float,
         publish: Callable[[CapabilityEvent], None],
-        redact: Callable[[str], str],
     ) -> None:
         self.run = ChildRun(
             context.run.deps,
@@ -75,7 +74,7 @@ class BackgroundChild[Deps]:
         self.task: asyncio.Task[None] | None = None
         self.cancel_reason: str | None = None
         self.ended = asyncio.Event()
-        self._publish, self._redact = publish, redact
+        self._publish, self.redactor = publish, context.redactor
         self._sequence, self._running_seconds = 0, 0.0
         self._progress_at = monotonic() - _PROGRESS_SECONDS
         self.child_conversation_id = conversation_id
@@ -88,10 +87,9 @@ class BackgroundChild[Deps]:
         began = monotonic()
         try:
             self.outcome, self.output = await self._run_to_outcome(running)
-            if self.outcome == 'failed':
-                self.output = self._redact(self.output)
         except asyncio.CancelledError:
             self.outcome, self.output = 'cancelled', ''.join(self.run.text)
+        self.output = self.redactor.redact(self.output)
 
         # A resume of this child can start when the state changes, so the address must be free before that.
         self.unread_messages = await self.inbox.close()
@@ -158,7 +156,7 @@ class BackgroundChild[Deps]:
         if isinstance(event, ToolCallEvent) and event.tool_call_id not in self.run.answered_calls:
             self.tool_calls += 1
             self.last_tool = event.tool_name
-            self._recent_calls.append(ChildRecentCall.from_event(event, redact=self._redact))
+            self._recent_calls.append(ChildRecentCall.from_event(event, redact=self.redactor.redact))
         now = monotonic()
         if now - self._progress_at < _PROGRESS_SECONDS:
             return
@@ -197,7 +195,7 @@ class BackgroundChild[Deps]:
             parent_run_id=self.parent_run_id,
             profile=self.run.profile.name,
             title=self.run.title,
-            prompt=self.prompt[:_PROMPT_CHARS],
+            prompt=self.redactor.redact(self.prompt)[:_PROMPT_CHARS],
             state=self.state,
             usage=self.run.tracker.usage,
             tool_calls=self.tool_calls,

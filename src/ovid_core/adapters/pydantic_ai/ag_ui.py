@@ -32,6 +32,7 @@ from ovid_core.adapters.pydantic_ai.results import (
 from ovid_core.agent_runtime import OvidAgent
 from ovid_core.errors import AgentRunError, ServerConstructionError
 from ovid_core.messages.models import AgentMessage
+from ovid_core.redaction import SecretRedactor, StreamRedactor
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.runtime.results import DeferredRunResult, PartialRunResult, RunResult
 
@@ -73,6 +74,7 @@ class PydanticAIAGUIRun[Deps, Output]:
         self._messages = tuple(convert_message_from_pydantic(message) for message in self._adapter.messages)
         self._recorder = RunUsageRecorder(tracker=None)
         self._partial: PartialRunResult | None = None
+        self._redactor = agent.redactor
 
     def get_partial(self) -> PartialRunResult | None:
         return self._partial
@@ -124,7 +126,7 @@ class PydanticAIAGUIRun[Deps, Output]:
     ) -> AsyncIterator[BaseEvent]:
         complete = partial(self._complete, on_complete=on_complete)
 
-        async for event in self._adapter.transform_stream(events, on_complete=complete):
+        async for event in _redact_events(self._adapter.transform_stream(events, on_complete=complete), self._redactor):
             yield event
 
     async def _complete(
@@ -142,6 +144,24 @@ class PydanticAIAGUIRun[Deps, Output]:
             raise
         except Exception as error:
             raise AgentRunError('Agent run failed') from error
+
+
+async def _redact_events(events: AsyncIterator[BaseEvent], redactor: SecretRedactor) -> AsyncIterator[BaseEvent]:
+    """Two events with a `delta` can split a secret, and each other event ends the text."""
+    text = StreamRedactor(redactor)
+    last: BaseEvent | None = None
+    async for event in events:
+        delta = getattr(event, 'delta', None)
+        if isinstance(delta, str):
+            last = event
+            if settled := text.feed(delta):
+                yield event.model_copy(update={'delta': settled})
+            continue
+
+        if last is not None and (held := text.flush()):
+            yield last.model_copy(update={'delta': held})
+        texts = {name: value for name, value in event if name != 'type' and isinstance(value, str | list | dict)}
+        yield event.model_copy(update={name: redactor.redact_json(value) for name, value in texts.items()})
 
 
 def _normalize_bridge_error(error: Exception | asyncio.CancelledError, *, deferred: bool) -> BaseException:

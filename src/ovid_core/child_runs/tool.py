@@ -129,7 +129,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             profile=child.profile.name,
             title=child.title,
             depth=depth,
-            prompt=prompt[:_PREVIEW_CHARS],
+            prompt=context.redactor.redact(prompt)[:_PREVIEW_CHARS],
         )
         await context.emit('child_run.started', started.model_dump(mode='json'))
 
@@ -139,6 +139,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             outcome, output = await self._run_to_finish(child, prompt, approved=context.approved)
         finally:
             child_depth.reset(token)
+        output = context.redactor.redact(output)
 
         duration_ms = round((monotonic() - began) * 1_000)
         usage = child.tracker.usage

@@ -159,11 +159,13 @@ Frozen dataclass with:
 - `approval_metadata: JsonValue = None`
 - `events: ToolEventSink | None = None`
 - `script_call: bool = False`
+- `redactor: SecretRedactor = SecretRedactor()`
 
 `approved` is `True` when the application approved this call with `ToolCallApproved` or a Pydantic AI capability approved it.
 `approval_metadata` holds the metadata that a Pydantic AI capability supplies with an approval.
 An Ovid resume supplies no approval metadata, so the value is `None`.
 `script_call` is `True` when a `run_code` script made the call.
+`redactor` holds the known secret values of the agent. Use it in a tool that cuts a text or writes a file, because the adapter can redact only the complete result. [Secret redaction](agents.md#secret-redaction) describes it.
 
 The context has two async methods that send events into the stream of the run:
 
@@ -350,6 +352,7 @@ A truncated text ends with `... [truncated]`, and the limit includes this marker
 
 **Security:** The exception text goes to the model provider and into the stored conversation history.
 Do not put credentials, tokens, or other secret values in an exception that a tool raises.
+`AgentDefinition.redactor` removes only the values that it knows.
 The text of an unexpected exception can contain file paths or request data.
 
 These conditions always stop the run, because the model cannot correct them:
