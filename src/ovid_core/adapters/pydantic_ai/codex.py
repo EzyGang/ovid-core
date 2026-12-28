@@ -17,8 +17,9 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
 from ovid_core.adapters.pydantic_ai._codex_http import _CodexHttpxAuth, _RedactingTransport
+from ovid_core.adapters.pydantic_ai._model_capabilities import get_model_capabilities
 from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, build_subscription_provider_option
-from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _get_capabilities
+from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory
 from ovid_core.codex.auth import CodexAuth
 from ovid_core.codex.catalog import CodexInstructionCatalog, load_instruction_catalog
 from ovid_core.config.models import ModelConfig
@@ -115,7 +116,7 @@ class CodexSubscriptionModelFactory:
             return ModelHandle(
                 model_id=model_id,
                 model_name=runtime.model_name,
-                capabilities=_get_capabilities(runtime, image_input=config.image_input),
+                capabilities=get_model_capabilities(runtime, image_input=config.image_input),
                 runtime=runtime,
                 context_window=context_window,
             )

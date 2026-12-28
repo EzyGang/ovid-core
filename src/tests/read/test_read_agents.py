@@ -18,6 +18,7 @@ from ovid_core.tools import ToolPresentation
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.code_mode_consumer import call_code, run_code_mode
 from tests.support.resource_consumer import (
+    FakePages,
     FakeScheme,
     HandlerCapability,
     get_mounted_read,
@@ -110,6 +111,27 @@ async def test_extended_agent_routes_the_handlers_of_the_new_capabilities() -> N
     assert factory.extend_prepared(prepared, ()) is prepared
     assert str(result.content).endswith('scheme text')
     assert [descriptor.id for descriptor in extended.context.capabilities] == ['read', 'handlers']
+
+
+async def test_read_tool_is_added_when_a_handler_can_serve_it_and_a_fallback_only_joins_it() -> None:
+    factory = read_factory(formats=(FakePages(),))
+    definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
+    fallback = FakeScheme('off', 'file', resource=Resource(text='Files are off.'))
+    prepared = await factory.prepare(definition)
+
+    assert factory.mount_read_tool(prepared, fallback_schemes=(fallback,)) is prepared
+
+    extended = factory.extend_prepared(prepared, (HandlerCapability(schemes=(FakeScheme('docs', 'docs'),)),))
+    mounted = factory.mount_read_tool(
+        extended, limits=ResourceLimits(output_chars=40_000), fallback_schemes=(fallback,)
+    )
+
+    assert (extended.context.resource_schemes, extended.context.content_formats) == (('docs',), ('pages',))
+    assert mounted.context.resource_schemes == ('docs', 'file')
+    read = get_mounted_read(mounted)
+    assert read.limits.output_chars == 40_000
+    result = await read.contributions.tools[0].execute(read_context(), ReadArguments(path='notes.txt'))
+    assert 'Files are off.' in str(result.content)
 
 
 async def test_a_second_tool_named_read_raises_the_duplicate_tool_error() -> None:

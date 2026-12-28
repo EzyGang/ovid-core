@@ -209,7 +209,7 @@ async def test_failed_registration_commits_no_capability_type(mocker: MockerFixt
     catalog = build_plugin_catalog(mocker, TicketPlugin(id='jira', events=[], failure='register'))
 
     with pytest.raises(PluginError, match="Plugin 'jira' failed to register: registration broke"):
-        async with PluginHost.activate(_build_config(plugins={'jira': {}}), catalog):
+        async with PluginHost.activate(_build_config(plugins={'jira': {}}), catalog, strict=True):
             pass
 
 

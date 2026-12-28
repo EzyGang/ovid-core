@@ -1,6 +1,7 @@
-from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, replace
+import logging
+from collections.abc import AsyncGenerator, Generator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from dataclasses import dataclass, field, replace
 from inspect import isawaitable
 from pathlib import Path
 from typing import Any, Self
@@ -20,6 +21,9 @@ from ovid_core.services import AgentServices
 from ovid_core.sessions.hooks import BaseSessionHook
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PluginHost:
     registrar: PluginRegistrar
@@ -30,31 +34,34 @@ class PluginHost:
     session_hooks: tuple[BaseSessionHook, ...]
     resource_schemes: tuple[SchemeHandler, ...]
     content_formats: tuple[FormatHandler, ...]
+    failures: dict[str, PluginError]
 
     @classmethod
     @asynccontextmanager
-    async def activate(cls, config: OvidConfig, catalog: PluginCatalog) -> AsyncGenerator[Self]:
-        selected = _select_enabled_entries(config, catalog)
-        registrar = PluginRegistrar()
-        activations = [await _register(entry, plugin_config, registrar) for entry, plugin_config in selected]
+    async def activate(
+        cls, config: OvidConfig, catalog: PluginCatalog, *, strict: bool = False
+    ) -> AsyncGenerator[Self]:
+        """Start the enabled plugins. A plugin that cannot start goes to `failures`, and the other plugins start once.
 
+        With `strict`, the first failure stops the started plugins and raises its `PluginError`.
+        """
+        failures = _Failures(strict=strict)
         async with AsyncExitStack() as stack:
-            for activation in activations:
-                await activation.start(stack)
-
+            registrar, active = await _start_plugins(config, catalog, failures=failures, stack=stack)
             yield cls(
                 registrar=registrar,
                 capability_plugins={
-                    identifier: item.plugin_id for item in activations for identifier in item.capability_ids
+                    identifier: item.plugin_id for item in active for identifier in item.capability_ids
                 },
                 service_configurator_ids=tuple(
-                    identifier for item in activations for identifier in item.service_configurator_ids
+                    identifier for item in active for identifier in item.service_configurator_ids
                 ),
-                capability_types=tuple(entry for item in activations for entry in item.capability_types),
-                skill_directories=tuple(path for item in activations for path in item.skill_directories),
-                session_hooks=tuple(hook for item in activations for hook in item.session_hooks),
-                resource_schemes=tuple(handler for item in activations for handler in item.resource_schemes),
-                content_formats=tuple(handler for item in activations for handler in item.content_formats),
+                capability_types=tuple(entry for item in active for entry in item.capability_types),
+                skill_directories=tuple(path for item in active for path in item.skill_directories),
+                session_hooks=tuple(hook for item in active for hook in item.session_hooks),
+                resource_schemes=tuple(handler for item in active for handler in item.resource_schemes),
+                content_formats=tuple(handler for item in active for handler in item.content_formats),
+                failures=failures.errors,
             )
 
     @property
@@ -79,31 +86,65 @@ class PluginHost:
         return capability
 
 
-def _select_enabled_entries(
-    config: OvidConfig,
-    catalog: PluginCatalog,
-) -> tuple[tuple[PluginCatalogEntry, PluginConfig], ...]:
+@dataclass(frozen=True, slots=True)
+class _Failures:
+    strict: bool
+    errors: dict[str, PluginError] = field(default_factory=dict)
+
+    @contextmanager
+    def collect(self, plugin_id: str) -> Generator[None]:
+        try:
+            yield
+        except PluginError as error:
+            if self.strict:
+                raise
+            logger.error(str(error))
+            self.errors[plugin_id] = error
+
+
+async def _start_plugins(
+    config: OvidConfig, catalog: PluginCatalog, *, failures: _Failures, stack: AsyncExitStack
+) -> tuple[PluginRegistrar, tuple[PluginActivation, ...]]:
     selected: list[tuple[PluginCatalogEntry, PluginConfig]] = []
-
     for plugin_id, plugin_config in config.plugins.items():
-        if not plugin_config.enabled:
-            continue
-        if config.plugin_allowlist is not None and plugin_id not in config.plugin_allowlist:
-            raise PluginError(f'Plugin {plugin_id!r} is not in the plugin allowlist', plugin_id=plugin_id, phase='load')
+        if plugin_config.enabled:
+            with failures.collect(plugin_id):
+                selected.append((_get_allowed_entry(plugin_id, config, catalog), plugin_config))
 
-        entry = catalog.get(plugin_id)
-        if entry is None:
-            raise PluginError(f'Plugin {plugin_id!r} is not installed', plugin_id=plugin_id, phase='load')
-        selected.append((entry, plugin_config))
+    checked = PluginRegistrar()
+    registered: list[tuple[ScopedPluginRegistrar, PluginActivation]] = []
+    for entry, plugin_config in selected:
+        with failures.collect(entry.id):
+            registered.append(await _register(entry, plugin_config, checked))
 
-    return tuple(selected)
+    # The checked registrar can also hold factories of a plugin that failed later.
+    registrar = PluginRegistrar()
+    active: list[PluginActivation] = []
+    for scope, activation in registered:
+        with failures.collect(activation.plugin_id):
+            await activation.start(stack)
+            scope.commit(registrar)
+            active.append(activation)
+
+    return registrar, tuple(active)
+
+
+def _get_allowed_entry(plugin_id: str, config: OvidConfig, catalog: PluginCatalog) -> PluginCatalogEntry:
+    if config.plugin_allowlist is not None and plugin_id not in config.plugin_allowlist:
+        raise PluginError(f'Plugin {plugin_id!r} is not in the plugin allowlist', plugin_id=plugin_id, phase='load')
+
+    entry = catalog.get(plugin_id)
+    if entry is None:
+        raise PluginError(f'Plugin {plugin_id!r} is not installed', plugin_id=plugin_id, phase='load')
+
+    return entry
 
 
 async def _register(
     entry: PluginCatalogEntry,
     plugin_config: PluginConfig,
     registrar: PluginRegistrar,
-) -> PluginActivation:
+) -> tuple[ScopedPluginRegistrar, PluginActivation]:
     plugin = load_plugin(entry)
     scope = ScopedPluginRegistrar(plugin_id=entry.id, configuration=_parse_configuration(plugin, plugin_config.config))
 
@@ -118,7 +159,7 @@ async def _register(
 
     contributions = plugin_config.contributions
     if contributions is None:
-        return activation
+        return scope, activation
 
     unknown = sorted(set(contributions) - set(activation.capability_ids))
     if unknown:
@@ -126,7 +167,7 @@ async def _register(
         raise PluginError(message, plugin_id=entry.id, phase='config')
 
     selected = tuple(identifier for identifier in activation.capability_ids if identifier in contributions)
-    return replace(activation, capability_ids=selected)
+    return scope, replace(activation, capability_ids=selected)
 
 
 def _parse_configuration(plugin: OvidPlugin, config: dict[str, JsonValue]) -> BaseModel | None:

@@ -9,6 +9,7 @@ Ovid Core does not convert cancellation to a normal error.
 ```text
 OvidCoreError
 ├── ConfigurationError
+│   └── PluginSecretError
 ├── CredentialError
 │   └── AuthenticationError
 │       ├── CodexAuthError
@@ -21,6 +22,7 @@ OvidCoreError
 │   └── TodoStoreError
 ├── ModelResolutionError
 ├── AgentConstructionError
+│   ├── AgentRebuildError
 │   └── ExtensionCollisionError
 ├── AgentRunError
 │   ├── AgentTimeoutError (also TimeoutError)
@@ -61,6 +63,7 @@ OvidCoreError
 | --- | --- |
 | `OvidCoreError` | Common base for catch-all Ovid Core failures. |
 | `ConfigurationError` | Unsupported schema versions and invalid migration behavior. |
+| `PluginSecretError` | A secret reference in a plugin configuration that names no stored secret. It sets `name` and `field`. |
 | `CredentialError` | Missing, unsupported, or failed credential resolution. |
 | `AuthenticationError` | Unknown providers, invalid authentication flows, inactive sessions, and failed generic provider authentication. |
 | `CodexAuthError` | Codex browser login, device login, token parsing, refresh, and credential-storage failures. |
@@ -72,6 +75,7 @@ OvidCoreError
 | `PersistenceConflictError` | A conversation state save with an expected revision that does not match the stored revision. |
 | `ModelResolutionError` | Unknown selectors, alias collisions, provider construction, Codex catalog, or incompatible model settings. |
 | `AgentConstructionError` | Agent or adapter extension compilation failures, and invalid Agent Skills libraries at run start. |
+| `AgentRebuildError` | A configuration that changed during each of the three builds of a rebuilding agent. |
 | `ExtensionCollisionError` | Duplicate capability, tool, or toolset IDs, and a tool name that two toolsets share. Server code `extension_collision`. |
 | `AgentRunError` | Normalized agent execution failures. For an unexpected exception, the message is `Agent run failed` and `details` contains only `cause`, the class name of the exception. For an exception group, the first exception in the group decides the error. |
 | `AgentTimeoutError` | Whole-run timeout. Catch this error as `AgentRunError` or built-in `TimeoutError`. |

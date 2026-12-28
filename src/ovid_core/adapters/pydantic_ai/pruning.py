@@ -37,9 +37,10 @@ class ContextPrunedEvent(CapabilityEvent, namespace='context_pruning', name='app
 class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
     """Prune before each model request, before the history processors and the summarizing compaction run."""
 
-    def __init__(self, source: ContextPruningCapability[Deps]) -> None:
+    def __init__(self, source: ContextPruningCapability[Deps], context_window: int | None) -> None:
         self.id, self.description, self.defer_loading = source.id, source.description, source.defer_loading
         self._settings = source
+        self._context_window = context_window
 
     def get_ordering(self) -> CapabilityOrdering:
         return CapabilityOrdering(wraps=(HistoryProcessorAdapter, OvidSummarizingCompaction, AgentCompactionAdapter))
@@ -51,7 +52,7 @@ class ContextPruningAdapter[Deps](AbstractCapability[Deps]):
     ) -> ModelRequestContext:
         settings = self._settings
         model = request_context.model
-        window = resolve_context_window(model)
+        window = self._context_window or resolve_context_window(model)
         if not settings.automatic or window is None:
             return request_context
 

@@ -69,13 +69,21 @@ The hook gives each snapshot to `record` as a `RunSnapshot` with these fields:
 - `stage` is `before` or `after`.
 - `snapshot_id` is the ID that the store returned.
 
-Ovid Core has no hook at the end of a run.
-Call `finish_run(conversation_id, run_id)` after each run, also after a failed or cancelled run.
-It takes the `after` snapshot when the run has a `before` snapshot.
+`SnapshotHook` is also a session hook. Give the same object to `AgentRegistration.session_hooks`:
+
+```python
+AgentRegistration(
+    id='editor', description='Edit the project.', agent=agent, dependencies=dependencies, session_hooks=(hook,)
+)
+```
+
+Then the server takes the `after` snapshot at the end of each run, also after a failed or cancelled run.
+An agent without a server has no session. Call `finish_run(conversation_id, run_id)` after each of its runs.
+Only a run with a `before` snapshot gets an `after` snapshot.
 
 A failure of the `before` snapshot denies the tool call, so no change occurs without a snapshot.
-A failure of the `after` snapshot raises `SnapshotError` from `finish_run`.
-The application decides if this failure stops the run.
+A failure of the `after` snapshot raises `SnapshotError` from `finish_run`, and the application decides if it stops the run.
+In a server, the session hook runner logs this failure.
 Without an available store, the runs continue without snapshots.
 
 `can_change_files(call)` contains the rule for the tool calls:

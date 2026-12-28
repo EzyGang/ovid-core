@@ -8,6 +8,10 @@ from pydantic import Field
 from ovid_core.models import BaseModel
 
 
+type PromptCacheSupport = Literal['anthropic', 'bedrock', 'openrouter', 'openai']
+type NativeCompactionSupport = Literal['anthropic', 'openai', 'openai_stateless']
+
+
 class ModelRuntime(Protocol):
     @property
     @abstractmethod
@@ -15,6 +19,11 @@ class ModelRuntime(Protocol):
 
 
 class ModelCapabilities(BaseModel):
+    """`prompt_cache` and `native_compaction` name the settings that the model takes. `None` means that it takes none.
+
+    `create_prompt_cache_capability` and `create_native_compaction_config` turn these names into capabilities.
+    """
+
     tools: bool
     json_schema_output: bool
     json_object_output: bool
@@ -24,6 +33,8 @@ class ModelCapabilities(BaseModel):
     native_web_search: bool = False
     native_web_fetch: bool = False
     image_input: bool = True
+    prompt_cache: PromptCacheSupport | None = None
+    native_compaction: NativeCompactionSupport | None = None
 
 
 class KnownModel(BaseModel):

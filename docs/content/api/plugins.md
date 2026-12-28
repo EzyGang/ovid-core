@@ -239,7 +239,7 @@ These fields control activation:
 - A plugin without a `PluginConfig` entry is not enabled.
 - `PluginConfig(enabled=False)` disables a plugin. Ovid Core does not import it.
 - `OvidConfig.plugin_allowlist` is `None` or a tuple of plugin IDs. An enabled plugin must be in a tuple allowlist.
-- `PluginConfig.config` is the JSON configuration. The `config_model` of the plugin validates it. A top-level `SecretStr` field is a secret, and an application can keep its value in a secret store.
+- `PluginConfig.config` is the JSON configuration. The `config_model` of the plugin validates it. A top-level `SecretStr` field is a secret, and [Plugin secrets](#plugin-secrets) describes how an application keeps its value in a secret store.
 - `PluginConfig.contributions` is `None` or a tuple of capability IDs. `None` selects all capabilities of the plugin.
 
 ```python
@@ -254,10 +254,34 @@ config = OvidConfig(
 )
 ```
 
+### Plugin secrets
+
+A configuration can name a secret instead of its value, for example `{'token': {'secret': 'jira.token'}}`.
+Ovid Core has no secret store. Your store needs one method, `get(name)`, which returns a `SecretStr` or `None`:
+
+```python
+from ovid_core.plugins import discover_plugins, get_secret_fields, load_plugin, resolve_secret_fields
+
+entry = discover_plugins().get('jira')
+assert entry is not None
+fields = get_secret_fields(load_plugin(entry))
+resolved = resolve_secret_fields(plugin_config, fields, secret_store)
+```
+
+- `get_secret_fields(plugin)` returns the top-level fields with the type `SecretStr` or `SecretStr | None`.
+- `resolve_secret_fields(config, fields, secrets)` returns a `PluginConfig` with the values. A field with a plain value stays the same.
+- `get_secret_reference(value)` returns the name in a reference, or `None` for a plain value.
+
+A reference to a missing secret raises `PluginSecretError` with the `name` and the `field`.
+
 ## Activate plugins
 
-`PluginHost.activate(config, catalog)` is an async context manager.
+`PluginHost.activate(config, catalog, strict=False)` is an async context manager.
 It takes the `PluginCatalog` from `discover_plugins()`.
+
+A plugin that cannot load, register, or start does not stop the other plugins.
+The host logs its error with the `ovid_core.plugins.host` logger and puts it in `failures`.
+With `strict=True`, the first error stops the started plugins and `activate` raises it.
 
 ```python
 from ovid_core.plugins import PluginHost, discover_plugins
@@ -274,8 +298,8 @@ Activation does these steps in this sequence:
 2. It loads each enabled plugin with `load_plugin()` in the order of `OvidConfig.plugins`.
 3. It validates the plugin configuration with `config_model`.
 4. It calls `register` and awaits the result if `register` is async.
-5. It commits the registrations into `PluginHost.registrar` and applies `PluginConfig.contributions`.
-6. After all plugins register, it runs the startup callbacks of each plugin in plugin order.
+5. It checks the registrations and applies `PluginConfig.contributions`.
+6. After all plugins register, it runs the startup callbacks of each plugin in plugin order. Then it commits the registrations of the plugin into `PluginHost.registrar`.
 
 `PluginHost` exposes these members:
 
@@ -291,6 +315,7 @@ Activation does these steps in this sequence:
 | `resource_schemes` | The scheme handlers of all enabled plugins, in plugin order and registration order. |
 | `content_formats` | The format handlers of all enabled plugins, in plugin order and registration order. |
 | `registrar` | The `PluginRegistrar` that holds the committed factories with their namespaced IDs. |
+| `failures` | A mapping from the ID of each plugin that is off after an error to its `PluginError`. |
 
 Give the capabilities to `AgentDefinition.capabilities`.
 Give the skill directories to `SkillLibraryConfig`.
@@ -306,13 +331,14 @@ When the `async with` block ends, the host runs the shutdown callbacks in revers
 In one plugin, startup callbacks run in registration order and shutdown callbacks run in reverse registration order.
 
 A plugin is started when all its startup callbacks complete.
-If a startup callback fails, the host runs the shutdown callbacks of the started plugins in reverse order.
-It does not run the shutdown callbacks of the plugin that failed.
+If a startup callback fails, the host does not run the shutdown callbacks of that plugin.
+With `strict=True`, it then runs the shutdown callbacks of the started plugins in reverse order.
 If a shutdown callback fails, the host continues with the other shutdown callbacks and then raises the error.
 
 ## Errors
 
-`PluginHost.activate()`, `PluginHost.build_capabilities()`, and the service factories of a plugin raise `PluginError` with `plugin_id` and `phase`.
+`PluginHost.failures` and `PluginHost.activate(strict=True)` give a `PluginError` with `plugin_id` and `phase`.
+`PluginHost.build_capabilities()` and the service factories of a plugin raise the same error.
 
 | Phase | Condition |
 | --- | --- |
@@ -324,7 +350,8 @@ If a shutdown callback fails, the host continues with the other shutdown callbac
 | `'shutdown'` | A shutdown callback raises an exception. |
 
 Each error keeps the original exception as its cause.
-An application can use `plugin_id` to activate the plugins again without the plugin that failed.
+A `'build'` error comes after the start of the plugins.
+To continue, an application activates the plugins again without the plugin that `plugin_id` names.
 
 ## Stable IDs and collisions
 

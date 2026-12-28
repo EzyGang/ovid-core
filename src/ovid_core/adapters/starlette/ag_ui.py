@@ -17,7 +17,7 @@ from ovid_core.adapters.starlette.http import (
     read_json_body,
 )
 from ovid_core.persistence import ConversationStore
-from ovid_core.runs.commits import _persist_result, _start_commit, _wait_for_commit
+from ovid_core.runs.commits import _persist_result, _persist_stopped_run
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, RequestContext
 from ovid_core.server.conversations import _build_stopped_partial
 from ovid_core.server.models import ServerConfig
@@ -81,9 +81,8 @@ async def _run(
         config=config,
     )
 
-    return integration.build_streaming_response(
-        integration.stream(native_events, on_complete=partial(_persist_result, store, journal=None))
-    )
+    complete = partial(_persist_result, store, journal=None, ended=runtime.build_run_end_sink(agent_id))
+    return integration.build_streaming_response(integration.stream(native_events, on_complete=complete))
 
 
 async def _stream_native_events[Deps, Output](
@@ -104,6 +103,11 @@ async def _stream_native_events[Deps, Output](
             ):
                 yield event
         except (Exception, asyncio.CancelledError) as error:
-            partial = _build_stopped_partial(integration.get_partial(), error, session.deadline)
-            await _wait_for_commit(_start_commit(store, partial, journal=None), config.shutdown_grace_seconds)
+            await _persist_stopped_run(
+                store,
+                _build_stopped_partial(integration.get_partial(), error, session.deadline),
+                journal=None,
+                ended=runtime.build_run_end_sink(agent_id),
+                grace_seconds=config.shutdown_grace_seconds,
+            )
             raise

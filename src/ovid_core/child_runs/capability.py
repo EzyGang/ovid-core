@@ -52,11 +52,13 @@ class _TaskToolset[Deps](BaseToolset[Deps]):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ChildRunCapability[Deps](BaseCapability[Deps]):
+    """Without `store_for`, the children use the stores of `background`."""
+
     id: str = field(default='child_runs', init=False)
     description: str = field(default='Child agent runs for self-contained tasks', init=False)
     defer_loading: bool = field(default=False, init=False)
     profiles: tuple[ChildProfile[Deps], ...]
-    store_for: Callable[[ConversationId], ChildRunStore]
+    store_for: Callable[[ConversationId], ChildRunStore] | None = None
     max_running: PositiveInt = 4
     max_depth: PositiveInt = 1
     background: BackgroundChildRuns | None = None
@@ -64,8 +66,11 @@ class ChildRunCapability[Deps](BaseCapability[Deps]):
 
     def __post_init__(self) -> None:
         background = self.background
+        store_for = self.store_for or (background.store_for if background is not None else None)
+        if store_for is None:
+            raise ValueError('child runs need store_for or background')
         tool = TaskTool[Deps](
-            profiles=self.profiles, store_for=self.store_for, max_running=self.max_running, background=background
+            profiles=self.profiles, store_for=store_for, max_running=self.max_running, background=background
         )
         roster = '\n'.join(f'- {profile.name}: {profile.description}' for profile in self.profiles)
         instructions = (

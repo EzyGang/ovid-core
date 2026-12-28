@@ -132,7 +132,7 @@ async def test_rejected_plugin_fails_before_any_import(
     message: str,
 ) -> None:
     with pytest.raises(PluginError, match=message) as error:
-        async with PluginHost.activate(config, catalog_module):
+        async with PluginHost.activate(config, catalog_module, strict=True):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == (plugin_id, 'load')
@@ -157,7 +157,7 @@ async def test_bad_plugin_configuration_names_plugin_and_problem(
     catalog = build_plugin_catalog(mocker, RecordingPlugin(id='jira', events=events, config_model=model))
 
     with pytest.raises(PluginError, match=message) as error:
-        async with PluginHost.activate(_build_config(jira=plugin_config), catalog):
+        async with PluginHost.activate(_build_config(jira=plugin_config), catalog, strict=True):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('jira', 'config')
@@ -170,7 +170,9 @@ async def test_register_failure_starts_no_plugin(mocker: MockerFixture) -> None:
     beta = RecordingPlugin(id='beta', events=events, failure='register')
 
     with pytest.raises(PluginError, match="Plugin 'beta' failed to register: registration broke") as error:
-        async with PluginHost.activate(_build_config('alpha', 'beta'), build_plugin_catalog(mocker, alpha, beta)):
+        async with PluginHost.activate(
+            _build_config('alpha', 'beta'), build_plugin_catalog(mocker, alpha, beta), strict=True
+        ):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('beta', 'register')
@@ -185,12 +187,41 @@ async def test_startup_failure_shuts_down_started_plugins_in_reverse_order(mocke
 
     with pytest.raises(PluginError, match="Plugin 'gamma' failed during startup: startup broke") as error:
         async with PluginHost.activate(
-            _build_config('alpha', 'beta', 'gamma'), build_plugin_catalog(mocker, alpha, beta, gamma)
+            _build_config('alpha', 'beta', 'gamma'), build_plugin_catalog(mocker, alpha, beta, gamma), strict=True
         ):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('gamma', 'startup')
     assert events == ['alpha:start', 'beta:start', 'gamma:start', 'beta:stop', 'alpha:stop']
+
+
+async def test_failed_plugins_are_off_and_the_other_plugins_start_once(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    events: list[str] = []
+    catalog = build_plugin_catalog(
+        mocker,
+        RecordingPlugin(id='alpha', events=events),
+        RecordingPlugin(id='beta', events=events, failure='register'),
+        RecordingPlugin(id='gamma', events=events, failure='startup'),
+        AsyncRecordingPlugin(id='delta', events=events),
+    )
+    config = _build_config('absent', 'alpha', 'beta', 'gamma', 'delta')
+
+    async with PluginHost.activate(config, catalog) as plugins:
+        failures = {plugin_id: error.phase for plugin_id, error in plugins.failures.items()}
+        capability_ids = plugins.capability_ids
+        with pytest.raises(PluginError):
+            plugins.registrar.select_capability_factories(('gamma.math',))
+
+    assert failures == {'absent': 'load', 'beta': 'register', 'gamma': 'startup'}
+    assert capability_ids == ('alpha.math', 'alpha.notes', 'delta.math', 'delta.notes')
+    assert events == ['alpha:start', 'gamma:start', 'delta:start', 'delta:stop', 'alpha:stop']
+    assert [record.message for record in caplog.records] == [
+        "Plugin 'absent' is not installed",
+        "Plugin 'beta' failed to register: registration broke",
+        "Plugin 'gamma' failed during startup: startup broke",
+    ]
 
 
 async def test_shutdown_runs_in_reverse_order_after_a_shutdown_failure(mocker: MockerFixture) -> None:

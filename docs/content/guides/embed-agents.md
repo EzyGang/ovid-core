@@ -309,6 +309,34 @@ You do not need a global agent registry.
 
 Tests can supply a different model factory, compiler, dependency value, store, or constructed agent.
 
+## Rebuild an agent after a change
+
+A long-lived application can get new settings or a new login while a server runs.
+`create_rebuilding_agent` builds a new agent for the next run, and the active runs keep the old one:
+
+```python
+from ovid_core import AgentFactory
+from ovid_core.rebuilding import AgentBuild, RebuildRules, create_rebuilding_agent
+
+
+async def build_advisor(settings: ApplicationSettings) -> AgentBuild[ApplicationSettings, None, str]:
+    connections = await open_connections(settings)
+    agent = await AgentFactory(config=settings.to_ovid_config()).build(advisor_definition(connections))
+
+    return AgentBuild(configuration=settings, agent=agent, close=connections.aclose)
+
+
+advisor = await create_rebuilding_agent(RebuildRules(load=load_settings, build=build_advisor))
+try:
+    await advisor.agent.run('Review the plan.', deps=None)
+finally:
+    await advisor.close()
+```
+
+Register `advisor.agent` in a server as each other agent.
+The configuration must contain each value that decides about the build, for example the revision of the stored login.
+[Agent that follows a configuration](../api/agents.md#agent-that-follows-a-configuration) describes all rules.
+
 ## Choosing the boundary
 
 - Start in process.

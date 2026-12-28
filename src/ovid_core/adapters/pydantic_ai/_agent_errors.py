@@ -64,6 +64,8 @@ def normalize_run_error(error: Exception) -> OvidCoreError:
     message = f'Provider request failed ({kind})'
     if status_code is not None:
         message = f'Provider request failed ({kind}, status {status_code})'
+    if status_code == 404:
+        message = f'{message}. Check that the provider offers the model {error.model_name!r} to this account'
     if error.retry_after is not None:
         message = f'{message}. The provider asked for a wait of {error.retry_after:g} seconds before a retry'
 

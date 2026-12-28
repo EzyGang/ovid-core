@@ -7,6 +7,8 @@ from ovid_core.routing.models import ModelRef as ModelRef
 from ovid_core.routing.models import ModelRouteRef as ModelRouteRef
 from ovid_core.routing.models import ModelRuntime as ModelRuntime
 from ovid_core.routing.models import ModelSelector as ModelSelector
+from ovid_core.routing.models import NativeCompactionSupport as NativeCompactionSupport
+from ovid_core.routing.models import PromptCacheSupport as PromptCacheSupport
 from ovid_core.routing.models import ResolvedModel as ResolvedModel
 from ovid_core.routing.options import ModelProviderOption as ModelProviderOption
 from ovid_core.routing.options import ModelSelectionOptions as ModelSelectionOptions

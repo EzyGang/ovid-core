@@ -1,13 +1,15 @@
 from collections.abc import Sequence
+from typing import Any
 
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.errors import ExtensionCollisionError
-from ovid_core.tools.base import BaseToolset
+from ovid_core.tools.base import BaseTool, BaseToolset
 
 
 def validate_extension_ids[Deps](
     capabilities: Sequence[BaseCapability[Deps]],
     direct_toolsets: Sequence[BaseToolset[Deps]],
+    direct_tools: Sequence[BaseTool[Deps, Any, Any]],
 ) -> None:
     capability_ids: set[str] = set()
     tool_owners: dict[str, str] = {}
@@ -26,6 +28,8 @@ def validate_extension_ids[Deps](
         for toolset in capability.contributions.toolsets:
             _add_owned(toolset.id, owner, toolset_owners, 'toolset')
 
+    for tool in direct_tools:
+        _add_owned(tool.id, 'the agent definition', tool_owners, 'tool')
     for toolset in direct_toolsets:
         _add_owned(toolset.id, f'toolset {toolset.id!r}', toolset_owners, 'toolset')
 

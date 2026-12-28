@@ -37,13 +37,16 @@ class BackgroundChildError(OvidCoreError):
 
 
 class BackgroundChildRuns:
-    """Create one instance for the life of the application, so a new agent generation keeps the running children."""
+    """Create one instance for the life of the application, so a new agent generation keeps the running children.
+
+    Without `store_for`, `history_store` keeps the children too, so it must be a `ChildRunStore`.
+    """
 
     def __init__(
         self,
         *,
         history_store: ConversationStore,
-        store_for: Callable[[ConversationId], ChildRunStore],
+        store_for: Callable[[ConversationId], ChildRunStore] | None = None,
         events: ServerEventHub,
         report: ReportSink | None = None,
         max_background: PositiveInt = 4,
@@ -52,7 +55,12 @@ class BackgroundChildRuns:
         sibling_wait_seconds: float = 1.0,
     ) -> None:
         self._history_store = history_store
-        self._store_for = store_for
+        if store_for is not None:
+            self.store_for = store_for
+        elif isinstance(history_store, ChildRunStore):
+            self.store_for = lambda _: history_store
+        else:
+            raise ValueError('background child runs need store_for, because history_store is not a ChildRunStore')
         self._reports = BackgroundReports(events=events, report=report, sibling_wait_seconds=sibling_wait_seconds)
         self._max_background = max_background
         self._limits = background_limits
@@ -99,7 +107,7 @@ class BackgroundChildRuns:
         child = BackgroundChild(
             context,
             profile,
-            store=self._store_for(parent),
+            store=self.store_for(parent),
             conversation_id=conversation_id,
             tracker=tracker,
             title=title,
@@ -153,7 +161,7 @@ class BackgroundChildRuns:
             await self._reports.send(group, child)
 
     async def list_records(self, parent_conversation_id: ConversationId) -> tuple[BackgroundChildRecord, ...]:
-        store = self._store_for(parent_conversation_id)
+        store = self.store_for(parent_conversation_id)
 
         return tuple(
             [
@@ -174,7 +182,7 @@ class BackgroundChildRuns:
         if child is None:
             raise BackgroundChildError(f'Unknown background task {child_conversation_id}')
         if isinstance(child, RecoveredChild):
-            return await child.get_result(self._store_for(parent_conversation_id))
+            return await child.get_result(self.store_for(parent_conversation_id))
 
         with suppress(TimeoutError):
             async with asyncio.timeout(wait_seconds):

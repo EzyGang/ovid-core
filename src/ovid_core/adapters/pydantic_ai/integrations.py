@@ -41,7 +41,10 @@ from ovid_core.skills import SkillsCapability
 
 
 def adapt_integration_capability[Deps](
-    source: BaseCapability[Deps], *, redactor: SecretRedactor = SecretRedactor()
+    source: BaseCapability[Deps],
+    *,
+    redactor: SecretRedactor = SecretRedactor(),
+    context_window: int | None = None,
 ) -> AbstractCapability[Deps] | None:
     capability = _unwrap_pydantic_ai_capability(source)
     if capability is not None:
@@ -50,9 +53,9 @@ def adapt_integration_capability[Deps](
     if isinstance(source, HistoryProcessorCapability):
         return HistoryProcessorAdapter(source)
     if isinstance(source, CompactionCapability):
-        return adapt_compaction_capability(source)
+        return adapt_compaction_capability(source, context_window)
     if isinstance(source, ContextPruningCapability):
-        return ContextPruningAdapter(source)
+        return ContextPruningAdapter(source, context_window)
     if isinstance(source, DeferredToolAnswerCapability):
         return adapt_deferred_answer_capability(source)
     if isinstance(source, ProviderCapability):

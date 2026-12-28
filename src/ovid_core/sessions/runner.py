@@ -9,6 +9,7 @@ from ovid_core.sessions.hooks import (
     CompactionRequest,
     ForkDecision,
     ForkRequest,
+    RunEnd,
     SessionContext,
     SessionShutdownReason,
 )
@@ -31,6 +32,10 @@ class SessionHookRunner:
     async def handle_session_shutdown(self, context: SessionContext, reason: SessionShutdownReason) -> None:
         for hook in reversed(self._hooks):
             await self._notify(hook, 'on_session_shutdown', hook.handle_session_shutdown(context, reason))
+
+    async def handle_run_end(self, context: SessionContext, end: RunEnd) -> None:
+        for hook in self._hooks:
+            await self._notify(hook, 'on_run_end', hook.handle_run_end(context, end))
 
     async def fork[Result](
         self,

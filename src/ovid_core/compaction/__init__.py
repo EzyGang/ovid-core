@@ -7,6 +7,9 @@ from ovid_core.compaction.planning import TokenEstimate as TokenEstimate
 from ovid_core.compaction.planning import apply_prune as apply_prune
 from ovid_core.compaction.planning import plan_prune as plan_prune
 from ovid_core.compaction.prepared import PreparedSummaries as PreparedSummaries
+from ovid_core.compaction.prompts import SUMMARY_INSTRUCTIONS as SUMMARY_INSTRUCTIONS
+from ovid_core.compaction.prompts import SummaryRequest as SummaryRequest
+from ovid_core.compaction.prompts import build_summary_prompt as build_summary_prompt
 from ovid_core.compaction.pruning import ContextPruningCapability as ContextPruningCapability
 from ovid_core.compaction.pruning import InMemoryPrunedResultStore as InMemoryPrunedResultStore
 from ovid_core.compaction.pruning import PrunedResult as PrunedResult
@@ -18,7 +21,6 @@ from ovid_core.compaction.pruning import PruneStub as PruneStub
 from ovid_core.compaction.summarizing import AgentSummarizer as AgentSummarizer
 from ovid_core.compaction.summarizing import SummaryAgent as SummaryAgent
 from ovid_core.compaction.summarizing import SummaryAugmenter as SummaryAugmenter
-from ovid_core.compaction.summarizing import SummaryRequest as SummaryRequest
 from ovid_core.compaction.summarizing import estimate_context_tokens as estimate_context_tokens
 from ovid_core.compaction.summarizing import find_previous_summary as find_previous_summary
 from ovid_core.compaction.transcript import estimate_message_tokens as estimate_message_tokens
