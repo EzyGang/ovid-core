@@ -24,13 +24,12 @@ _MAX_PATH_CHARS = 4_096
 
 def resolve_path(path: str, workspace: Path) -> Path | None:
     """Follow the symbolic links in `path` as the file system does, or return `None` when the path is not valid."""
-    # Windows resolves a path with a null character, and only a later use of the result fails.
-    if '\0' in path:
-        return None
+    # Windows resolves a path with one of these characters, and only a later use of the result fails.
     try:
-        return (workspace / path).resolve()
-    except ValueError:
-        return None
+        is_valid = b'\0' not in path.encode()
+    except UnicodeEncodeError:
+        is_valid = False
+    return (workspace / path).resolve() if is_valid else None
 
 
 def resolve_rule_path(path: str, workspace: Path) -> str | None:

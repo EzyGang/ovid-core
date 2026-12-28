@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import Sequence
 from datetime import timedelta
 from functools import cached_property
@@ -167,4 +168,15 @@ async def test_a_system_without_posix_modes_skips_the_mode_case(tmp_path: Path, 
     suite.root = tmp_path
 
     with pytest.raises(SkipTest, match='no POSIX file modes'):
+        await suite.test_only_the_user_can_read_an_artifact()
+
+
+async def test_a_store_with_files_for_other_users_fails(tmp_path: Path, mocker: MockerFixture) -> None:
+    mocker.patch.object(ArtifactStoreSuite, 'has_posix_modes', True)
+    open_file = os.open
+    mocker.patch('ovid_core.artifacts.store.os.open', side_effect=lambda path, flags, _: open_file(path, flags, 0o644))
+    suite = TestFileArtifactStore()
+    suite.root = tmp_path
+
+    with pytest.raises(AssertionError, match='Only the user can read the file'):
         await suite.test_only_the_user_can_read_an_artifact()
