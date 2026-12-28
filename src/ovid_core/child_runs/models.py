@@ -167,6 +167,7 @@ class BackgroundChildRecord(BaseModel):
 
 class ChildPendingCall(_ChildToolCall):
     reason: str | None
+    metadata: dict[str, JsonValue] | None = None
 
 
 class ChildApproval(BaseModel):

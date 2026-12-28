@@ -5,7 +5,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from ovid_core import OvidAgent
-from ovid_core.child_runs import ChildRunFinished
+from ovid_core.child_runs import ChildApproval, ChildRunFinished
 from ovid_core.runtime import ConversationId, DeferredRunResult, RunResult
 from ovid_core.tools import InterruptedRunResume, ToolCallApproved, ToolCallDenied
 from tests.child_runs.child_helpers import (
@@ -18,7 +18,7 @@ from tests.child_runs.child_helpers import (
     run_parent,
 )
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.deferred_consumer import DangerTool, ExternalTool, ScriptedModel
+from tests.support.deferred_consumer import CheckTool, DangerTool, ExternalTool, ScriptedModel
 from tests.support.journal_consumer import TranscriptStore
 
 
@@ -70,11 +70,25 @@ async def test_child_approval_request_defers_the_parent_with_one_approval() -> N
         'child_run': {
             'child_conversation_id': str(deferred.child_id),
             'summary': "Child run 'explore' asks to run: danger",
-            'calls': [{'tool_name': 'danger', 'arguments': {'value': 1}, 'reason': 'Deletes values'}],
+            'calls': [{'tool_name': 'danger', 'arguments': {'value': 1}, 'reason': 'Deletes values', 'metadata': None}],
         }
     }
     assert deferred.tool.calls == []
     assert (await deferred.store.load_deferred_requests(deferred.child_id)) is not None
+
+
+async def test_child_approval_request_keeps_the_metadata_of_the_child_call() -> None:
+    store = TranscriptStore()
+    child = ChildModel(('check', {'value': 1}, 'c1'))
+    agent = await build_child_agent(ScriptedModel(_TASK), child, store, child_tools=(CheckTool(),))
+
+    run = await run_parent(agent, store, ConversationId.new())
+
+    assert isinstance(run.result, DeferredRunResult)
+    [task] = run.result.requests.calls
+    assert task.metadata is not None
+    approval = ChildApproval.model_validate(task.metadata['child_run'])
+    assert [(call.tool_name, call.metadata) for call in approval.calls] == [('check', {'limit': 10})]
 
 
 async def test_approving_the_parent_call_continues_the_same_child() -> None:
