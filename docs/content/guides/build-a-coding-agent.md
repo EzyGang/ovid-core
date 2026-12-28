@@ -431,7 +431,9 @@ The client of this guide forgets the ID when it ends. Keep the ID in your user i
 ## 6. Undo the last changes
 
 `SnapshotHook` keeps the files of the project before and after each run that can change files.
-`GitSnapshotStore` stores them in a Git repository of its own, so your project needs no commit:
+`GitSnapshotStore` stores them in a Git repository of its own, so your project needs no commit.
+An answer to an approval starts a new run, so one prompt can have several runs.
+The undo reads the conversation in the store of step 5, and restores the files of all runs of the last prompt:
 
 ```diff title="coding_agent/agent.py"
  from ovid_native.search import SearchCapability
@@ -487,11 +489,11 @@ The client sends the command when you type `/undo`:
          result = await run(server, AgentRunRequest(prompt=prompt, conversation_id=conversation_id))
 ```
 
-The command changes nothing when you edited one of the files after the run. It then returns these files as `conflicts`.
+The command changes nothing when you edited one of the files during or after these runs. It then returns these files as `conflicts`.
 
 **You decide:**
 
-- What the user can do with a conflict. [`plan_undo`](../native/snapshots.md#plan-an-undo) gives you the parts for another behavior, for example an undo of several runs.
+- What the user can do with a conflict. [`plan_undo`](../native/snapshots.md#plan-an-undo) gives you the parts for another behavior, for example an undo of several turns.
 - What the model knows about the undo. Its messages still describe the changes, so tell it in the next prompt.
 
 ## 7. Run commands
