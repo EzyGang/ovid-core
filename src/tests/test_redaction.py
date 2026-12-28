@@ -1,4 +1,5 @@
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -116,7 +117,7 @@ def test_a_stream_holds_only_a_text_that_can_continue() -> None:
     ]
 
 
-def test_a_file_is_rewritten_for_the_owner_only_and_keeps_bytes_that_are_no_text(tmp_path: Path) -> None:
+def test_a_file_is_rewritten_and_keeps_bytes_that_are_no_text(tmp_path: Path) -> None:
     path = tmp_path / 'output.txt'
     path.write_bytes(b'\xff one\r\nsecret-value\r\nsecret-val')
     redactor = SecretRedactor((('key', 'secret-value'),))
@@ -124,15 +125,26 @@ def test_a_file_is_rewritten_for_the_owner_only_and_keeps_bytes_that_are_no_text
     redactor.redact_file(path)
 
     assert path.read_bytes() == b'\xff one\r\n[secret: key]\r\nsecret-val'
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert [item.name for item in tmp_path.iterdir()] == ['output.txt']
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='Windows has no POSIX file modes')
+def test_a_rewritten_file_is_readable_only_by_the_owner(tmp_path: Path) -> None:
+    path = tmp_path / 'output.txt'
+    path.write_text('text')
+    path.chmod(0o644)
+
+    SecretRedactor().redact_file(path)
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_a_file_that_cannot_be_read_leaves_no_copy(tmp_path: Path) -> None:
     folder = tmp_path / 'folder'
     folder.mkdir()
 
-    with pytest.raises(IsADirectoryError):
+    # Windows gives a `PermissionError` for a folder.
+    with pytest.raises((IsADirectoryError, PermissionError)):
         SecretRedactor().redact_file(folder)
 
     assert [item.name for item in tmp_path.iterdir()] == ['folder']
