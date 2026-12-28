@@ -52,8 +52,8 @@ class ArtifactStoreSuite(StoreSuite[ArtifactStore]):
         async with self._use_store() as store:
             artifact = await store.write_artifact(ConversationId.new(), 'text')
 
-            expect(await _get_mode(artifact.path), 0o600, 'Only the user can read the file.')
-            expect(await _get_mode(artifact.path.parent), 0o700, 'Only the user can read the folder.')
+            modes = [await _get_mode(path) for path in (artifact.path, artifact.path.parent)]
+            expect(modes, [0o600, 0o700], 'Only the user can read the file and its folder.')
 
     async def test_an_artifact_survives_a_restart(self) -> None:
         self._require_durable()
