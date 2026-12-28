@@ -10,6 +10,7 @@ from ovid_core.messages.content import UserContent
 from ovid_core.models import BaseModel
 from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
+from ovid_core.tools.access import CallAccess
 from ovid_core.tools.models import AgentToolDescriptor, AgentToolsetDescriptor, ToolApproval, ToolEffect, ToolResult
 
 
@@ -72,6 +73,7 @@ class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
     result_type: type[Result]
     approval: ToolApproval = ToolApproval()
     effect: ToolEffect = ToolEffect()
+    access: CallAccess = CallAccess()
     timeout_seconds: float | None = None
     defer_loading: bool = False
     presentation: ToolPresentation = ToolPresentation()
@@ -103,6 +105,14 @@ class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
     def get_idempotency_key(self, arguments: Args) -> str | None:
         del arguments
         return None
+
+    async def describe_access(self, context: ToolExecutionContext[Deps], arguments: Args) -> CallAccess:
+        """Return what this call reaches, before a permission policy decides about it.
+
+        Override it when the access depends on the arguments. A tool with the same access for each call sets `access`.
+        """
+        del context, arguments
+        return self.access
 
     @abstractmethod
     async def execute(self, context: ToolExecutionContext[Deps], arguments: Args) -> Result: ...

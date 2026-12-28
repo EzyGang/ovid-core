@@ -1,0 +1,96 @@
+import shlex
+
+from pydantic import JsonValue
+
+from ovid_core.hooks import RequireApproval, ToolCall, ToolCallSource
+from ovid_core.permissions import PermissionRequest
+from ovid_core.runtime import ConversationId
+from ovid_core.tools import CallAccess, CommandAccess, PathAccess, ToolApproval, ToolExecutionContext
+from ovid_core.tools.commands import CertainCommand, CommandReading, PossibleCommand, ShellWord, get_program
+from tests.support.agent_consumer import AgentDependencies
+from tests.support.deferred_consumer import RecordingTool, ValueArguments
+
+
+CONVERSATION = ConversationId.new()
+HARMLESS = CallAccess(complete=True)
+UNKNOWN = CallAccess()
+
+
+def read_words(text: str) -> tuple[ShellWord, ...]:
+    kinds = {'$': 'value', '*': 'pattern'}
+    return tuple(
+        ShellWord(text=word, expansion=next((kind for sign, kind in kinds.items() if sign in word), 'none'))
+        for word in shlex.split(text)
+    )
+
+
+def run_command(text: str, *, folder: str = '.', paths: tuple[str, ...] = ()) -> CallAccess:
+    """Return the access of a command. In `text`, `&&` separates commands, and `sudo` makes a command uncertain."""
+    parts = [read_words(part) for part in text.split('&&')]
+    possible = tuple(
+        PossibleCommand(
+            texts=(' '.join(word.text for word in words),),
+            program=get_program(words[0].text),
+            arguments=tuple(word.text for word in words[1:]),
+            words=words,
+        )
+        for words in parts
+    )
+    is_certain = not any(words[0].text == 'sudo' for words in parts)
+    certain = tuple(CertainCommand(words=words) for words in parts) if is_certain else ()
+    reading = CommandReading(possible=possible, certain=certain)
+    return CallAccess(complete=True, commands=(CommandAccess(folder=folder, reading=reading, paths=paths),))
+
+
+def write_files(*paths: str) -> CallAccess:
+    return CallAccess(complete=True, paths=tuple(PathAccess(path=path, kind='write') for path in paths))
+
+
+def read_files(*paths: str) -> CallAccess:
+    return CallAccess(complete=True, paths=tuple(PathAccess(path=path, kind='read') for path in paths))
+
+
+def search_folders(*paths: str) -> CallAccess:
+    return CallAccess(complete=True, paths=tuple(PathAccess(path=path, kind='search') for path in paths))
+
+
+def build_request(
+    access: CallAccess,
+    *,
+    tool: str = 'tool',
+    arguments: dict[str, JsonValue] | None = None,
+    source: ToolCallSource = 'ovid',
+    capability_id: str | None = None,
+    approval: ToolApproval = ToolApproval(),
+    question: RequireApproval | None = None,
+    is_approved: bool = False,
+) -> PermissionRequest:
+    call = ToolCall(
+        tool_name=tool, tool_call_id='call', arguments=arguments or {}, source=source, capability_id=capability_id
+    )
+    return PermissionRequest(
+        call=call,
+        access=access,
+        conversation_id=CONVERSATION,
+        approval=approval,
+        question=question,
+        is_approved=is_approved,
+    )
+
+
+class DescribedTool(RecordingTool):
+    """Run a command that `access` describes, or fail when it is an error."""
+
+    id = 'described'
+
+    def __init__(self, access: CallAccess | Exception) -> None:
+        super().__init__()
+        self._described = access
+
+    async def describe_access(
+        self, context: ToolExecutionContext[AgentDependencies], arguments: ValueArguments
+    ) -> CallAccess:
+        del context, arguments
+        if isinstance(self._described, Exception):
+            raise self._described
+        return self._described

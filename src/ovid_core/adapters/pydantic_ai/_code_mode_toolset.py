@@ -16,7 +16,7 @@ from pydantic_core import to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._code_mode_api import ApiTool
 from ovid_core.adapters.pydantic_ai._events import OvidCapabilityToolEvent
-from ovid_core.adapters.pydantic_ai.effects import resolve_effect
+from ovid_core.adapters.pydantic_ai.effects import ACCESS_KEY, resolve_effect
 from ovid_core.messages.arguments import cut_strings
 from ovid_core.models import BaseModel
 from ovid_core.redaction import SecretRedactor
@@ -42,11 +42,12 @@ def is_code_only(tool_def: ToolDefinition) -> bool:
 
 def is_scriptable(tools: Literal['read_only', 'no_approval'], ctx: RunContext[Any], tool_def: ToolDefinition) -> bool:
     del ctx
-    if tool_def.kind != 'function':
+    metadata = tool_def.metadata or {}
+    if tool_def.kind != 'function' or metadata.get('ovid_approval', {}).get('required') is True:
         return False
     if is_code_only(tool_def):
         return True
-    if (tool_def.metadata or {}).get('ovid_scriptable', True) is False:
+    if metadata.get('ovid_scriptable', True) is False:
         return False
 
     effect = resolve_effect(tool_def)
@@ -75,6 +76,9 @@ class OvidCodeModeToolset[Deps](CodeModeToolset[Deps]):
             if tool is not api and not is_code_only(tool.tool_def)
         }
 
+        # The hooks and the permission policy see each call of the script itself.
+        metadata = {**(run_code.tool_def.metadata or {}), ACCESS_KEY: {'complete': True}}
+        run_code.tool_def = replace(run_code.tool_def, metadata=metadata)
         return {**direct, RUN_CODE_TOOL_NAME: run_code}
 
     async def get_instructions(self, ctx: RunContext[Deps]) -> list[InstructionPart]:

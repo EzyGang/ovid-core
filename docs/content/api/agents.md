@@ -161,6 +161,7 @@ class AgentDefinition[Deps, Output]:
     tools: tuple[BaseTool[Deps, Any, Any], ...] = ()
     tool_approval: ToolApproval | None = None
     hooks: tuple[BaseToolHook[Deps], ...] = ()
+    permissions: PermissionPolicy | None = None
     policy: AgentRunPolicy = AgentRunPolicy()
     observability: ObservabilityConfig = ObservabilityConfig()
     services: AgentServices = AgentServices()
@@ -223,6 +224,14 @@ These controls still apply:
 Set `required=True` to require approval for all Ovid tools.
 This override does not change tools from a Pydantic AI capability passthrough.
 Those tools keep the approval behavior of their source capability.
+
+### Permission policy
+
+Set `permissions` to let a `PermissionPolicy` decide over each tool call, with approval modes, rules and restricted folders.
+The policy also decides over MCP tools and tools from a passthrough, and it decides after all hooks.
+A `ToolApproval(required=True)` then asks only when neither a rule nor the mode allows the call.
+`None` is the default. Then only the `ToolApproval` of each tool, the hooks and the tools themselves ask.
+[Control permissions](../guides/control-permissions.md) describes the policy.
 
 ### Secret redaction
 

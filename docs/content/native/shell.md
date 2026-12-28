@@ -9,7 +9,8 @@ Installation adds no tool to an agent. Add each capability explicitly.
 | `ovid_native.shell.jobs` | `ShellJobs`, the service that keeps the background commands of all conversations |
 | `ovid_native.shell.jobs_capability` | `ShellJobsCapability` adds the tools `shell_start`, `shell_status`, `shell_output` and `shell_cancel` |
 | `ovid_native.shell.job_commands` | `build_shell_job_commands`, the commands of a server for its client |
-| `ovid_native.shell.calls` | `read_shell_call`, which reads the command of a call for a rule, and `format_shell_stub` |
+| `ovid_native.shell.access` | `describe_shell_call`, which tells a permission policy what a command reaches |
+| `ovid_native.shell.calls` | `format_shell_stub`, which describes a call in one line for a context pruning |
 | `ovid_native.shell.models` | The limits, the environment and the names that you can change |
 | `ovid_native.command.reading` | `read_command`, which reads a command text |
 
@@ -195,48 +196,39 @@ When the process ends without this call, [Reap orphaned processes](command.md#re
 The tools `shell` and `shell_start` declare an approval, so each call waits for the answer of the user.
 `AgentDefinition.tool_approval` replaces the approval of all tools of an agent.
 
-Use a tool hook for a rule about the command. This hook denies `git push` and asks for each command in another folder:
+Give the agent a [permission policy](../guides/control-permissions.md) for approval modes and for rules about the commands.
+This policy denies `git push`, allows `git status` and asks for each other command:
 
 ```python
-import asyncio
+from ovid_core.permissions import PermissionPolicy, PermissionRule
 
-from ovid_core.hooks import BaseToolHook, Deny, RequireApproval, ToolCall, ToolDecision
-from ovid_core.tools import ToolExecutionContext
-from ovid_native.shell.calls import read_shell_call
-
-
-class CommandRules(BaseToolHook[None]):
-    async def handle_before_tool(self, context: ToolExecutionContext[None], call: ToolCall) -> ToolDecision | None:
-        if call.tool_name not in ('shell', 'shell_start'):
-            return None
-
-        reading = await asyncio.to_thread(read_shell_call, call.arguments)
-        if reading is None:
-            return None
-        if reading.possible is None:
-            return Deny(message=f'The rules cannot read this command: {reading.incomplete_reason}.')
-        if any(item.program == 'git' and 'push' in item.arguments for item in reading.possible):
-            return Deny(message='Ask the user to push the commits.')
-
-        return RequireApproval(reason='Another folder') if call.arguments.get('cwd') else None
+policy = PermissionPolicy(
+    workspace=root,
+    mode='write',
+    rules=(
+        PermissionRule(tool='shell', match='git push*', verdict='deny'),
+        PermissionRule(tool='shell', match='git status*', verdict='allow'),
+    ),
+    rule_names={'shell_start': 'shell'},
+)
 ```
 
-Give the hook to `AgentDefinition.hooks`. The rule then applies in each of these places:
+Give the policy to `AgentDefinition.permissions`. It then applies in each of these places:
 
 - to the calls of the model
 - to the calls of a `run_code` script
 - to the calls after an approval of the user
 
-A child agent has a definition of its own. Give the hook to it too.
-
-Compare `call.tool_name`, which is the name that the model sees.
-Do not compare `call.tool_id`. The ID is `ovid_native.shell.run` for each wire name, and the rule would let each call through.
+A child agent has a definition of its own. Give the policy to it too.
+The rules compare the name that the model sees, so change them when you change a wire name.
 
 ## Read a command for your own rule
 
-`read_shell_call(arguments)` reads the arguments of a tool call. `read_command(text)` reads a text.
-Both return a `CommandReading`, and both run nothing.
-They block their thread, so call them with `asyncio.to_thread`.
+`read_command(text)` reads a text, and it returns a `CommandReading` of `ovid_core.tools.commands`.
+It runs nothing. It blocks its thread, so call it with `asyncio.to_thread`.
+`await describe_shell_call(arguments)` from `ovid_native.shell.access` reads the arguments of a call in a worker thread.
+It returns the `CallAccess` that the shell tools give to a permission policy. Use it in a shell tool of your own.
+`CommandAccess.paths` in it lists each path that a word or a redirect of the command shows.
 
 A denial and an approval need opposite answers, so a reading has two lists:
 
@@ -295,5 +287,5 @@ An argument of a `CertainCommand` can still have an expansion, for example `ls *
 Allow a call only when `certain` is not empty and each command in it is allowed.
 
 A job with `pty: true` runs in the shell of the system and not in the embedded shell.
-`read_shell_call` knows this. Pass `platform_shell=True` to `read_command` for such a text.
+Pass `platform_shell=True` to both functions for such a text.
 On Windows, this shell is `cmd.exe`. The reader finds the parts of its text, and it does not know the rules of `cmd.exe`.

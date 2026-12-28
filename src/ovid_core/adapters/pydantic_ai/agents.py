@@ -55,6 +55,7 @@ class DefaultAgentCompiler:
                 definition.toolsets,
                 tools=definition.tools,
                 tool_approval=definition.tool_approval,
+                has_permissions=definition.permissions is not None,
                 retries=policy.retries,
                 redactor=redactor,
                 context_window=resolved.handle.context_window,
@@ -64,6 +65,7 @@ class DefaultAgentCompiler:
                 capabilities=definition.capabilities,
                 retries=policy.retries,
                 redactor=redactor,
+                permissions=definition.permissions,
             )
             provider_retry = policy.provider_retry
             observability = definition.observability

@@ -2,6 +2,7 @@ from abc import abstractmethod
 from typing import Any, Protocol, runtime_checkable
 
 from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest, ResourceSource, ResourceSpec
+from ovid_core.tools.access import CallAccess
 from ovid_core.tools.base import ToolExecutionContext
 
 
@@ -49,6 +50,18 @@ class FileSchemeHandler(SchemeHandler, Protocol):
 
         Give a `ResourceStream` that reads lazily. The router reads only the first bytes to detect the media type.
         """
+
+
+@runtime_checkable
+class AccessDescriber(Protocol):
+    """A scheme handler that names what each read reaches, for a permission policy.
+
+    A `file`-backed handler without this method makes each of its reads unknown. A handler with another backing needs
+    it only when a read reaches more than its URL.
+    """
+
+    @abstractmethod
+    def describe_access(self, url: str) -> CallAccess: ...
 
 
 class FormatHandler(Protocol):

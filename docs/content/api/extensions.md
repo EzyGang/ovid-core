@@ -93,9 +93,9 @@ One tool call that waits for the application.
 
 - `tool_call_id: str`
 - `tool_name: str`
-- `arguments: dict[str, JsonValue]` contains the arguments that the model sent.
+- `arguments: dict[str, JsonValue]` contains the arguments that the tool would get. They differ from the arguments of the model when a hook changed them.
 - `kind: DeferredToolKind` is `approval`, `external`, or `question`.
-- `approval: ToolApproval | None` is the effective `ToolApproval` when the approval setting of the tool caused the pause.
+- `approval: ToolApproval | None` is the effective `ToolApproval` when the approval setting of the tool, a hook or a permission policy caused the pause.
 - `metadata: dict[str, JsonValue] | None` is the metadata of `ToolApprovalRequired` or `ToolDeferred`.
 
 `approval` is `None` for a call that raised `ToolApprovalRequired`.
@@ -123,7 +123,7 @@ It accepts answers for only some of the calls.
 | `ToolCallReturned(value)` | `returned` | `external`, `question` | The model receives the JSON `value` with outcome `success`. |
 | `ToolCallFailed(message)` | `failed` | `external`, `question` | The model receives `message` with outcome `failed`. |
 
-An answer cannot change the call arguments.
+An answer cannot change the call arguments, and an approval covers only the arguments of the request.
 
 ### `DeferredToolResume`
 
@@ -162,8 +162,7 @@ Frozen dataclass with:
 - `redactor: SecretRedactor = SecretRedactor()`
 
 `approved` is `True` when the application approved this call with `ToolCallApproved` or a Pydantic AI capability approved it.
-`approval_metadata` holds the metadata that a Pydantic AI capability supplies with an approval.
-An Ovid resume supplies no approval metadata, so the value is `None`.
+`approval_metadata` holds the metadata of the request that the user approved, or the metadata that a Pydantic AI capability supplies with an approval.
 `script_call` is `True` when a `run_code` script made the call.
 `redactor` holds the known secret values of the agent. Use it in a tool that cuts a text or writes a file, because the adapter can redact only the complete result. [Secret redaction](agents.md#secret-redaction) describes it.
 
@@ -222,7 +221,11 @@ class MyTool(BaseTool[Deps, ArgsModel, ResultModel]):
     scriptable: ClassVar[bool] = True
     script_result_type: ClassVar[type[BaseModel] | None] = None
 
+    access: CallAccess = CallAccess()
+
     def get_idempotency_key(self, arguments: ArgsModel) -> str | None: ...
+
+    async def describe_access(self, context: ToolExecutionContext[Deps], arguments: ArgsModel) -> CallAccess: ...
 
     async def execute(
         self,
@@ -304,6 +307,13 @@ An invalid, partial, or wrongly typed value gives the default and does not raise
 Then a replay can repeat a write or an external action.
 Use `replay='safe'` only when a second run cannot cause a new change.
 MCP annotations come from the MCP server, so a wrong hint from the server has the same risk.
+
+### Declaring what a call reaches
+
+A permission policy needs to know which files, commands and resources a call reaches.
+Set the class attribute `access` when each call reaches the same things, and override `describe_access` when it depends on the arguments.
+The default `CallAccess()` is unknown, so the call asks in each mode except `yolo`.
+[Declare what a tool reaches](../guides/control-permissions.md#declare-what-a-tool-reaches) describes the entries.
 
 ### Tool failure results
 
@@ -406,8 +416,9 @@ The adapter also passes the Pydantic AI exceptions `ApprovalRequired` and `CallD
 The tool hooks run in this order:
 
 - `handle_before_tool` runs before each start of the tool. This includes the start that raises the exception and the approved start.
+- `handle_tool_start` runs after them, when no hook, no [permission policy](../guides/control-permissions.md) and no missing approval stops the call.
 - `handle_after_tool` runs only when the tool returns a valid result.
-- No hook runs for a call that waits because the tool definition requires approval. That call starts only after approval.
+- Without a permission policy, no hook runs for a call that waits because the tool definition requires approval. That call starts only after approval.
 
 A hook can also ask for approval. It returns `RequireApproval`, as [Tool hooks](#tool-hooks) describes.
 
@@ -435,11 +446,12 @@ Override any async method:
 
 ```python
 async def handle_before_tool(self, context, call) -> ToolDecision | None: ...
+async def handle_tool_start(self, context, call) -> None: ...
 async def handle_after_tool(self, context, call, result) -> ToolResult | None: ...
 async def handle_tool_error(self, context, call, error) -> ToolResult | None: ...
 ```
 
-Each default returns `None` and changes nothing.
+Each default does nothing and changes nothing.
 `ToolDecision` is `Proceed | Deny | RequireApproval`.
 
 The hooks run for every tool of the agent:
@@ -549,6 +561,17 @@ The `tool_deferred` event carries `reason` and `metadata`.
 When the application approves the call on `resume`, `context.approved` is `True`.
 The adapter then ignores each `RequireApproval`, and the tool runs one time.
 
+An approval covers only the arguments that the request showed.
+The request shows the arguments after the hooks before this one.
+When the arguments after all hooks differ from the approved ones, the call asks again with the reason `The arguments changed after the approval`.
+
+### The start of a tool
+
+`handle_tool_start` runs when nothing can stop the call any more: after each `handle_before_tool`, the permission policy and the approval.
+`call.arguments` are the arguments that the tool gets.
+Use it for work that must happen only for a call that starts, for example a snapshot of the files.
+The method cannot change the call.
+
 ### Rewrite a result
 
 `handle_after_tool` runs after each start of the tool that returns a result.
@@ -591,7 +614,7 @@ In the last two cases, the original exception is `__cause__`.
 
 The adapter fails closed:
 
-- An exception in `handle_before_tool` denies the call. The message is `Tool call denied: hook <hook class> failed.`
+- An exception in `handle_before_tool` or `handle_tool_start` denies the call. The message is `Tool call denied: hook <hook class> failed.`
 - An exception in `handle_after_tool` or `handle_tool_error` fails the call. The message is `Tool call failed: hook <hook class> failed.`
 - The adapter does not catch `asyncio.CancelledError`.
 

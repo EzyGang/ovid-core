@@ -1,7 +1,10 @@
+from contextvars import ContextVar
+
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from pydantic_ai import RunContext as PydanticRunContext
 
 from ovid_core.adapters.pydantic_ai._code_mode import current_code_parent
+from ovid_core.adapters.pydantic_ai._deferred_tools import ANSWERED_REQUEST_KEY
 from ovid_core.errors import ToolExecutionError
 from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
@@ -11,6 +14,8 @@ from ovid_core.usage.models import Usage
 
 
 _JSON_VALUE_ADAPTER = TypeAdapter(JsonValue)
+# The permission policy answered the question of this call, so its tool must not ask the user.
+allowed_call: ContextVar[str | None] = ContextVar('allowed_call', default=None)
 
 
 def build_tool_context_from_pydantic[Deps](
@@ -26,11 +31,13 @@ def build_tool_context_from_pydantic[Deps](
         metadata = _JSON_VALUE_ADAPTER.validate_python(ctx.tool_call_metadata)
     except ValidationError as error:
         raise ToolExecutionError('Pydantic AI supplied invalid approval metadata') from error
+    if isinstance(metadata, dict) and isinstance(answered := metadata.get(ANSWERED_REQUEST_KEY), dict):
+        metadata = answered['metadata']
 
     return ToolExecutionContext(
         run=build_run_context_from_pydantic(ctx),
         tool_call_id=ctx.tool_call_id,
-        approved=ctx.tool_call_approved,
+        approved=ctx.tool_call_approved or allowed_call.get() == ctx.tool_call_id,
         approval_metadata=metadata,
         events=events,
         script_call=current_code_parent.get() not in (None, ctx.tool_call_id),

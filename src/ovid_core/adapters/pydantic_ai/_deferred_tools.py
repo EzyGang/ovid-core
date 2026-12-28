@@ -22,7 +22,10 @@ from ovid_core.tools.deferred import (
 from ovid_core.tools.models import ToolApproval
 
 
+# The metadata keys of the Pydantic AI requests and results. No key reaches an `ovid_core` value.
 HOOK_APPROVAL_KEY = 'ovid_hook_approval'
+CALL_ARGUMENTS_KEY = 'ovid_call_arguments'
+ANSWERED_REQUEST_KEY = 'ovid_answered_request'
 
 
 def build_interrupted_closing(
@@ -94,7 +97,7 @@ def adapt_deferred_answer_capability[Deps](source: DeferredToolAnswerCapability[
         )
         pending.check_answers(answers)
 
-        return convert_deferred_results_to_pydantic(answers)
+        return convert_deferred_results_to_pydantic(pending, answers)
 
     return HandleDeferredToolCalls[Deps](
         handler=answer,
@@ -110,30 +113,37 @@ def convert_deferred_requests_from_pydantic(
 ) -> DeferredToolRequests:
     calls: list[DeferredToolRequest] = []
     for call in (*requests.approvals, *requests.calls):
-        metadata = requests.metadata.get(call.tool_call_id)
+        metadata = dict(requests.metadata.get(call.tool_call_id) or {})
+        arguments = metadata.pop(CALL_ARGUMENTS_KEY, None)
         approval = approvals.get(call.tool_call_id)
-        if metadata is not None and HOOK_APPROVAL_KEY in metadata:
+        if HOOK_APPROVAL_KEY in metadata:
             approval = ToolApproval.model_validate(metadata[HOOK_APPROVAL_KEY])
-            metadata = approval.metadata or None
+            metadata = approval.metadata
         calls.append(
             DeferredToolRequest(
                 tool_call_id=call.tool_call_id,
                 tool_name=call.tool_name,
-                arguments=call.args_as_dict(),
+                arguments=call.args_as_dict() if arguments is None else arguments,
                 kind=requests.kind(call.tool_call_id),
                 approval=approval,
-                metadata=metadata,
+                metadata=metadata or None,
             )
         )
 
     return DeferredToolRequests(calls=tuple(calls))
 
 
-def convert_deferred_results_to_pydantic(answers: Mapping[str, DeferredToolAnswer]) -> DeferredToolResults:
+def convert_deferred_results_to_pydantic(
+    requests: DeferredToolRequests, answers: Mapping[str, DeferredToolAnswer]
+) -> DeferredToolResults:
+    """Convert the answers. An approval carries the request that the user saw, so it cannot approve another call."""
     results = DeferredToolResults()
+    calls = {call.tool_call_id: call for call in requests.calls}
     for call_id, answer in answers.items():
         if isinstance(answer, ToolCallApproved):
             results.approvals[call_id] = ToolApproved()
+            request = calls[call_id].model_dump(mode='json', include={'arguments', 'metadata'})
+            results.metadata[call_id] = {ANSWERED_REQUEST_KEY: request}
         elif isinstance(answer, ToolCallDenied):
             results.approvals[call_id] = ToolDenied(answer.message)
         elif isinstance(answer, ToolCallReturned):

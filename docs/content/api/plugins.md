@@ -88,6 +88,7 @@ Import each name from the module in this table:
 | `ovid_core.read` | `FormatHandler`, `Resource`, `ResourceBacking`, `ResourceErrorKind`, `ResourceLimits`, `ResourceReadError`, `ResourceReadTier`, `ResourceRequest`, `ResourceSelectors`, `ResourceSource`, `ResourceSpec`, `SchemeHandler` |
 | `ovid_core.runtime` | `ConversationId`, `RunContext`, `RunId` |
 | `ovid_core.services` | `AgentServiceKey`, `AgentServiceRef`, `AgentServiceRequirement`, `AgentServices` |
+| `ovid_core.tools.access` | `CallAccess`, `CommandAccess`, `PathAccess`, `ResourceAccess` |
 | `ovid_core.tools.base` | `BaseTool`, `EnqueuePriority`, `ToolExecutionContext`, `ToolPresentation` |
 | `ovid_core.tools.models` | `ToolApproval`, `ToolEffect`, `ToolResult` |
 | `ovid_core.workspace_root` | `WORKSPACE_ROOT_SERVICE_KEY`, `WorkspaceRoot` |
@@ -99,6 +100,7 @@ These members of the listed classes are not part of the plugin API:
 | `AgentServices` | `__init__`, `bindings`, `get_binding`, `validate` |
 | `BaseCapability` | `build_descriptor` |
 | `BaseTool` | `build_descriptor` |
+| `CallAccess` | `validate_complete` |
 | `CapabilityContributions` | `toolsets` |
 | `ScopedPluginRegistrar` | `__init__`, `commit`, `register_service_configurator`, `register_service_provider`, `register_session_hooks` |
 | `ServiceCapability` | `build_descriptor` |

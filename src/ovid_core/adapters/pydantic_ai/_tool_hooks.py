@@ -12,7 +12,7 @@ from pydantic_ai.tools import ToolDefinition, ToolDenied
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import to_json, to_jsonable_python
 
-from ovid_core.adapters.pydantic_ai._deferred_tools import HOOK_APPROVAL_KEY
+from ovid_core.adapters.pydantic_ai._call_gate import CallGate
 from ovid_core.adapters.pydantic_ai._events import PydanticAIToolEvents
 from ovid_core.adapters.pydantic_ai._tool_context import build_tool_context_from_pydantic
 from ovid_core.adapters.pydantic_ai._tool_execution import (
@@ -26,10 +26,10 @@ from ovid_core.capabilities.base import BaseCapability
 from ovid_core.errors import ToolExecutionError, ToolValidationError
 from ovid_core.hooks.base import BaseToolHook
 from ovid_core.hooks.models import Deny, Proceed, RequireApproval, ToolCall
+from ovid_core.permissions.policy import PermissionPolicy
 from ovid_core.policy import AgentRetryPolicy
 from ovid_core.redaction import SecretRedactor
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
-from ovid_core.tools.models import ToolApproval
 
 
 _RETRY_SIGNALS = (PydanticToolRetryError, ModelRetry, ValidationError, ToolValidationError)
@@ -40,6 +40,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
 
     Agent hooks apply to every tool. Capability hooks apply only to the tools that the capability owns.
     The agent hooks of a deferred capability apply only after the model loaded it, the same as its tools.
+    With `permissions`, the policy decides about each call after its hooks, so no hook can change an approved call.
     """
 
     def __init__(
@@ -49,6 +50,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         capabilities: Sequence[BaseCapability[Deps]],
         retries: AgentRetryPolicy,
         redactor: SecretRedactor,
+        permissions: PermissionPolicy | None = None,
     ) -> None:
         self.id = 'ovid_core.tool_hooks'
         self._hooks = hooks
@@ -62,6 +64,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         }
         self._retries = retries
         self._redactor = redactor
+        self._permissions = permissions
 
     async def wrap_tool_execute[Result](
         self,
@@ -84,16 +87,23 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         hooks = (*self._hooks, *agent_hooks, *self._capability_hooks.get(capability_id, ()))
         hooked = (
             _HookedCall.start(ctx, call, tool_def, args, hooks, capability_id, self._retries, self._redactor)
-            if hooks
+            if hooks or self._permissions is not None
             else None
         )
         if hooked is None:
             return await handler(args)
 
-        hooked, args = await hooked.run_before_hooks(ctx, args)
+        gate = CallGate.create(
+            ctx, call, policy=self._permissions, context=hooked.context, tool=hooked.ovid_tool, tool_def=tool_def
+        )
+        hooked, args = await hooked.run_before_hooks(ctx, args, gate)
+        is_answered = await gate.check(hooked.call, is_changed=hooked.is_changed)
+        await hooked.run_start_hooks()
 
         try:
-            value = await handler(args)
+            value = await gate.start_tool(
+                hooked.call, args, handler, is_changed=hooked.is_changed, is_answered=is_answered
+            )
         except SkipToolExecution, CallDeferred, ApprovalRequired:
             raise
         except Exception as error:
@@ -110,6 +120,7 @@ class _HookedCall[Deps]:
     tool: ToolsetTool[Deps]
     ovid_tool: BaseTool[Deps, Any, Any] | None
     retries: AgentRetryPolicy
+    is_changed: bool = False
 
     @classmethod
     def start(
@@ -157,6 +168,7 @@ class _HookedCall[Deps]:
         self,
         ctx: PydanticRunContext[Deps],
         args: ValidatedToolArgs,
+        gate: CallGate[Deps],
     ) -> tuple[_HookedCall[Deps], ValidatedToolArgs]:
         """Chain `handle_before_tool` in order, and stop at the first denial or approval request."""
         hooked = self
@@ -164,12 +176,11 @@ class _HookedCall[Deps]:
             try:
                 decision = await hook.handle_before_tool(hooked.context, hooked.call)
             except Exception as error:
-                raise SkipToolExecution(ToolDenied(f'Tool call denied: hook {type(hook).__name__} failed.')) from error
+                raise _build_hook_denial(hook) from error
             if isinstance(decision, Deny):
                 raise SkipToolExecution(ToolDenied(decision.message))
             if isinstance(decision, RequireApproval) and not self.context.approved:
-                approval = ToolApproval(required=True, reason=decision.reason, metadata=decision.metadata)
-                raise ApprovalRequired({HOOK_APPROVAL_KEY: approval.model_dump(mode='json')})
+                await gate.check(hooked.call, is_changed=hooked.is_changed, question=decision)
             if isinstance(decision, Proceed):
                 try:
                     validator = hooked.tool.args_validator
@@ -181,9 +192,17 @@ class _HookedCall[Deps]:
                         hooked.call.tool_name, error, hooked.retries.error_max_chars, hooked.context.redactor
                     )
                     raise SkipToolExecution(ToolDenied(message)) from error
-                hooked = replace(hooked, call=hooked.call.model_copy(update={'arguments': decision.arguments}))
+                call = hooked.call.model_copy(update={'arguments': decision.arguments})
+                hooked = replace(hooked, call=call, is_changed=True)
 
         return hooked, args
+
+    async def run_start_hooks(self) -> None:
+        for hook in self.hooks:
+            try:
+                await hook.handle_tool_start(self.context, self.call)
+            except Exception as error:
+                raise _build_hook_denial(hook) from error
 
     async def run_after_hooks[Result](self, value: Result) -> Result | ToolReturn[Any]:
         """Give each `handle_after_tool` the current result. A rewrite replaces the whole result."""
@@ -225,3 +244,7 @@ class _HookedCall[Deps]:
         message = f'Tool call failed: hook {type(hook).__name__} failed.'
 
         return ToolExecutionError(message) if self.retries.tool_failures == 'raise' else ToolFailed(message)
+
+
+def _build_hook_denial(hook: BaseToolHook[Any]) -> SkipToolExecution:
+    return SkipToolExecution(ToolDenied(f'Tool call denied: hook {type(hook).__name__} failed.'))

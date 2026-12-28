@@ -462,8 +462,8 @@ These tools require approval by default, and a script can call them only when th
 
 ### List the paths of a call
 
-An approval rule needs the paths of a call before the call runs.
-`list_written_paths(arguments)` from `ovid_native.files.written_paths` reads the raw arguments of a `write` or `edit` call in each edit mode.
+Each file tool tells a [permission policy](../guides/control-permissions.md) which paths its call reads, writes or searches.
+For a check of your own, `list_written_paths(arguments)` from `ovid_native.files.written_paths` reads the raw arguments of a `write` or `edit` call in each edit mode.
 It returns each path that the call can create, change, move or delete, as the call spells it.
 The result can have paths of a call that the tool rejects, but it never omits a path that the tool writes.
 `None` means that the call does not show its paths, so a rule must not treat it as a call without paths.

@@ -32,7 +32,8 @@ The factory supplies `DefaultModelFactory`, `ModelRouter`, and `DefaultAgentComp
 | --- | --- | --- |
 | Typed tools | Model access to application operations | The agent only makes output |
 | Toolsets | Dynamic tools or tool lifecycle | Static tools are sufficient |
-| Hooks | Approval, audit, or common tool policy | No tool interception is necessary |
+| Hooks | Audit, or a tool policy of your own | No tool interception is necessary |
+| [Permission policy](guides/control-permissions.md) | Approval modes, rules, restricted folders and stored answers | The agent has no tool that changes or reaches anything |
 | Provider capabilities | Reasoning, search, image generation, or compaction | Plain model requests are sufficient |
 | Agent Skills | Instructions and tools from skill directories | Instructions stay in code |
 | MCP | Tools or instructions from an MCP server | All extensions are local |

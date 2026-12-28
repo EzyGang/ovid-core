@@ -28,6 +28,7 @@ def adapt_agent_extensions[Deps](
     *,
     tools: Sequence[BaseTool[Deps, Any, Any]] = (),
     tool_approval: ToolApproval | None = None,
+    has_permissions: bool = False,
     retries: AgentRetryPolicy = AgentRetryPolicy(),
     redactor: SecretRedactor = SecretRedactor(),
     context_window: int | None = None,
@@ -39,6 +40,7 @@ def adapt_agent_extensions[Deps](
         PydanticAIToolsetAdapter(
             source=source,
             tool_approval=tool_approval,
+            has_permissions=has_permissions,
             capability_id=capability.id,
             deferred_capability_id=capability.id if capability.defer_loading else None,
             retries=retries,
@@ -48,7 +50,13 @@ def adapt_agent_extensions[Deps](
         for source in _get_capability_toolsets(capability)
     ]
     adapted_toolsets.extend(
-        PydanticAIToolsetAdapter(source=source, tool_approval=tool_approval, retries=retries, redactor=redactor)
+        PydanticAIToolsetAdapter(
+            source=source,
+            tool_approval=tool_approval,
+            has_permissions=has_permissions,
+            retries=retries,
+            redactor=redactor,
+        )
         for source in (*((_StaticToolset(id='agent_definition', tools=tools),) if tools else ()), *toolsets)
     )
     combined = _combine_toolsets(tuple(adapted_toolsets))

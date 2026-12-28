@@ -330,6 +330,10 @@ When the call is not approved, the `read` tool raises `ToolApprovalRequired` wit
 The run then defers the call through the existing approval path.
 The approved call runs again with `approved=True` and returns the resource.
 A scheme with `read_tier='automatic'` does not ask, so local reads do not ask.
+An agent with a [permission policy](control-permissions.md) asks before the start of the tool instead, in the modes `ask` and `always_ask`.
+
+A handler with `backing='file'` can also have the method `describe_access(url)`, which returns the paths of the read as a `CallAccess`.
+`AccessDescriber` is the protocol of this method. Without it, a permission policy handles each read of the scheme as unknown.
 
 ## Errors
 
