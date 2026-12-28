@@ -9,7 +9,16 @@ from ovid_core.errors import PersistenceError
 from ovid_core.identifiers import ConversationId, EntryId
 from ovid_core.journal import JournalToolCall
 from ovid_core.messages.media import get_prompt_text
-from ovid_core.messages.models import AgentMessage, RetryPromptPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from ovid_core.messages.models import (
+    AgentMessage,
+    CompactionPart,
+    MessagePart,
+    OpaqueRequestPart,
+    RetryPromptPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from ovid_core.models import BaseModel
 
 
@@ -71,6 +80,15 @@ class ConversationTree(BaseModel):
 
         return tuple(entry for entry in self.get_path(self.leaf_id) if entry.id not in kept)
 
+    def is_compaction(self, entry: ContextEntry) -> bool:
+        """Tell whether the entry adds a summary. A resumed run or a pruning also replaces the history, without one."""
+        earlier = next(
+            (item for item in reversed(self.get_path(entry.parent_id)) if isinstance(item, ContextEntry)), None
+        )
+        known = _get_summaries(earlier.history) if earlier is not None else ()
+
+        return any(summary not in known for summary in _get_summaries(entry.history))
+
 
 class BranchTarget(BaseModel):
     leaf_id: EntryId | None
@@ -88,11 +106,11 @@ def resolve_branch_target(tree: ConversationTree, entry_id: EntryId, mode: Liter
     if isinstance(entry, ContextEntry):
         return BranchTarget(leaf_id=entry.id, moved=mode == 'fork' or entry.id != tree.leaf_id)
 
-    prompts = [part for part in entry.message.parts if isinstance(part, UserPromptPart)]
-    if prompts and mode == 'fork':
+    has_prompt = any(isinstance(part, UserPromptPart) for part in entry.message.parts)
+    if has_prompt and mode == 'fork':
         return BranchTarget(leaf_id=entry.id, moved=True, pending_prompt=True)
-    if prompts:
-        draft = '\n'.join(text for part in prompts if (text := get_prompt_text(part.content))) or None
+    if has_prompt:
+        draft = get_prompt_draft(entry.message)
         return BranchTarget(leaf_id=entry.parent_id, draft=draft, moved=entry.parent_id != tree.leaf_id)
 
     leaf_id = _find_results_child(tree, entry)
@@ -162,3 +180,19 @@ def _find_results_child(tree: ConversationTree, entry: MessageEntry) -> EntryId:
     active = {path_entry.id for path_entry in tree.get_path(tree.leaf_id)}
 
     return next((child for child in children if child in active), children[-1] if children else entry.id)
+
+
+def get_prompt_draft(message: AgentMessage) -> str | None:
+    """Return the text of all prompt parts. Queued content is a part of its own before the prompt."""
+    contents = (part.content for part in message.parts if isinstance(part, UserPromptPart))
+
+    return '\n'.join(filter(None, map(get_prompt_text, contents))) or None
+
+
+def _get_summaries(messages: Sequence[AgentMessage]) -> tuple[MessagePart, ...]:
+    return tuple(
+        part
+        for message in messages
+        for part in message.parts
+        if isinstance(part, CompactionPart) or (isinstance(part, OpaqueRequestPart) and part.part_kind == 'compaction')
+    )

@@ -1,7 +1,7 @@
 # Workspace snapshots and undo
 
 `ovid_native.snapshots` keeps the files of a workspace at a point in time.
-An application uses the snapshots to undo the file changes of an agent run.
+An application uses the snapshots to undo the file changes of an agent.
 
 The domain has four parts:
 
@@ -10,15 +10,18 @@ The domain has four parts:
 | `ovid_native.snapshots.models` | `SnapshotStore`, the protocol for a store, and `RunSnapshot`, the record of one snapshot |
 | `ovid_native.snapshots.git` | `GitSnapshotStore`, a store in a separate Git repository, and `DEFAULT_IGNORE_PATTERNS` |
 | `ovid_native.snapshots.hook` | `SnapshotHook`, which takes the snapshots of each run, and `can_change_files` |
-| `ovid_native.snapshots.undo` | `undo_last_run`, which restores the files of the last run, `build_undo_command`, which makes a server command of it, and `plan_undo` for an undo of your own |
+| `ovid_native.snapshots.undo` | `undo_last_turn`, which restores the files of the last turn, `build_undo_command`, which makes a server command of it, and `plan_undo` for an undo of your own |
 
 Installation does not take snapshots.
 The application creates a store, keeps the records of the snapshots, and adds the hook to an agent definition.
 
-## Undo the last run of an agent
+## Undo the last turn of an agent
+
+A turn is a prompt with all runs that work on it.
+An approval or a question ends a run, and the answer starts the next run of the same turn.
 
 This example needs `git` on the `PATH`, a prepared `AgentFactory`, and an agent definition with file tools.
-It keeps the records in memory.
+It keeps the conversation and the records in memory.
 A real application writes them to its session storage.
 
 ```python
@@ -26,15 +29,17 @@ from dataclasses import replace
 from pathlib import Path
 
 from ovid_core.agents import AgentDefinition, AgentFactory
+from ovid_core.persistence import InMemoryConversationStore
 from ovid_core.runtime import ConversationId, RunId
 from ovid_native.snapshots.git import GitSnapshotStore
 from ovid_native.snapshots.hook import SnapshotHook
 from ovid_native.snapshots.models import RunSnapshot
-from ovid_native.snapshots.undo import undo_last_run
+from ovid_native.snapshots.undo import undo_last_turn
 
 
-class MemoryRecords:
+class MemoryStore(InMemoryConversationStore):
     def __init__(self) -> None:
+        super().__init__()
         self._snapshots: list[RunSnapshot] = []
 
     async def record_snapshot(self, snapshot: RunSnapshot) -> None:
@@ -48,30 +53,37 @@ class MemoryRecords:
 
 
 async def run_and_undo(factory: AgentFactory, definition: AgentDefinition[None, str], root: Path) -> None:
-    records = MemoryRecords()
-    store = GitSnapshotStore(Path.home() / '.my-agent' / 'snapshots')
-    hook = SnapshotHook[None](store=store, root=root, record=records.record_snapshot)
+    store = MemoryStore()
+    snapshots = GitSnapshotStore(Path.home() / '.my-agent' / 'snapshots')
+    hook = SnapshotHook[None](store=snapshots, root=root, record=store.record_snapshot)
     agent = await factory.build(replace(definition, hooks=(*definition.hooks, hook)))
 
     conversation_id, run_id = ConversationId.new(), RunId.new()
     try:
-        await agent.run('Rename the module.', deps=None, conversation_id=conversation_id, run_id=run_id)
+        result = await agent.run('Rename the module.', deps=None, conversation_id=conversation_id, run_id=run_id)
+        await store.append(conversation_id, result.messages)
     finally:
         await hook.finish_run(conversation_id, run_id)
 
-    undone = await undo_last_run(hook, records, conversation_id)
+    undone = await undo_last_turn(hook, store, conversation_id)
     print(undone.paths, undone.conflicts)
 ```
 
-`undo_last_run(hook, records, conversation_id)` takes the last run that changed files, and restores these files:
+`undo_last_turn(hook, records, conversation_id)` takes the last turn that changed files, and restores these files:
 
-- It changes nothing when one of the files changed after the run. The result then has these files in `conflicts`.
-- It removes the records of the run, so the next call undoes the run before it.
-- An empty result tells that no run is left.
+- It changes nothing when one of the files also changed outside the runs of the turn. The result then has these files in `conflicts`.
+- It removes the records of the turn, so the next call undoes the turn before it.
+- An empty result tells that no turn is left.
 - It raises `AgentRunError` while the `after` snapshot of the last run is not recorded.
 - It does not change the messages of the conversation, so the model still sees the changes in them.
 
-`records` is an implementation of the protocol `SnapshotRecords`, with the methods `load_snapshots` and `remove_snapshots`.
+`records` is an implementation of the protocol `SnapshotRecords` with three methods:
+
+- `load_snapshots` and `remove_snapshots` keep the records of the hook.
+- `load_tree` returns the conversation. A [`ConversationTreeStore`](../api/persistence.md#conversation-trees) already has it. A store with a linear history returns `build_linear_tree(conversation_id, messages)` with all messages, not only the compacted history.
+
+[Turns](../api/persistence.md#turns) describes which runs belong to one turn.
+A run without a message in the conversation is a turn of its own.
 For a stdio server, pass `build_undo_command(hook, records)` to `commands`.
 The command has the ID `undo`, and its argument is `conversation_id`.
 
@@ -111,21 +123,21 @@ Without an available store, the runs continue without snapshots.
 
 ## Plan an undo
 
-Use `plan_undo` when you need another behavior, for example an undo of several runs, or an undo that ignores conflicts.
+Use `plan_undo` when you need another behavior, for example an undo of several turns, or an undo that ignores conflicts.
 `plan_undo(store, root=..., snapshots=...)` changes no files.
 Give it the `RunSnapshot` records of the runs to undo, in the order in which the hook recorded them.
 First ask `hook.has_unfinished_run(conversation_id)`, and refuse the undo when it returns `True`.
 The `after` snapshot is not recorded then, so the plan cannot find the conflicts.
 The function finds the first and the last snapshot of each run.
-To undo the last run only, pass the records with its `run_id`.
+To undo the last turn only, pass the records of the `run_ids` in the last value of [`get_turns`](../api/persistence.md#turns).
 The result has these fields:
 
 - `snapshot_id` is the first snapshot of the first run. It is `None` when `snapshots` is empty.
-- `paths` contains the paths that the runs changed. A file that the user changed between two runs is not in `paths`.
-- `conflicts` contains each of these paths that changed after the last run.
+- `paths` contains the paths that the runs changed. A file that only the user changed between two runs is not in `paths`.
+- `conflicts` contains each of these paths that also changed outside the runs: between two of them, or after the last one.
 
 A run without an `after` snapshot compares with the workspace now.
-Such a last run has no conflicts, because the store cannot separate the changes of the user from the changes of the run.
+A change after such a run is not a conflict, because the store cannot separate the changes of the user from the changes of the run.
 
 Pass `snapshot_id` and `paths` to `store.restore()` to do the undo.
 A path that the snapshot does not hold is removed.

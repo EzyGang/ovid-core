@@ -310,13 +310,14 @@ Each entry has an `id` (`EntryId`), a `parent_id`, and a `created_at` time.
 There are two entry kinds:
 
 - `MessageEntry` holds one `message`.
-- `ContextEntry` holds the effective `history` after a compaction or a history change.
+- `ContextEntry` holds the effective `history` after a compaction or another history change, for example a pruning or a resumed run.
 
 `tree.get_path(entry_id)` returns the entries from the root to `entry_id`.
 An entry with a missing parent is a root, and the walk stops at a repeated ID.
 A leaf of `None` gives an empty path.
 `tree.get_history(entry_id)` returns the `history` of the last `ContextEntry` on the path, then the messages of the later message entries.
 `tree.find_abandoned(leaf_id)` returns the entries of the active path after its common ancestor with the path to `leaf_id`.
+`tree.is_compaction(entry)` tells whether a `ContextEntry` adds a new summary. Use it before you show a compaction to the user.
 
 ### Store rules
 
@@ -342,6 +343,25 @@ When `history` differs from `messages`, the tree ends with a `ContextEntry` leaf
 - A new child of a leaf with a record gets the same record, so a partial commit keeps the pending calls.
 
 Pending calls stay answerable after a branch away from them and back.
+
+### Turns
+
+`get_turns(tree)` returns the turns of the active path as `ConversationTurn` values, the oldest first.
+A turn is a prompt with all runs that work on it:
+
+- A run with a new prompt starts a turn.
+- A run with the answers of deferred calls continues the turn, also when it sends queued content of the user.
+- A `resume` run continues the turn.
+- A `continue_pending` run starts a turn, because its prompt is the report.
+
+`run_ids` contains the runs in the order of their start. The function reads only the messages, so it also works for old conversations.
+`prompt` is the text of the prompt, or `None` for a prompt without text.
+`parent_id` is the leaf before the turn. A move of the leaf to `parent_id` removes the complete turn from the active path, with its waiting calls:
+
+```python
+turns = get_turns(await store.load_tree(conversation_id))
+await store.move_leaf(conversation_id, turns[-1].parent_id)
+```
 
 ### Branch and fork targets
 

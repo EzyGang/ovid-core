@@ -17,6 +17,8 @@ from ovid_core.conversation_tree import MessageEntry as MessageEntry
 from ovid_core.conversation_tree import build_linear_tree as build_linear_tree
 from ovid_core.conversation_tree import get_workspace_tool_names as get_workspace_tool_names
 from ovid_core.conversation_tree import resolve_branch_target as resolve_branch_target
+from ovid_core.conversation_turns import ConversationTurn as ConversationTurn
+from ovid_core.conversation_turns import get_turns as get_turns
 from ovid_core.errors import PersistenceError
 from ovid_core.journal import (
     ConversationJournal,

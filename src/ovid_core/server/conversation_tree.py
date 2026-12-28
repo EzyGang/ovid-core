@@ -100,7 +100,7 @@ class _ConversationTrees:
             leaf_id=tree.leaf_id,
             origin=tree.origin,
             entries=tuple(
-                _build_item(entry, on_path=entry.id in on_path, tool_calls=tool_calls, redactor=redactor)
+                _build_item(tree, entry, on_path=entry.id in on_path, tool_calls=tool_calls, redactor=redactor)
                 for entry in tree.entries
             ),
         )
@@ -196,6 +196,7 @@ def _unwrap_decision[Response](result: Response | ForkDecision) -> Response:
 
 
 def _build_item(
+    tree: ConversationTree,
     entry: ConversationEntry,
     *,
     on_path: bool,
@@ -208,7 +209,9 @@ def _build_item(
     prompts = [text for content in contents if (text := get_prompt_text(content))]
     texts = [part.content for part in parts if isinstance(part, TextPart)]
     tools = [part.tool_name for part in parts if isinstance(part, ToolCallPart)]
-    preview = 'Context compacted' if message is None else '\n'.join(prompts or texts) or ', '.join(tools)
+    preview = '\n'.join(prompts or texts) or ', '.join(tools)
+    if isinstance(entry, ContextEntry):
+        preview = 'Context compacted' if tree.is_compaction(entry) else 'Context changed'
 
     return ConversationTreeItem(
         id=entry.id,
