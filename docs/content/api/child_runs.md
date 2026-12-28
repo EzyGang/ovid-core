@@ -122,7 +122,8 @@ A profile agent without approvals runs every call without a parent deferral.
 5. When the application denies the call, the child keeps its pending calls.
 
 `ChildApproval` holds the child conversation ID, a one-line `summary` and one `ChildPendingCall` for each pending call.
-A `ChildPendingCall` holds the tool name, the arguments and the approval reason.
+A `ChildPendingCall` holds the tool name, the arguments, the approval reason and the `metadata` of the `DeferredToolRequest`.
+The `metadata` is `None` when the request of the child has none.
 
 A later `task` call with `resume` answers the pending approvals of the child as denied.
 The denial message is `The parent run continued with a new prompt.`
