@@ -29,6 +29,7 @@ nav = [
     { "Workspace search" = "native/search.md" },
     { "Warm indexed FFF search" = "native/fff.md" },
     { "AST search and rewrites" = "native/ast.md" },
+    { "Workspace snapshots and undo" = "native/snapshots.md" },
     { "Write your own capability" = "native/extend.md" },
   ] },
   { "Public API" = [

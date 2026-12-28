@@ -43,6 +43,8 @@ from ovid_native.ast import AstCapability, AstEngine
 from ovid_native.fff import FffCapability, FffEngine
 from ovid_native.files import WorkspaceFilesCapability
 from ovid_native.search import SearchCapability, SearchEngine, SearchLimits
+from ovid_native.snapshots.git import GitSnapshotStore
+from ovid_native.snapshots.hook import SnapshotHook
 from ovid_native.workspace.builder import WorkspaceSessionBuilder
 from ovid_native.workspace.service import NativeWorkspaceSession, create_workspace_binding
 ```
@@ -252,3 +254,4 @@ The following guides contain direct API and agent-tool examples:
 - [workspace search](search.md)
 - [warm indexed FFF search](fff.md)
 - [AST search and rewrites](ast.md)
+- [workspace snapshots and undo](snapshots.md)

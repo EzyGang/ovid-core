@@ -17,6 +17,7 @@ Import only from these modules. A module or a name with a leading underscore is 
 | `ovid_native.workspace.evidence` | Source presentation and observation metadata |
 | `ovid_native.workspace.service` | `NativeWorkspaceSession`, its `get_extension_workspace_v1()` accessor, and `create_workspace_binding` |
 | `ovid_native.workspace.builder` | `WorkspaceSessionBuilder` |
+| `ovid_native.snapshots.models` | `RunSnapshot`, and the `SnapshotStore` protocol for [workspace snapshots](snapshots.md) |
 
 ## Write a capability
 
