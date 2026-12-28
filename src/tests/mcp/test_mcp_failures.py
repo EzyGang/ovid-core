@@ -55,15 +55,20 @@ async def run_servers(
         (sys.executable, 'the connection closed'),
         ('missing-command-secret', 'the command or its working folder does not exist'),
         (__file__, 'the command is not executable'),
+        # The file is executable on Unix, but no system knows its format.
+        ('unknown-format', 'the command is not executable'),
     ],
 )
 async def test_a_server_that_does_not_start_leaves_the_run_and_the_other_server_alive(
-    exposure: MCPExposure, command: str, reason: str
+    tmp_path: Path, exposure: MCPExposure, command: str, reason: str
 ) -> None:
+    unknown = tmp_path / 'unknown-format'
+    unknown.write_bytes(b'\x7f')
+    unknown.chmod(0o755)
     broken = MCPServerConfig(
         id='files',
         transport=MCPStdioTransportConfig(
-            command=command,
+            command=str(tmp_path / command),
             args=('-c', 'raise SystemExit("secret")'),
             environment=MCPValues(plain={'TOKEN': 'secret'}),
         ),

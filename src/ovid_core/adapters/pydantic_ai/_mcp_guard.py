@@ -1,3 +1,4 @@
+import errno
 from dataclasses import dataclass, field, replace
 from typing import Any, Self
 
@@ -29,11 +30,14 @@ def find_connection_error(error: Exception, *, server_id: str) -> MCPConnectionE
         closed = protocol.code == CONNECTION_CLOSED
         return MCPServerUnavailableError(server_id, 'the connection closed') if closed else None
 
+    system = find_chained_error(error, OSError)
+    if system is not None and system.errno in (errno.EACCES, errno.ENOEXEC):
+        return MCPServerUnavailableError(server_id, 'the command is not executable')
+
     reasons: tuple[tuple[type[Exception], str], ...] = (
         (TimeoutError, 'the server did not answer in time'),
         (httpx2.TimeoutException, 'the server did not answer in time'),
         (FileNotFoundError, 'the command or its working folder does not exist'),
-        (PermissionError, 'the command is not executable'),
         (OSError, 'the connection failed'),
         (httpx2.HTTPError, 'the connection failed'),
     )
