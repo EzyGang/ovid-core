@@ -62,12 +62,16 @@ async def test_background_deferral_waits_for_one_answer_for_the_whole_batch(
     assert [record.state for record in await restarted.list_records(conversation_id)] == ['deferred']
     assert await service.collect(conversation_id, child_id) is None
     assert await restarted.collect(conversation_id, child_id) is None
-    with pytest.raises(BackgroundChildError):
-        service.answer(ConversationId.new(), approved=True)
+    with pytest.raises(BackgroundChildError, match='does not wait for an answer'):
+        service.answer(conversation_id, ConversationId.new(), approved=True)
+    with pytest.raises(BackgroundChildError, match='Unknown background task'):
+        service.answer(ConversationId.new(), child_id, approved=not approved)
     with pytest.raises(BackgroundChildError):
         await service.collect(conversation_id, ConversationId.new())
 
-    service.answer(child_id, approved=approved)
+    service.answer(conversation_id, child_id, approved=approved)
+    with pytest.raises(BackgroundChildError, match='does not wait for an answer'):
+        service.answer(conversation_id, child_id, approved=not approved)
     finished = BackgroundChildFinished.model_validate((await wait_for_event(events, 'child_run.finished')).payload)
 
     assert finished.outcome == 'completed'
@@ -86,7 +90,7 @@ async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the
     await run_parent(agent, store, conversation_id)
     await child.stalled.wait()
     lost = mocker.patch('ovid_core.runs.coordinator._start_commit', return_value=None)
-    await service.cancel(child_id)
+    await service.cancel(conversation_id, child_id)
     lost.stop()
 
     restarted, child.stall = create_background_runs(store), False

@@ -7,9 +7,10 @@ from pathlib import Path
 import keyring
 from filelock import FileLock, Timeout
 from keyring.errors import KeyringError
-from pydantic import Field, JsonValue, SecretStr, TypeAdapter, ValidationError
+from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from ovid_core.models import BaseModel
+from ovid_core.oauth.codec import _build_clear_record
 from ovid_core.oauth.errors import OAuthErrors
 from ovid_core.oauth.store import TokenSnapshot
 
@@ -86,16 +87,7 @@ class KeyringTokenStore[Tokens: BaseModel]:
             current = self._read()
             if expected_revision is not None and current.revision != expected_revision:
                 return False
-            payload = None if tokens is None else _clear_record(tokens)
+            payload = None if tokens is None else _build_clear_record(tokens)
             serialized = _StoredSnapshot(revision=current.revision + 1, tokens=payload).model_dump_json()
             keyring.set_password(self._service, self._account, serialized)
             return True
-
-
-def _clear_record(tokens: BaseModel) -> dict[str, JsonValue]:
-    record = tokens.model_dump(mode='json')
-    for name, value in tokens:
-        if isinstance(value, SecretStr):
-            record[name] = value.get_secret_value()
-
-    return record

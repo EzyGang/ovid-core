@@ -8,6 +8,7 @@ AGENT_TESTS = load_page_module(PAGE, 'test_weather_agent.py')
 test_run = AGENT_TESTS.test_the_agent_answers_with_the_weather_of_the_tool
 test_approval = AGENT_TESTS.test_a_denied_call_does_not_run
 test_server = AGENT_TESTS.test_the_server_stores_the_run_of_an_authorized_user
+test_stdio_server = AGENT_TESTS.test_the_client_gets_the_answer_the_events_and_the_errors
 TestStateStore = load_page_module(PAGE, 'test_state_store.py').TestStateStore
 
 

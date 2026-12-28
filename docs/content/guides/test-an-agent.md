@@ -3,6 +3,7 @@
 `ovid_core.testing` contains the parts to test an agent without a provider, a network, or an account:
 
 - `ScriptedModel` answers each model request with the next step of your script.
+- `open_stdio_client` and `open_stdio_process` connect a client to a stdio server.
 - The store suites contain a test for each rule of a store contract.
 
 The package is a part of `ovid-core` and does not import a test runner.
@@ -62,7 +63,7 @@ async def test_the_agent_answers_with_the_weather_of_the_tool() -> None:
 ```
 
 `ScriptedModel` is a `ModelFactory`, so your application uses the same agent definition in the test and in production.
-One instance answers for each model of the configuration.
+One instance answers for each model of the configuration that has no script of its own.
 
 ### Steps
 
@@ -89,6 +90,19 @@ Each of these lists has one item for each model request:
 | `requests` | The messages as a tuple of `AgentMessage` |
 | `visible_tools` | The names of the function tools |
 | `instructions` | The text of the instructions, or `None` |
+
+### Several models
+
+Give a model ID of the configuration its own script with `models`, for example the model of a child agent:
+
+```python
+child = ScriptedModel('The limit is 1.')
+model = ScriptedModel('I asked the explorer.', models={'explorer': child})
+factory = AgentFactory(config=config, model_factory=model)
+```
+
+Each script has its own records and its own tool call IDs, so `child.requests` contains only the requests of the child agent.
+The order of the requests of two agents that run at the same time then does not change the test.
 
 ## Test an approval
 
@@ -137,16 +151,10 @@ async def authorize(context: RequestContext, agent_id: str) -> AuthorizationResu
     return AuthorizationResult(allowed=context.get_header('authorization') == 'Bearer secret', principal='user-1')
 
 
-async def build_dependencies(context: RequestContext, authorization: AuthorizationResult) -> None:
-    return None
-
-
 async def test_the_server_stores_the_run_of_an_authorized_user() -> None:
     config = OvidConfig(models={'default': ModelConfig(provider='test', model='scripted')})
     agent = await AgentFactory(config=config, model_factory=ScriptedModel('It rains.')).build(WEATHER_AGENT)
-    registration = AgentRegistration(
-        id='weather', description='Answer weather questions.', agent=agent, dependencies=build_dependencies
-    )
+    registration = AgentRegistration(id='weather', description='Answer weather questions.', agent=agent)
     store = InMemoryConversationStore()
     app = create_agent_app(agents=(registration,), authorize=authorize, store=store)
     conversation_id = ConversationId.new()
@@ -162,6 +170,68 @@ async def test_the_server_stores_the_run_of_an_authorized_user() -> None:
 ```
 
 HTTP, AG-UI and stdio servers use the same runtime for authorization, storage, limits and events.
+
+## Test a stdio server
+
+`open_stdio_client` runs the server in the process of the test and gives you a client for it:
+
+```python title="test_weather_agent.py"
+import pytest
+from ovid_core.server import allow_parent_process, create_stdio_server
+from ovid_core.testing import StdioRequestError, open_stdio_client
+
+
+async def test_the_client_gets_the_answer_the_events_and_the_errors() -> None:
+    model = ScriptedModel(('get_weather', {'city': 'Oslo'}), 'It rains in Oslo.')
+    config = OvidConfig(models={'default': ModelConfig(provider='test', model='scripted')})
+    agent = await AgentFactory(config=config, model_factory=model).build(WEATHER_AGENT)
+    registration = AgentRegistration(id='weather', description='Answer weather questions.', agent=agent)
+    server = create_stdio_server(agents=(registration,), authorize=allow_parent_process)
+
+    async with open_stdio_client(server.run) as client:
+        result = await client.run('weather', 'How is the weather in Oslo?')
+        with pytest.raises(StdioRequestError, match='command_not_found'):
+            await client.run_command('forecast')
+
+    assert result.output == 'It rains in Oslo.'
+    assert 'tool_result' in {event.kind for event in client.events}
+    assert [error.code for error in client.errors] == ['command_not_found']
+```
+
+Pass a function when your application builds the server itself: `open_stdio_client(lambda: serve(settings))`.
+The function must await the `run` method of the server.
+An error that the server raises ends the block.
+
+`open_stdio_process` has the same client, but it starts a command as a child process.
+Use it to test the command line, the environment, and a restart:
+
+```python
+import sys
+
+from ovid_core.testing import open_stdio_process
+
+async with open_stdio_process(sys.executable, '-m', 'my_agent', cwd=project) as client:
+    first = await client.run('coding', 'The number is 17.')
+```
+
+- At the end of the block, the client closes the input of the server and waits for its end.
+- `open_stdio_process` raises `AssertionError` when the process ends with an exit code that is not 0.
+- `timeout_seconds` limits the complete block. The default is 60 seconds.
+- Without `environment`, the child process gets the environment of the test.
+
+| Member of the client | Effect |
+| --- | --- |
+| `initialize()` | Return the agents and the commands of the server |
+| `run(agent_id, prompt=None, ...)` | Run an agent, and return the `AgentRunResponse`. The keyword arguments `conversation_id`, `answers`, `resume` and `continue_pending` are the fields of `AgentRunRequest`. |
+| `run_command(command_id, arguments=None)` | Return the result of a command |
+| `wait_for_event(name)` | Return the first event with this `kind` or this `event` name, also when it already arrived |
+| `send(request)` | Send a request model without a wait, for example a `StdioCancelRequest` |
+| `request(request)` | Send a request model with your `request_id`, and return its last response, which can be an error |
+| `wait_for(match, after=0)` | Return the first response that the function accepts. `after` skips the responses that arrived earlier. |
+| `responses`, `events`, `errors` | Everything that arrived, in order |
+
+`run`, `run_command` and `initialize` raise `StdioRequestError` for an error response. Its `error` attribute contains the `code` and the `message`.
+A wait raises `AssertionError` when the server ends without the response.
 
 ## Check a store
 

@@ -181,15 +181,17 @@ server = create_stdio_server(
 | --- | --- |
 | `list_records(parent_conversation_id)` | The `BackgroundChildRecord` values of the conversation, in start order |
 | `collect(parent_conversation_id, child_conversation_id, wait_seconds=0)` | The `ChildRunResult` of an ended child, or `None` when the child does not end within `wait_seconds` |
-| `cancel(child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
+| `cancel(parent_conversation_id, child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
 | `cancel_all(parent_conversation_id)` | Cancel every running or waiting child of the conversation, and return the count |
 | `cancel_for_profiles(profiles, reason=...)` | Cancel every running or waiting child of these `ChildProfile` objects in all conversations, and return the count. The report and the event of each child contain `reason`. |
 | `wait_for_profiles(profiles)` | Wait until every child of these `ChildProfile` objects ended, also a child that waits for an approval. A cancellation of the wait does not cancel a child. |
-| `answer(child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
+| `answer(parent_conversation_id, child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
 | `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits. The hub stays open. |
 
-`answer` and `collect` raise `BackgroundChildError` for an unknown child.
-`answer` also raises it for a child that does not wait for an answer in this process.
+`answer`, `cancel` and `collect` raise `BackgroundChildError` for a child of another conversation.
+`answer` and `collect` also raise it for an unknown child, and `cancel` returns `False`.
+`answer` also raises it for a child that does not wait for an answer in this process, for example after a first answer.
+[`build_task_commands`](server.md#command-sets) gives a stdio client the list, the cancel and the answer.
 `cancel_for_profiles` and `wait_for_profiles` compare the identity of the profiles, because two agent builds can have equal profiles.
 
 The `AgentDefinition.redactor` of the parent agent also applies to the events, the reports, the records, and the results of its children.

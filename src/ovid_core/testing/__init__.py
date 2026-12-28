@@ -1,4 +1,8 @@
 from ovid_core.testing.models import ScriptedModel as ScriptedModel
+from ovid_core.testing.stdio import StdioClient as StdioClient
+from ovid_core.testing.stdio import StdioRequestError as StdioRequestError
+from ovid_core.testing.stdio import open_stdio_client as open_stdio_client
+from ovid_core.testing.stdio import open_stdio_process as open_stdio_process
 from ovid_core.testing.stores import ArtifactStoreSuite as ArtifactStoreSuite
 from ovid_core.testing.stores import ConversationStateStoreSuite as ConversationStateStoreSuite
 from ovid_core.testing.stores import ConversationStoreSuite as ConversationStoreSuite

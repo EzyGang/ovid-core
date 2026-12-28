@@ -101,7 +101,7 @@ Import provider authentication contracts from `ovid_core.authentication`.
 - `connected`: a login or an API key is saved.
 - `rejected`: a login is saved, and the provider refused it.
 - `disconnected`: no login or API key is saved.
-- `pending` and `failed`: the application sets these states with the `active` argument.
+- `pending` and `failed`: a sign-in is open, or the last sign-in failed. These states come from the `active` argument, for example from `SignInSessions.states`.
 
 An entry of `active` replaces the state of its provider.
 `configured` is `True` when at least one provider is `connected` or `rejected`.
@@ -190,6 +190,45 @@ A `confirmation_requested` interaction holds a `message` that the application sh
 The session continues after a `submit` with the value `accept`.
 The input kind of this answer is `confirmation`.
 
+### Sign-in sessions
+
+`AuthenticationService(registry)` signs a user in to the providers of a registry:
+
+| Method | Effect |
+| --- | --- |
+| `start(provider_id, flow_id)` | Cancel the open session of the provider, start a new one, and return its `session_id` and its first interaction |
+| `poll(session_id)` | Return the next interaction, or `None` |
+| `submit(session_id, value)` | Send the input of the user, and return the next interaction |
+| `cancel(session_id)` | Cancel the session, and return the new status |
+| `disconnect(provider_id)` | Cancel the open session of the provider, delete its credentials, and return the new status |
+| `get_status()`, `is_connected(provider_id)`, `get_model_options()` | The answers of the registry. The status contains `pending` and `failed`. |
+
+`SignInSessions` is the part without a registry. Use it when the owner of a session is not a provider.
+It keeps one session for each owner, and its `states` attribute is an `active` argument for `ProviderRegistry.get_status`.
+Operations on one owner run one after the other, also when several clients call them at the same time.
+Thus a sign-out also ends a session whose start did not end yet.
+An ended, cancelled or replaced session raises `AuthenticationError` for each later call.
+
+[`build_authentication_commands`](server.md#command-sets) gives a stdio client these operations.
+
+### Store sign-in tokens
+
+A store of OAuth tokens implements `TokenStore`, which [Codex authentication](codex.md) describes.
+`model_dump_json` hides each `SecretStr`, so use `TokenCodec` to convert the tokens to text and back:
+
+```python
+from ovid_core.claude import ClaudeTokens
+from ovid_core.errors import ClaudeAuthError
+from ovid_core.oauth import TokenCodec
+
+codec = TokenCodec(ClaudeTokens, error=ClaudeAuthError)
+text = codec.encode(tokens)
+restored = codec.decode(text)
+```
+
+- The text contains the secrets. Encrypt it, or write it only to a protected store.
+- `decode` raises `error` for a text that is not valid. The error does not contain the text. The default is `CredentialError`.
+- The codec works for each Pydantic model, for example `CodexTokens`, `ClaudeTokens` and `MCPOAuthRecord`.
 
 ## Environment resolver
 

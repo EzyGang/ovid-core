@@ -106,11 +106,13 @@ class OvidAgent[Deps, Output]:
         diagnostics: AgentConstructionDiagnostics,
         runtime_resolver: Callable[[AgentModelSelector], Awaitable[AgentRuntime[Deps, Output]]] | None = None,
         redactor: SecretRedactor | None = None,
+        deps_type: type[Deps] | None = None,
     ) -> None:
         self._runtime = runtime
         self._runtime_resolver = runtime_resolver
         self.diagnostics = diagnostics
         self.redactor = redactor or SecretRedactor()
+        self.deps_type = deps_type
 
     async def run(
         self,

@@ -194,6 +194,8 @@ await server.run()
 
 The client first sends an `initialize` request to discover agents and commands. A `run` request yields zero or more event responses followed by one run result. Registered commands execute application handlers outside the agent loop but through the same authorization boundary.
 
+[Serve a local application](serve-a-local-application.md) shows a complete server with ready-made commands for sign-in, background tasks and MCP servers.
+
 To send an event while no run is active, give a `ServerEventHub` as `events` and call its `publish` method.
 [Server event hub](../api/server.md#server-event-hub) describes the event responses.
 

@@ -1,6 +1,14 @@
 from ovid_core.server.ag_ui import create_ag_ui_app as create_ag_ui_app
 from ovid_core.server.app import create_agent_app as create_agent_app
 from ovid_core.server.app import serve as serve
+from ovid_core.server.authentication_commands import build_authentication_commands as build_authentication_commands
+from ovid_core.server.commands import CancelArguments as CancelArguments
+from ovid_core.server.commands import CommandCallback as CommandCallback
+from ovid_core.server.commands import ConversationArguments as ConversationArguments
+from ovid_core.server.commands import build_command_handler as build_command_handler
+from ovid_core.server.commands import register_command as register_command
+from ovid_core.server.commands import validate_command_arguments as validate_command_arguments
+from ovid_core.server.commands import wrap_contextless_command as wrap_contextless_command
 from ovid_core.server.contracts import AgentRegistration as AgentRegistration
 from ovid_core.server.contracts import ASGIApplication as ASGIApplication
 from ovid_core.server.contracts import ASGIMessage as ASGIMessage
@@ -15,8 +23,10 @@ from ovid_core.server.contracts import DependenciesFactory as DependenciesFactor
 from ovid_core.server.contracts import LifecycleCallback as LifecycleCallback
 from ovid_core.server.contracts import ReadinessCallback as ReadinessCallback
 from ovid_core.server.contracts import RequestContext as RequestContext
+from ovid_core.server.contracts import allow_parent_process as allow_parent_process
 from ovid_core.server.event_hub import ApplicationEvent as ApplicationEvent
 from ovid_core.server.event_hub import ServerEventHub as ServerEventHub
+from ovid_core.server.mcp_commands import build_mcp_commands as build_mcp_commands
 from ovid_core.server.models import AgentRunRequest as AgentRunRequest
 from ovid_core.server.models import AgentRunResponse as AgentRunResponse
 from ovid_core.server.models import ConversationBranchResponse as ConversationBranchResponse
@@ -51,3 +61,4 @@ from ovid_core.server.stdio_models import StdioRunRequest as StdioRunRequest
 from ovid_core.server.stdio_models import StdioRunResultResponse as StdioRunResultResponse
 from ovid_core.server.stdio_models import StdioSteerRequest as StdioSteerRequest
 from ovid_core.server.stdio_models import StdioSteerResultResponse as StdioSteerResultResponse
+from ovid_core.server.task_commands import build_task_commands as build_task_commands
