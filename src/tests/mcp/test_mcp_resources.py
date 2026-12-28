@@ -1,4 +1,6 @@
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from pydantic_ai.mcp import MCPToolset
@@ -19,6 +21,8 @@ from ovid_core.mcp import (
 )
 from ovid_core.messages import ToolReturnPart
 from ovid_core.oauth import MemoryTokenStore
+from ovid_core.permissions import PermissionPolicy
+from ovid_core.runtime import DeferredRunResult
 from ovid_core.runtime.events import CapabilityEvent
 from tests.mcp.oauth_server import FakeOAuthServer, serve_fake_oauth_server
 from tests.mcp.test_mcp_oauth import sign_in
@@ -99,6 +103,28 @@ async def test_resource_tools_page_read_text_and_files_through_the_server_sessio
     assert returns['hidden'].outcome == 'retried'
     assert 'list_mcp_resources' not in seen[0] and {'list_mcp_resources', 'whoami'} <= seen[1]
     assert result.output == 'done'
+
+
+async def test_a_policy_asks_only_for_a_resource_in_a_restricted_folder(fake: FakeOAuthServer, tmp_path: Path) -> None:
+    store = MemoryTokenStore[MCPOAuthRecord]()
+    remote = MCPServerConfig(id='remote', transport=MCPHTTPTransportConfig(url=fake.mcp_url))
+    await sign_in(fake, remote, store)
+    reads = ModelResponse(
+        parts=(
+            ToolCallPart('list_mcp_resources', {'server': 'remote'}, 'list'),
+            ToolCallPart('read_mcp_resource', {'server': 'remote', 'uri': 'test://doc/0'}, 'open'),
+            ToolCallPart('read_mcp_resource', {'server': 'remote', 'uri': f'file://{tmp_path}/secret/a'}, 'secret'),
+        )
+    )
+    model = build_model((build_load_call(), reads), [])
+    factory = create_agent_factory({'primary': model}, mcp_servers=(remote,), mcp_token_stores=lambda _: store)
+    policy = PermissionPolicy(workspace=tmp_path, restricted_folders=('secret',))
+    agent = await factory.build(replace(consumer.build_integration_definition(()), permissions=policy))
+
+    result = await agent.run('Read resources.', deps=None)
+
+    assert isinstance(result, DeferredRunResult)
+    assert [call.tool_call_id for call in result.requests.calls] == ['secret']
 
 
 async def test_run_starts_without_a_server_that_needs_sign_in_and_reports_it_once(fake: FakeOAuthServer) -> None:

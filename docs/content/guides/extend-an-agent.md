@@ -99,6 +99,7 @@ A tool can also raise `ToolApprovalRequired` or `ToolDeferred` to pause the run 
 Set `AgentDefinition.tool_approval` to replace every Ovid tool default for one agent.
 For example, `ToolApproval(required=False)` removes approval pauses for all Ovid tools.
 Other workspace and tool checks still apply.
+For approval modes and rules, give the agent a [permission policy](control-permissions.md), and tell it with `describe_access` what a call reaches.
 
 ## Bundle it in a capability
 
@@ -380,6 +381,8 @@ A hook can change a call:
 - `handle_before_tool` returns `Proceed`, `Deny`, or `RequireApproval` to replace the arguments, block the call, or ask for approval.
 - `handle_after_tool` returns a `ToolResult` to replace the result.
 - `handle_tool_error` returns a `ToolResult` to recover from a failure.
+
+`handle_tool_start` runs after each approval, just before the tool. It changes nothing.
 
 A hook that raises an exception does not let the call continue.
 An exception in `handle_before_tool` denies the call.

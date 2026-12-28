@@ -3,14 +3,16 @@ from typing import Any, cast
 from pydantic_ai.capabilities import AbstractCapability, Capability, WebFetch, WebSearch
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.native_tools import WebFetchTool
+from pydantic_ai.tools import Tool
 
+from ovid_core.adapters.pydantic_ai.effects import ACCESS_KEY
 from ovid_core.capabilities.integrations import WebFetchCapabilityConfig, WebSearchCapabilityConfig
 from ovid_core.errors import AgentConstructionError
 
 
 def adapt_web_search(config: WebSearchCapabilityConfig) -> WebSearch[Any]:
     try:
-        return WebSearch(
+        search = WebSearch(
             native=config.strategy != 'local',
             local='duckduckgo' if config.strategy != 'native' else None,
             search_context_size=config.search_context_size,
@@ -21,6 +23,11 @@ def adapt_web_search(config: WebSearchCapabilityConfig) -> WebSearch[Any]:
         )
     except UserError as error:
         raise AgentConstructionError('Local web search requires the ovid-core[web-search] extra') from error
+
+    if isinstance(search.local, Tool):
+        # The tool sends its query to one search service and reads nothing else.
+        search.local.metadata = {ACCESS_KEY: {'complete': True}}
+    return search
 
 
 def adapt_web_fetch(config: WebFetchCapabilityConfig) -> AbstractCapability[Any]:

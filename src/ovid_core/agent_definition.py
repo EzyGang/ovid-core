@@ -6,6 +6,7 @@ from ovid_core.agent_build import AgentBuildContext
 from ovid_core.capabilities.base import BaseCapability, InstructionSource
 from ovid_core.hooks.base import BaseToolHook
 from ovid_core.observability import ObservabilityConfig
+from ovid_core.permissions.policy import PermissionPolicy
 from ovid_core.policy import AgentRunPolicy
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.redaction import SecretRedactor
@@ -29,6 +30,8 @@ class AgentDefinition[Deps, Output]:
     toolsets: tuple[BaseToolset[Deps], ...] = ()
     tool_approval: ToolApproval | None = None
     hooks: tuple[BaseToolHook[Deps], ...] = ()
+    permissions: PermissionPolicy | None = None
+    """Decide about each call after its hooks. Without it, only the `ToolApproval` of each tool asks."""
     policy: AgentRunPolicy = AgentRunPolicy()
     observability: ObservabilityConfig = ObservabilityConfig()
     services: AgentServices = AgentServices()

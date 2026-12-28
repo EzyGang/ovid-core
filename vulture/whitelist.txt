@@ -264,3 +264,7 @@ _.get_current_build
 build_text_agent
 question
 allow_free_text
+subjects
+redirects
+_.remember
+_.validate_complete

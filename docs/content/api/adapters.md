@@ -255,7 +255,7 @@ tools of [Pydantic AI capability passthrough](extensions.md#pydantic-ai-capabili
 `DefaultAgentCompiler` adds one agent capability that runs the Ovid tool hooks.
 It receives `AgentDefinition.hooks` and the `hooks` that each capability contributes.
 The capability implements `wrap_tool_execute`, so it runs for Ovid tools, MCP tools, and passthrough tools.
-It is the only place that runs tool hooks.
+It is the only place that runs tool hooks and the [permission policy](../guides/control-permissions.md) of the agent.
 [Tool hooks](extensions.md#tool-hooks) gives the hook contract.
 
 The capability maps the hook decisions to Pydantic AI values:
@@ -263,7 +263,7 @@ The capability maps the hook decisions to Pydantic AI values:
 | Hook value | Pydantic AI value |
 | --- | --- |
 | `Deny(message)` | `SkipToolExecution(ToolDenied(message))`, which records a tool result with the outcome `denied` |
-| `RequireApproval(reason, metadata)` | `ApprovalRequired` when `ctx.tool_call_approved` is `False` |
+| `RequireApproval(reason, metadata)` | `ApprovalRequired`, unless the user approved the call or an answer for the session covers it |
 | `Proceed(arguments)` | The arguments that the tool validator returns for the new JSON arguments |
 | A `ToolResult` from `handle_after_tool` or `handle_tool_error` | A `ToolReturn` with `content` and `files` as the return value and `metadata` out of band |
 

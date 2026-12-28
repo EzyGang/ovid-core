@@ -77,7 +77,7 @@ class RunInput[Deps]:
         return cls(
             prompt=prompt if prompt is None or isinstance(prompt, str) else convert_user_content_to_pydantic(prompt),
             history=history,
-            results=convert_deferred_results_to_pydantic(resume.answers)
+            results=convert_deferred_results_to_pydantic(resume.requests, resume.answers)
             if isinstance(resume, DeferredToolResume)
             else None,
             run_id=run_id,

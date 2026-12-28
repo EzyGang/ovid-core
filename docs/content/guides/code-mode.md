@@ -30,7 +30,7 @@ The three limits must be positive.
 
 A script can call a tool when all these conditions are true:
 
-- The tool kind is `function`. A tool that requires approval has the kind `unapproved`, so a script cannot call it.
+- The tool kind is `function`, and its `ToolApproval` is not required. With a [permission policy](control-permissions.md), a call can still ask, and then it fails in the script.
 - The tool metadata does not set `ovid_scriptable` to `False`.
 - With `tools='read_only'`, the tool effect is `ToolEffect(kind='read', replay='safe')`. An MCP tool gets this effect from its `readOnlyHint` and `idempotentHint` annotations. With `tools='no_approval'`, the effect does not matter.
 

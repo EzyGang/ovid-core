@@ -3,8 +3,10 @@ from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt
 from ovid_core.errors import ToolApprovalRequired, ToolExecutionError
 from ovid_core.models import BaseModel
 from ovid_core.read.errors import ResourceReadError
+from ovid_core.read.handlers import AccessDescriber
 from ovid_core.read.models import Resource, ResourceLimits, ResourceRequest
 from ovid_core.read.router import ResourceRouter, ResourceTarget
+from ovid_core.tools.access import CallAccess, ResourceAccess
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolEffect, ToolResult
 
@@ -54,6 +56,21 @@ class ReadTool[Deps](BaseTool[Deps, ReadArguments, ToolResult]):
     def __init__(self, router: ResourceRouter, limits: ResourceLimits) -> None:
         self._router = router
         self._limits = limits
+
+    async def describe_access(self, context: ToolExecutionContext[Deps], arguments: ReadArguments) -> CallAccess:
+        try:
+            target = self._router.resolve_target(arguments.path, ResourceRequest(), context.run)
+        except ResourceReadError:
+            # The call returns this error and reads nothing.
+            return CallAccess(complete=True)
+
+        handler = target.handler
+        if isinstance(handler, AccessDescriber):
+            return handler.describe_access(target.url)
+        if handler.spec.backing == 'file':
+            return CallAccess()
+        resource = ResourceAccess(scheme=target.scheme, url=arguments.path, asks=handler.spec.read_tier == 'ask')
+        return CallAccess(complete=True, resources=(resource,))
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: ReadArguments) -> ToolResult:
         request = ResourceRequest(

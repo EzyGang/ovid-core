@@ -4,7 +4,12 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid5
 
-from ovid_core.child_runs.approvals import build_approval_required, load_stored_answers
+from ovid_core.child_runs.approvals import (
+    answer_requests,
+    build_approval_required,
+    has_shown_calls,
+    load_pending_requests,
+)
 from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.child_runs.models import (
     BackgroundTaskArgs,
@@ -19,7 +24,9 @@ from ovid_core.child_runs.models import (
 )
 from ovid_core.child_runs.run import ChildRun, child_depth
 from ovid_core.errors import ToolExecutionError, ToolRetryError
+from ovid_core.permissions.sessions import answering_conversation
 from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.tools.access import CallAccess
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.deferred import DeferredToolRequests
 from ovid_core.tools.models import ToolEffect
@@ -38,6 +45,8 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
     args_type = TaskArgs
     result_type = ChildRunResult
     effect = ToolEffect(kind='external', replay='unsafe')
+    # The agent of the child checks each call that the child makes.
+    access = CallAccess(complete=True)
     scriptable = False
 
     def __init__(
@@ -134,11 +143,13 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         await context.emit('child_run.started', started.model_dump(mode='json'))
 
         began = monotonic()
-        token = child_depth.set(depth)
+        depth_token = child_depth.set(depth)
+        answering_token = answering_conversation.set(answering_conversation.get() or context.run.conversation_id)
         try:
-            outcome, output = await self._run_to_finish(child, prompt, approved=context.approved)
+            outcome, output = await self._run_to_finish(context, child, prompt)
         finally:
-            child_depth.reset(token)
+            answering_conversation.reset(answering_token)
+            child_depth.reset(depth_token)
         output = context.redactor.redact(output)
 
         duration_ms = round((monotonic() - began) * 1_000)
@@ -160,20 +171,26 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         return ChildRunResult(content=output, metadata=metadata.model_dump(mode='json'))
 
     async def _run_to_finish(
-        self, child: ChildRun[Deps], prompt: str, *, approved: bool
+        self, context: ToolExecutionContext[Deps], child: ChildRun[Deps], prompt: str
     ) -> tuple[ChildRunOutcome, str]:
-        ended = await child.resolve_outcome(self._run_to_completion(child, prompt, approved=approved))
+        ended = await child.resolve_outcome(self._run_to_completion(context, child, prompt))
         if isinstance(ended, DeferredToolRequests):
             raise build_approval_required(ended, conversation_id=child.conversation_id, profile=child.profile.name)
 
         return ended
 
     async def _run_to_completion(
-        self, child: ChildRun[Deps], prompt: str, *, approved: bool
+        self, context: ToolExecutionContext[Deps], child: ChildRun[Deps], prompt: str
     ) -> DeferredToolRequests | str:
         async with self._running, asyncio.timeout(child.profile.timeout_seconds):
-            resume = await load_stored_answers(child.store, child.conversation_id, approved=approved)
-            return await child.run_until_approval(None if approved and resume is not None else prompt, resume)
+            pending = await load_pending_requests(child.store, child.conversation_id)
+            if pending is None:
+                return await child.run_until_approval(prompt, None)
+            if context.approved and not has_shown_calls(pending, context.approval_metadata):
+                return pending
+
+            resume = answer_requests(pending, approved=context.approved)
+            return await child.run_until_approval(None if context.approved else prompt, resume)
 
 
 async def _resolve_conversation_id(

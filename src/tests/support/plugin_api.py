@@ -36,6 +36,7 @@ PLUGIN_API_V1: dict[str, tuple[str, ...]] = {
     ),
     'ovid_core.runtime': ('ConversationId', 'RunContext', 'RunId'),
     'ovid_core.services': ('AgentServiceKey', 'AgentServiceRef', 'AgentServiceRequirement', 'AgentServices'),
+    'ovid_core.tools.access': ('CallAccess', 'CommandAccess', 'PathAccess', 'ResourceAccess'),
     'ovid_core.tools.base': ('BaseTool', 'EnqueuePriority', 'ToolExecutionContext', 'ToolPresentation'),
     'ovid_core.tools.models': ('ToolApproval', 'ToolEffect', 'ToolResult'),
     'ovid_core.workspace_root': ('WORKSPACE_ROOT_SERVICE_KEY', 'WorkspaceRoot'),
@@ -59,6 +60,7 @@ MEMBERS_OUTSIDE_API: dict[str, frozenset[str]] = {
     'AgentServices': frozenset({'__init__', 'bindings', 'get_binding', 'validate'}),
     'BaseCapability': frozenset({'build_descriptor'}),
     'BaseTool': frozenset({'build_descriptor'}),
+    'CallAccess': frozenset({'validate_complete'}),
     'CapabilityContributions': frozenset({'toolsets'}),
     'ScopedPluginRegistrar': frozenset(
         {

@@ -10,6 +10,7 @@ from ovid_core.mcp.capability import MCPServerCapability
 from ovid_core.mcp.errors import MCPServerUnavailableError, MCPSignInRequiredError
 from ovid_core.messages.content import BinaryContent
 from ovid_core.models import BaseModel
+from ovid_core.tools.access import CallAccess, ResourceAccess
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolEffect, ToolResult
 
@@ -65,6 +66,7 @@ class ReadMCPResourceArgs(BaseModel):
 class _MCPResourceTool[Deps, Args: ListMCPResourcesArgs | ReadMCPResourceArgs](BaseTool[Deps, Args, ToolResult]):
     result_type = ToolResult
     effect = ToolEffect(kind='read', replay='safe')
+    access = CallAccess(complete=True)
 
     def __init__(self, servers: tuple[MCPServerCapability[Any], ...]) -> None:
         self._servers = {server.id: server for server in servers}
@@ -112,6 +114,10 @@ class ReadMCPResourceTool[Deps](_MCPResourceTool[Deps, ReadMCPResourceArgs]):
     id = 'read_mcp_resource'
     description = 'Read one resource of an MCP server by its URI.'
     args_type = ReadMCPResourceArgs
+
+    async def describe_access(self, context: ToolExecutionContext[Deps], arguments: ReadMCPResourceArgs) -> CallAccess:
+        del context
+        return CallAccess(complete=True, resources=(ResourceAccess(scheme='mcp', url=arguments.uri),))
 
     async def _call(self, client: MCPResourceClient, arguments: ReadMCPResourceArgs) -> ToolResult:
         parts = await client.read_resource(arguments.uri)

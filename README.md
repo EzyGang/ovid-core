@@ -55,7 +55,7 @@ graph LR
 | --- | --- | --- |
 | Model selection | Model string or provider object | Names, aliases, routes, and fallbacks |
 | Messages and results | Pydantic AI runtime values | Frozen Ovid models |
-| Tools | Pydantic AI tools and toolsets | Typed tools, approvals, timeouts, and hooks |
+| Tools | Pydantic AI tools and toolsets | Typed tools, approval modes and rules, timeouts, and hooks |
 | Usage limits | One upstream run | One budget across parent and child agents |
 | Storage | Upstream messages or custom conversion | Normalized messages and a versioned codec |
 | Transports | Application-built transport | Optional HTTP, SSE, stdio, and AG-UI adapters |
@@ -174,6 +174,7 @@ Add only the tools an agent needs. Capabilities can add instructions, tools, too
 
 Each tool supplies a default approval value.
 Set `AgentDefinition.tool_approval` when the application must override that value for all Ovid tools.
+Set `AgentDefinition.permissions` for approval modes, rules and restricted folders. See [Control permissions](docs/content/guides/control-permissions.md).
 
 ### Usage and policy
 
@@ -206,7 +207,7 @@ capabilities = (
 
 The adapter passes the same capability instance to Pydantic AI. Upstream instructions, tools, ordering, deferred loading, run state, and lifecycle hooks keep their normal behavior. A deferred capability needs an explicit ID.
 
-Upstream tools remain Pydantic AI tools. They do not gain Ovid approvals, Ovid result validation, service binding, or Ovid timeouts. Ovid tool hooks apply to them. Test any capability that changes models, messages, events, or durable execution through Ovid's public run and stream APIs.
+Upstream tools remain Pydantic AI tools. They do not gain Ovid approvals, Ovid result validation, service binding, or Ovid timeouts. Ovid tool hooks and the permission policy apply to them. Test any capability that changes models, messages, events, or durable execution through Ovid's public run and stream APIs.
 
 Use Ovid capability types when you need the complete Ovid contract. See [Tools and capabilities](docs/content/api/extensions.md#pydantic-ai-capability-passthrough) for the boundary details.
 

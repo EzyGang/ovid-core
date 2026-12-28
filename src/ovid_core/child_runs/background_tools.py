@@ -6,6 +6,7 @@ from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.child_runs.models import BackgroundChildRecord
 from ovid_core.errors import ToolRetryError
 from ovid_core.models import BaseModel
+from ovid_core.tools.access import CallAccess
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolEffect, ToolResult
 
@@ -29,6 +30,7 @@ class TaskCollectArgs(TaskIdArgs):
 
 class _BackgroundTool[Deps, Args: BaseModel](BaseTool[Deps, Args, ToolResult]):
     scriptable = False
+    access = CallAccess(complete=True)
     result_type = ToolResult
 
     def __init__(self, background: BackgroundChildRuns) -> None:

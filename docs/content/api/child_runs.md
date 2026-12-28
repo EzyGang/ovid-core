@@ -119,7 +119,7 @@ A profile agent without approvals runs every call without a parent deferral.
 1. The child run ends deferred, and the store keeps its pending calls.
 2. The tool raises `ToolApprovalRequired`. Its metadata holds `child_run`, a dumped `ChildApproval`.
 3. The parent run ends deferred with one approval for the `task` call.
-4. When the application approves the call, the tool resumes the same child with every pending approval approved.
+4. When the application approves the call, the tool resumes the same child with every pending approval approved. It asks again when the child now waits for calls that the approval did not show.
 5. When the application denies the call, the child keeps its pending calls.
 
 `ChildApproval` holds the child conversation ID, a one-line `summary` and one `ChildPendingCall` for each pending call.

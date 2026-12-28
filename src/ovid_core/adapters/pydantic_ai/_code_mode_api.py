@@ -11,6 +11,7 @@ from pydantic_ai.toolsets import WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
+from ovid_core.adapters.pydantic_ai.effects import ACCESS_KEY
 from ovid_core.tools.models import ToolEffect
 
 
@@ -41,7 +42,10 @@ class ApiToolset[Deps](WrapperToolset[Deps]):
                 },
                 return_schema={'type': 'string'},
                 sequential=True,
-                metadata={'ovid_effect': ToolEffect(kind='read', replay='safe').model_dump(mode='json')},
+                metadata={
+                    'ovid_effect': ToolEffect(kind='read', replay='safe').model_dump(mode='json'),
+                    ACCESS_KEY: {'complete': True},
+                },
             ),
             max_retries=0,
             args_validator=_API_ARGUMENTS_VALIDATOR,

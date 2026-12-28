@@ -2,6 +2,7 @@ from ovid_core.read.capability import ReadCapability as ReadCapability
 from ovid_core.read.errors import ResourceErrorKind as ResourceErrorKind
 from ovid_core.read.errors import ResourceReadError as ResourceReadError
 from ovid_core.read.handlers import RESERVED_SCHEMES as RESERVED_SCHEMES
+from ovid_core.read.handlers import AccessDescriber as AccessDescriber
 from ovid_core.read.handlers import FileSchemeHandler as FileSchemeHandler
 from ovid_core.read.handlers import FormatHandler as FormatHandler
 from ovid_core.read.handlers import SchemeHandler as SchemeHandler

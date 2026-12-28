@@ -20,6 +20,7 @@ from ovid_core.relay import (
     RelayWaitResult,
 )
 from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.tools.access import CallAccess
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolEffect
 
@@ -129,6 +130,7 @@ class ChildWaitTool[Deps](BaseTool[Deps, ChildWaitArguments, RelayWaitResult]):
     args_type = ChildWaitArguments
     result_type = RelayWaitResult
     effect = ToolEffect(kind='external', replay='unsafe')
+    access = CallAccess(complete=True)
     timeout_seconds = _MAX_WAIT_SECONDS + 10
     scriptable = False
 

@@ -5,6 +5,7 @@ from pydantic import Field
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.errors import ToolDeferred
 from ovid_core.models import BaseModel
+from ovid_core.tools.access import CallAccess
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolApproval, ToolEffect, ToolResult
 
@@ -21,6 +22,7 @@ class AskUserTool[Deps](BaseTool[Deps, AskUserArguments, ToolResult]):
     result_type = ToolResult
     approval = ToolApproval(required=False)
     effect = ToolEffect(kind='read', replay='safe')
+    access = CallAccess(complete=True)
     scriptable = False
 
     def __init__(self, *, description: str, unattended_answer: str | None) -> None:

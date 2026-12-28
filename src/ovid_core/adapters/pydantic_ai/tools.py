@@ -39,6 +39,7 @@ class _BoundToolsetTool[Deps](ToolsetTool[Deps]):
 class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
     source: BaseToolset[Deps]
     tool_approval: ToolApproval | None = None
+    has_permissions: bool = False
     capability_id: str | None = None
     deferred_capability_id: str | None = None
     retries: AgentRetryPolicy = AgentRetryPolicy()
@@ -80,6 +81,7 @@ class PydanticAIToolsetAdapter[Deps](AbstractToolset[Deps]):
                 tool_def=_build_tool_definition(
                     source_tool,
                     tool_approval=self.tool_approval,
+                    has_permissions=self.has_permissions,
                     capability_id=self.capability_id,
                     deferred_capability_id=self.deferred_capability_id,
                 ),
@@ -176,6 +178,7 @@ def _build_tool_definition(
     tool: BaseTool[Any, Any, Any],
     *,
     tool_approval: ToolApproval | None,
+    has_permissions: bool,
     capability_id: str | None,
     deferred_capability_id: str | None,
 ) -> ToolDefinition:
@@ -205,7 +208,8 @@ def _build_tool_definition(
         parameters_json_schema=tool.args_type.model_json_schema(),
         # `{}` is any JSON value. Pydantic AI sends no return schema to the provider without an opt-in.
         return_schema={} if script_result is None else script_result.model_json_schema(mode='serialization'),
-        kind='unapproved' if approval.required else 'function',
+        # A permission policy asks after the hooks, so the call must start and reach them first.
+        kind='unapproved' if approval.required and not has_permissions else 'function',
         metadata=metadata,
         timeout=tool.timeout_seconds,
         defer_loading=tool.defer_loading or deferred_capability_id is not None,
