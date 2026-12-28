@@ -7,6 +7,7 @@ from pydantic import Field, PositiveFloat, PositiveInt, model_validator
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions
 from ovid_core.models import BaseModel
 from ovid_core.read.models import ResourceReadTier
+from ovid_core.routing.models import NativeCompactionSupport
 
 
 type ThinkingEffort = bool | Literal['minimal', 'low', 'medium', 'high', 'xhigh']
@@ -129,6 +130,24 @@ class AnthropicCompactionCapabilityConfig(BaseModel):
     token_threshold: int = Field(default=150_000, ge=50_000)
     instructions: str | None = None
     pause_after_compaction: bool = False
+
+
+def create_native_compaction_config(
+    support: NativeCompactionSupport | None, *, token_threshold: int | None
+) -> OpenAICompactionCapabilityConfig | AnthropicCompactionCapabilityConfig | None:
+    """Return the compaction of the provider for `AgentBuildContext.native_compaction`, or `None` without support.
+
+    Without a threshold, only OpenAI selects one itself. Anthropic accepts no threshold below 50,000 tokens.
+    Nobody tested the result for a gateway or a reseller, for example OpenRouter or Bedrock, with a real account.
+    """
+    if support == 'openai':
+        return OpenAICompactionCapabilityConfig(token_threshold=token_threshold)
+    if support is None or token_threshold is None:
+        return None
+    if support == 'openai_stateless':
+        return OpenAICompactionCapabilityConfig(stateless=True, estimated_token_threshold=token_threshold)
+
+    return AnthropicCompactionCapabilityConfig(token_threshold=token_threshold) if token_threshold >= 50_000 else None
 
 
 type ProviderCapabilityConfig = Annotated[

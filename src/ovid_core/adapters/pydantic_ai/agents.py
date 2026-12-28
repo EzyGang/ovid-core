@@ -53,9 +53,11 @@ class DefaultAgentCompiler:
             extensions = adapt_agent_extensions(
                 definition.capabilities,
                 definition.toolsets,
+                tools=definition.tools,
                 tool_approval=definition.tool_approval,
                 retries=policy.retries,
                 redactor=redactor,
+                context_window=resolved.handle.context_window,
             )
             tool_hooks = OvidToolHooksCapability[Deps](
                 hooks=definition.hooks,

@@ -131,10 +131,11 @@ class ManualCompaction:
 
 
 def adapt_compaction_capability[Deps](
-    source: CompactionCapability[Deps],
+    source: CompactionCapability[Deps], context_window: int | None
 ) -> OvidSummarizingCompaction[Deps] | AgentCompactionAdapter[Deps]:
+    context_window = source.context_window or context_window
     if isinstance(source.summarizer, AgentSummarizer):
-        return AgentCompactionAdapter(source, source.summarizer)
+        return AgentCompactionAdapter(source, source.summarizer, context_window)
     if source.summarizer is not None and source._summarizer is None:
         raise AgentConstructionError('AgentFactory.prepare must resolve the compaction summarizer')
 
@@ -151,7 +152,7 @@ def adapt_compaction_capability[Deps](
         description=source.description,
         defer_loading=source.defer_loading,
         trigger_tokens=source.trigger_tokens,
-        context_window=source.context_window,
+        context_window=context_window,
         automatic=source.automatic,
         keep_tokens=source.keep_tokens,
         summarizer=source._summarizer,

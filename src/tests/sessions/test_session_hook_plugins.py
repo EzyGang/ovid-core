@@ -40,7 +40,7 @@ async def test_failed_registration_commits_no_session_hooks(mocker: MockerFixtur
     plugin = SessionHookPlugin(id='alpha', events=events, failure='register', hooks=(BaseSessionHook(),))
 
     with pytest.raises(PluginError) as error:
-        async with PluginHost.activate(_build_config('alpha'), build_plugin_catalog(mocker, plugin)):
+        async with PluginHost.activate(_build_config('alpha'), build_plugin_catalog(mocker, plugin), strict=True):
             pass
 
     assert (error.value.plugin_id, error.value.phase) == ('alpha', 'register')

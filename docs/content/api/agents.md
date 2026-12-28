@@ -35,6 +35,18 @@ It also contains these optional booleans:
 `DefaultModelFactory` reads these values from the Pydantic AI model profile.
 A fallback route sets each value to `True` only when every candidate model sets it.
 
+Two optional fields name the provider settings that the model takes:
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `prompt_cache` | `'anthropic'`, `'bedrock'`, `'openrouter'`, `'openai'`, or `None` | The prompt cache settings of the model. |
+| `native_compaction` | `'anthropic'`, `'openai'`, `'openai_stateless'`, or `None` | The compaction that the provider does. |
+
+`DefaultModelFactory` reads them from the model class and its profile, so a model behind the Pydantic AI Gateway has the same values as the direct model.
+`'openai'` needs the Responses API of OpenAI. `'openai_stateless'` is for a model with the setting `openai_store=False`.
+A fallback route has a value only when all candidates have the same value.
+[Provider settings for a model](extensions.md#provider-settings-for-a-model) shows how to use these values.
+
 `KnownModel(provider, model)` is one catalog entry returned by the default adapter's `get_known_models()`.
 
 ### `ModelHandle`
@@ -65,6 +77,8 @@ To get these models, start `genai_prices.UpdatePrices()` in the application befo
 While it runs, the build of an unknown model waits up to five seconds for the first update.
 Without an update, `context_window` is `None`, and the build does not fail.
 Ovid Core does not start this download itself.
+The compaction and the pruning of an agent use this window. A window from your own `ModelFactory` therefore needs no second setting.
+A fallback route has the smallest window of its candidates.
 The read-only `runtime` property exposes the initial model snapshot for adapters.
 `repr(handle)` includes only the model ID and name.
 
@@ -124,6 +138,8 @@ The router:
 6. Compiles multiple handles into a Pydantic AI fallback model.
 
 Unknown model or route names raise `ModelResolutionError`.
+The same error tells why the default factory cannot build a model, for example an unknown provider or a package that is not installed.
+It never contains the text of an error that can hold a key.
 Provider retries finish inside one candidate.
 A transient failure is retried on the same candidate up to `ProviderRetryPolicy.max_attempts` times.
 
@@ -142,6 +158,7 @@ class AgentDefinition[Deps, Output]:
     instructions: tuple[InstructionSource[Deps], ...] = ()
     capabilities: tuple[BaseCapability[Deps], ...] = ()
     toolsets: tuple[BaseToolset[Deps], ...] = ()
+    tools: tuple[BaseTool[Deps, Any, Any], ...] = ()
     tool_approval: ToolApproval | None = None
     hooks: tuple[BaseToolHook[Deps], ...] = ()
     policy: AgentRunPolicy = AgentRunPolicy()
@@ -152,6 +169,8 @@ class AgentDefinition[Deps, Output]:
     resource_prefer: Mapping[str, str] = field(default_factory=dict)
     redactor: SecretRedactor | None = None
 ```
+
+`tools` adds single tools to the agent. A tool that belongs to instructions, hooks or services goes into a capability.
 
 `resource_schemes`, `content_formats` and `resource_prefer` configure the `read` tool of a `ReadCapability`, as [Read resources](../guides/read-resources.md) describes.
 
@@ -226,6 +245,18 @@ The redactor also finds a value with JSON escapes, and each line with 16 or more
 
 `update(values)` adds more pairs at any time, for example after a token refresh.
 All agents with the same `SecretRedactor` object use the new values at once.
+
+`SecretRedactor.from_environment(environment, extra_names=...)` knows the values of `SECRET_VARIABLES`, which are the keys of the model providers, and of your own variables:
+
+```python
+import os
+
+from ovid_core.redaction import SecretRedactor
+
+redactor = SecretRedactor.from_environment(os.environ, extra_names=('DEPLOY_KEY',))
+```
+
+A name without a value is not an error.
 
 The redactor changes these texts:
 
@@ -589,11 +620,12 @@ Preparation performs these actions:
 
 The context describes these values:
 
-- Selected model and its `context_window`, `input_token_counting`, `native_web_search`, `native_web_fetch`, and `image_input` values
+- Selected model and its `context_window`, `input_token_counting`, `native_web_search`, `native_web_fetch`, `image_input`, `prompt_cache`, and `native_compaction` values
 - Capabilities
 - Static Ovid tools
 - Dynamic Ovid toolsets
 - Bound services
+- The names of the resource schemes and the IDs of the content formats that the agent can read
 
 Tool descriptors include these fields:
 
@@ -621,6 +653,8 @@ It does not repeat these actions:
 - Service binding
 - Model resolution
 
+`extend_prepared(prepared, capabilities)` adds capabilities to a prepared definition, for example a capability that the context of the model decides.
+`mount_read_tool(prepared)` adds the `read` tool when a handler can serve it, as [Read resources](../guides/read-resources.md#mount-the-read-tool) describes.
 `build` calls `prepare` followed by `build_prepared`.
 
 `OvidAgent.run` and `OvidAgent.stream` accept the same optional override:
@@ -639,6 +673,63 @@ Its resolver can replace the underlying model when credentials change.
 
 The public `diagnostics` value describes the model selected when the factory built the agent.
 A run override does not mutate this value.
+
+### Agent for one small task
+
+Some tasks need one request to a model of their own, for example a title, a summary, or the description of an image.
+`build_text_agent` builds an agent without dependencies that returns text:
+
+```python
+from ovid_core.config import ModelConfig
+from ovid_core.policy import AgentRunPolicy, AgentUsageLimits
+from ovid_core.text_agent import build_text_agent
+
+agent = await build_text_agent(
+    'title',
+    model=ModelConfig(provider='openai', model='gpt-5.6-mini', settings={'max_tokens': 200}),
+    instructions='Write a title of at most seven words for the text.',
+    model_factory=model_factory,
+    policy=AgentRunPolicy(limits=AgentUsageLimits(requests=1), timeout_seconds=60),
+)
+result = await agent.run('The meeting moves from Monday to Friday.', deps=None)
+```
+
+The name is the model ID that the model factory and the errors get.
+`capabilities`, `observability` and `redactor` are optional and have the meaning of the `AgentDefinition` fields.
+Without `model_factory`, the function uses the default model factory.
+
+### Agent that follows a configuration
+
+Import from `ovid_core.rebuilding`.
+
+`create_rebuilding_agent(rules)` returns a `RebuildingAgent`.
+Its `agent` loads the configuration before each run and builds a new agent when the configuration changed.
+`agent` stays the same object, so a server registers it one time.
+[Rebuild an agent after a change](../guides/embed-agents.md#rebuild-an-agent-after-a-change) contains an example.
+
+`RebuildRules` has these fields:
+
+| Field | Value |
+| --- | --- |
+| `load` | An async function that returns the present configuration. |
+| `build` | An async function that builds an `AgentBuild` for a configuration. |
+| `is_same` | A function that compares two configurations. The default is `==`. |
+| `background` | The `BackgroundChildRuns` of the application, or `None`. The default is `None`. |
+| `get_stop_reason` | A function that gets the old and the new configuration. It returns why the background children of the old build must stop, or `None`. By default, they continue. |
+| `create_change_error` | A function that creates the error for a configuration that changed during each of three builds. The default is `AgentRebuildError`. |
+| `close_timeout_seconds` | The time limit of `RebuildingAgent.close` for the builds. The default is `10`. |
+
+`AgentBuild` is a frozen dataclass with `configuration`, `agent`, `close` and `child_profiles`.
+Make a subclass to keep more values of a build, for example a status.
+
+These rules apply:
+
+- A run keeps its build until it ends. A change applies to the next run, which waits for the active runs.
+- A failed `load` or `build` fails the run. The agent never uses the old build after a change.
+- A configuration that changes during a build starts another build.
+- A replaced build closes when its background children end. `child_profiles` tells which children belong to it.
+- `get_current_build()` returns the build of the active run. Without an active run, it returns the build of the present configuration.
+- `close()` waits for the active runs and then closes all builds. Stop the background children first.
 
 ## Construction diagnostics
 

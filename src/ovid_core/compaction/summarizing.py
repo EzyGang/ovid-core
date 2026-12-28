@@ -7,6 +7,7 @@ from typing import Protocol
 
 from ovid_core.compaction.models import CompactionResult
 from ovid_core.compaction.prepared import PreparedSummaries, PreparedSummary
+from ovid_core.compaction.prompts import SummaryRequest, build_summary_prompt
 from ovid_core.compaction.transcript import estimate_message_tokens, get_summary_text
 from ovid_core.errors import SummaryDeferredError
 from ovid_core.messages.models import (
@@ -20,20 +21,11 @@ from ovid_core.messages.models import (
     ToolReturnPart,
     UserPromptPart,
 )
-from ovid_core.models import BaseModel
 from ovid_core.runtime.results import DeferredRunResult, RunResult
 from ovid_core.usage.models import Usage
 
 
 type SummaryAugmenter = Callable[[tuple[AgentMessage, ...]], str]
-
-
-class SummaryRequest(BaseModel):
-    """The messages to summarize, and the summary of the messages before them that the new summary replaces."""
-
-    messages: tuple[AgentMessage, ...]
-    previous: str | None = None
-    instructions: str | None = None
 
 
 class SummaryAgent(Protocol):
@@ -45,7 +37,7 @@ class SummaryAgent(Protocol):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AgentSummarizer:
-    """Write each summary with an agent and a prompt of the application.
+    """Write each summary with an agent of the application.
 
     The agent sets the model, the output limit, the retries, the instructions and the observability of the summary.
     `keep_recent_tokens` selects the recent messages that stay. When the limit falls on a tool result, the kept
@@ -54,7 +46,7 @@ class AgentSummarizer:
     """
 
     agent: SummaryAgent
-    build_prompt: Callable[[SummaryRequest], str]
+    build_prompt: Callable[[SummaryRequest], str] = build_summary_prompt
     keep_recent_tokens: int
     prepared: PreparedSummaries | None = None
 

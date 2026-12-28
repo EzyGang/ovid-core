@@ -174,6 +174,16 @@ async def test_skill_loading_round_trips_and_continues_from_normalized_history(t
     assert load_returns[0].message is not None
 
 
+async def test_skill_library_ignores_a_missing_directory_on_request(tmp_path: Path) -> None:
+    write_skill(tmp_path / 'project', 'code-review', 'Review code.', 'Inspect correctness.')
+    source = SkillsCapability[None](
+        id='skills',
+        config=SkillLibraryConfig(directories=(tmp_path / 'missing', tmp_path / 'project'), missing_directories='skip'),
+    )
+
+    assert [leaf.id for leaf in await collect_run_leaves(adapt(source))] == ['code-review']
+
+
 async def test_skill_adapter_rejects_invalid_library_and_keeps_invalid_capability_call_opaque(tmp_path: Path) -> None:
     source = SkillsCapability[None](
         id='missing-skills',

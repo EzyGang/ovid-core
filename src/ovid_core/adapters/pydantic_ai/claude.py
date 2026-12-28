@@ -1,32 +1,12 @@
 import asyncio
-from collections.abc import AsyncGenerator, Generator
-from contextlib import asynccontextmanager, contextmanager
-from typing import Any, cast
 
 import httpx2
-from anthropic import AsyncAnthropic
 from pydantic import ConfigDict, ValidationError
-from pydantic_ai import RunContext
-from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.models import ModelRequestParameters, StreamedResponse
-from pydantic_ai.providers.anthropic import AnthropicProvider
-from pydantic_ai.settings import ModelSettings
 
-from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
-from ovid_core.adapters.pydantic_ai._claude_http import (
-    SESSION_HEADER,
-    _ClaudeHttpxAuth,
-    _ClaudeTransport,
-    get_error_code,
-)
-from ovid_core.adapters.pydantic_ai._subscription import ClientClosingModel, build_subscription_provider_option
-from ovid_core.adapters.pydantic_ai.models import (
-    DefaultModelFactory,
-    _find_context_window,
-    _get_capabilities,
-    get_known_models,
-)
+from ovid_core.adapters.pydantic_ai._claude_http import _ClaudeHttpxAuth, _ClaudeTransport
+from ovid_core.adapters.pydantic_ai._model_capabilities import get_model_capabilities
+from ovid_core.adapters.pydantic_ai._subscription import build_subscription_provider_option
+from ovid_core.adapters.pydantic_ai.models import DefaultModelFactory, _find_context_window, get_known_models
 from ovid_core.claude.auth import ClaudeAuth
 from ovid_core.claude.identity import ClaudeCodeIdentity
 from ovid_core.config.models import ModelConfig
@@ -81,22 +61,15 @@ class ClaudeSubscriptionModelFactory:
         if config.provider != _PROVIDER:
             return await self._fallback.build(model_id=model_id, config=config)
 
-        client = AsyncAnthropic(
-            auth_token='claude-oauth',
-            base_url=self._config.api_base_url,
-            http_client=self._create_http_client(),
-            max_retries=0,
-        )
-        runtime = _ClaudeModel(
-            config.model,
-            provider=AnthropicProvider(anthropic_client=client),
-            settings=cast(ModelSettings, config.settings) or None,
-        )
+        # The Anthropic SDK is about one fifth of the import time, so only a Claude model loads it.
+        from ovid_core.adapters.pydantic_ai._claude_model import build_claude_model
+
+        runtime = build_claude_model(config, base_url=self._config.api_base_url, http_client=self._create_http_client())
 
         return ModelHandle(
             model_id=model_id,
             model_name=runtime.model_name,
-            capabilities=_get_capabilities(runtime, image_input=config.image_input),
+            capabilities=get_model_capabilities(runtime, image_input=config.image_input),
             runtime=runtime,
             context_window=await _find_context_window(runtime),
         )
@@ -132,40 +105,3 @@ class ClaudeSubscriptionModelFactory:
             return ()
 
         return tuple(sorted(model.id for model in listed.data))
-
-
-class _ClaudeModel(ClientClosingModel, FallbackBoundaryAnthropicModel):
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        with _copy_provider_error_codes():
-            return await super().request(messages, model_settings, model_request_parameters)
-
-    @asynccontextmanager
-    async def request_stream(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-        run_context: RunContext[Any] | None = None,
-    ) -> AsyncGenerator[StreamedResponse]:
-        settings = model_settings
-        if run_context is not None and run_context.conversation_id is not None:
-            headers = {**(model_settings or {}).get('extra_headers', {}), SESSION_HEADER: run_context.conversation_id}
-            settings = cast(ModelSettings, {**(model_settings or {}), 'extra_headers': headers})
-        with _copy_provider_error_codes():
-            async with super().request_stream(messages, settings, model_request_parameters, run_context) as stream:
-                yield stream
-
-
-@contextmanager
-def _copy_provider_error_codes() -> Generator[None]:
-    """Copy the error code of the Claude error body, because Pydantic AI reads none for Anthropic."""
-    try:
-        yield
-    except ModelHTTPError as error:
-        error.provider_error_code = get_error_code(error.body)
-        raise

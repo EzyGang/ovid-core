@@ -3,7 +3,7 @@ import os
 import re
 import tempfile
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 from itertools import groupby
@@ -12,6 +12,8 @@ from threading import Lock
 from typing import Self
 
 from pydantic import JsonValue
+
+from ovid_core.credentials.environment import SECRET_VARIABLES
 
 
 # A shorter value matches ordinary text too often to replace it.
@@ -28,6 +30,13 @@ class SecretRedactor:
         self._known = _KnownValues.build({})
         self._lock = Lock()
         self.update(values)
+
+    @classmethod
+    def from_environment(cls, environment: Mapping[str, str], *, extra_names: Iterable[str] = ()) -> Self:
+        """Know the keys of the model providers and the values of `extra_names`, when the environment has them."""
+        names = sorted(SECRET_VARIABLES.union(extra_names))
+
+        return cls((name, environment[name]) for name in names if name in environment)
 
     def update(self, values: Iterable[tuple[str, str]]) -> None:
         """Add pairs of a name and a value. The first name of a value stays, and no value goes away."""

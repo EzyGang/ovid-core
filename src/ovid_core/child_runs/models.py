@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol, Self
+from typing import Literal, Protocol, Self, runtime_checkable
 
 from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt
 from pydantic_core import from_json
@@ -23,6 +23,7 @@ type ChildRunOutcome = RunEndOutcome | Literal['started']
 type BackgroundChildState = Literal['running'] | RunEndOutcome
 
 
+@runtime_checkable
 class ChildRunStore(ConversationJournalStore, DeferredToolRequestStore, Protocol):
     pass
 

@@ -37,6 +37,17 @@ def test_an_update_applies_at_once_and_keeps_the_first_name_and_the_old_values()
     assert redactor.redact('token-number-one token-number-two') == '[secret: first] [secret: second]'
 
 
+def test_the_environment_gives_the_provider_keys_and_the_extra_names_only() -> None:
+    environment = {'OPENAI_API_KEY': 'provider-key', 'DEPLOY_TOKEN': 'deploy-token', 'HOME': '/home/user-name'}
+
+    redactor = SecretRedactor.from_environment(environment, extra_names=('DEPLOY_TOKEN', 'MISSING_TOKEN'))
+
+    assert redactor.redact('provider-key deploy-token /home/user-name') == (
+        '[secret: OPENAI_API_KEY] [secret: DEPLOY_TOKEN] /home/user-name'
+    )
+    assert SecretRedactor.from_environment(environment).redact('deploy-token') == 'deploy-token'
+
+
 def test_structured_values_lose_the_secret_in_strings_and_keys_only() -> None:
     redactor = SecretRedactor((('key', 'secret-value'),))
 

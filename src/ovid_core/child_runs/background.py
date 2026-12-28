@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import PositiveInt
 
 from ovid_core.child_runs.background_child import PREVIEW_CHARS, BackgroundChild
+from ovid_core.child_runs.background_limits import BackgroundLimits
 from ovid_core.child_runs.background_reports import BackgroundReports, ReportGroup
 from ovid_core.child_runs.messages import ParentRelays
 from ovid_core.child_runs.models import (
@@ -18,7 +19,7 @@ from ovid_core.child_runs.models import (
 )
 from ovid_core.child_runs.recovery import RecoveredChild, load_recovered_children
 from ovid_core.child_runs.run import in_background_child
-from ovid_core.errors import OvidCoreError, ToolExecutionError, UsageLimitError
+from ovid_core.errors import OvidCoreError, ToolExecutionError
 from ovid_core.persistence import ConversationStore
 from ovid_core.policy import AgentUsageLimits
 from ovid_core.relay import RelayConnection
@@ -37,13 +38,16 @@ class BackgroundChildError(OvidCoreError):
 
 
 class BackgroundChildRuns:
-    """Create one instance for the life of the application, so a new agent generation keeps the running children."""
+    """Create one instance for the life of the application, so a new agent generation keeps the running children.
+
+    Without `store_for`, `history_store` keeps the children too, so it must be a `ChildRunStore`.
+    """
 
     def __init__(
         self,
         *,
         history_store: ConversationStore,
-        store_for: Callable[[ConversationId], ChildRunStore],
+        store_for: Callable[[ConversationId], ChildRunStore] | None = None,
         events: ServerEventHub,
         report: ReportSink | None = None,
         max_background: PositiveInt = 4,
@@ -52,14 +56,17 @@ class BackgroundChildRuns:
         sibling_wait_seconds: float = 1.0,
     ) -> None:
         self._history_store = history_store
-        self._store_for = store_for
+        if store_for is not None:
+            self.store_for = store_for
+        elif isinstance(history_store, ChildRunStore):
+            self.store_for = lambda _: history_store
+        else:
+            raise ValueError('background child runs need store_for, because history_store is not a ChildRunStore')
         self._reports = BackgroundReports(events=events, report=report, sibling_wait_seconds=sibling_wait_seconds)
-        self._max_background = max_background
-        self._limits = background_limits
+        self._limits = BackgroundLimits(max_background=max_background, shared=background_limits)
         self._shutdown_grace_seconds = shutdown_grace_seconds
         self._children: dict[ConversationId, BackgroundChild[Any]] = {}
         self._recovered: dict[ConversationId, dict[ConversationId, RecoveredChild]] = {}
-        self._trackers: dict[ConversationId, UsageTracker] = {}
         self._relays = ParentRelays()
         self._closed = False
 
@@ -99,7 +106,7 @@ class BackgroundChildRuns:
         child = BackgroundChild(
             context,
             profile,
-            store=self._store_for(parent),
+            store=self.store_for(parent),
             conversation_id=conversation_id,
             tracker=tracker,
             title=title,
@@ -129,22 +136,8 @@ class BackgroundChildRuns:
         if self._closed:
             raise ToolExecutionError('Background tasks are closed.')
         active = sum(child.active for child in self._children.values() if child.parent_conversation_id == parent)
-        if active >= self._max_background:
-            raise ToolExecutionError(
-                f'This conversation has {active} active background tasks, the limit. '
-                'Collect or cancel a background task first.'
-            )
-        if self._limits is None:
-            return UsageTracker(limits=profile.limits)
-        if parent not in self._trackers:
-            self._trackers[parent] = UsageTracker(limits=self._limits)
-        shared = self._trackers[parent]
-        try:
-            shared.check_before_request()
-        except UsageLimitError as error:
-            raise ToolExecutionError(f'Background tasks of this conversation reached their limits: {error}') from error
 
-        return UsageTracker(limits=profile.limits, on_update=lambda _, delta: shared.add(delta))
+        return self._limits.admit(parent, profile, active=active)
 
     async def _run(self, child: BackgroundChild[Any], running: asyncio.Semaphore, group: ReportGroup) -> None:
         in_background_child.set(True)
@@ -153,7 +146,7 @@ class BackgroundChildRuns:
             await self._reports.send(group, child)
 
     async def list_records(self, parent_conversation_id: ConversationId) -> tuple[BackgroundChildRecord, ...]:
-        store = self._store_for(parent_conversation_id)
+        store = self.store_for(parent_conversation_id)
 
         return tuple(
             [
@@ -174,7 +167,7 @@ class BackgroundChildRuns:
         if child is None:
             raise BackgroundChildError(f'Unknown background task {child_conversation_id}')
         if isinstance(child, RecoveredChild):
-            return await child.get_result(self._store_for(parent_conversation_id))
+            return await child.get_result(self.store_for(parent_conversation_id))
 
         with suppress(TimeoutError):
             async with asyncio.timeout(wait_seconds):

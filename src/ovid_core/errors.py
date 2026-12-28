@@ -91,6 +91,11 @@ class AgentConstructionError(OvidCoreError):
     pass
 
 
+class AgentRebuildError(AgentConstructionError):
+    def __init__(self) -> None:
+        super().__init__('The configuration changed during each build of the agent')
+
+
 class AgentRunError(OvidCoreError):
     pass
 
@@ -206,6 +211,13 @@ class PluginError(OvidCoreError):
         super().__init__(message)
         self.plugin_id = plugin_id
         self.phase: PluginPhase | None = phase
+
+
+class PluginSecretError(ConfigurationError):
+    def __init__(self, *, name: str, field: str) -> None:
+        super().__init__(f'The secret {name!r} of the plugin field {field!r} is missing')
+        self.name = name
+        self.field = field
 
 
 type SessionHookPhase = Literal['before_fork', 'before_compact']

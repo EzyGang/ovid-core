@@ -213,6 +213,7 @@ def test_every_concrete_ovid_core_tool_declares_its_effect() -> None:
 
     assert collect_concrete_ovid_tools(BaseTool) == {
         'read': READ_SAFE,
+        'ask_user': READ_SAFE,
         'relay_send': ToolEffect(kind='external', replay='unsafe'),
         'relay_wait': ToolEffect(kind='external', replay='unsafe'),
         'relay_pending': ToolEffect(kind='external', replay='unsafe'),

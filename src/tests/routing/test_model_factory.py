@@ -130,11 +130,6 @@ async def test_resolver_none_preserves_provider_defaults(mocker: MockerFixture) 
         config=ModelConfig(provider='test', model='test'),
     )
     assert (await Agent(cast(Model, handle._runtime)).run('hello')).output == 'success (no tool calls)'
-    with pytest.raises(ModelResolutionError):
-        await DefaultModelFactory(provider_api_key=resolver).build(
-            model_id='unknown',
-            config=ModelConfig(provider='unknown', model='unknown'),
-        )
 
 
 async def test_model_construction_preserves_application_credential_failure() -> None:
@@ -181,3 +176,33 @@ async def test_known_catalog_and_generic_construction_errors_are_safe() -> None:
 
     assert 'secret-value' not in repr(captured.value)
     assert captured.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    ('provider', 'model', 'reason'),
+    (
+        ('nope', 'model', "the provider 'nope' is unknown"),
+        ('voyageai', 'model', 'Please install the `voyageai` package'),
+        ('elevenlabs', 'model', 'Unknown model: elevenlabs:model'),
+        ('snowflake', 'model', 'TypeError'),
+    ),
+)
+async def test_a_model_that_cannot_be_built_names_the_reason(provider: str, model: str, reason: str) -> None:
+    async def get_key(_model_id: str, _provider: str) -> SecretStr:
+        return SecretStr('key-secret')
+
+    with pytest.raises(ModelResolutionError) as captured:
+        await DefaultModelFactory(provider_api_key=get_key).build(
+            model_id='primary', config=ModelConfig(provider=provider, model=model)
+        )
+
+    assert str(captured.value).startswith(f"model 'primary' construction failed: {reason}")
+
+
+async def test_the_text_of_an_unexpected_construction_error_stays_private(mocker: MockerFixture) -> None:
+    mocker.patch('ovid_core.adapters.pydantic_ai.models.infer_model', side_effect=ValueError('key-secret'))
+
+    with pytest.raises(ModelResolutionError) as captured:
+        await DefaultModelFactory().build(model_id='primary', config=ModelConfig(provider='openai', model='gpt-4o'))
+
+    assert str(captured.value) == "model 'primary' construction failed: ValueError"

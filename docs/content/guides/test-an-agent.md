@@ -15,7 +15,6 @@ This test runs an agent with one tool. The model first calls the tool, and then 
 
 ```python title="test_weather_agent.py"
 from ovid_core import AgentDefinition, AgentFactory, BaseModel
-from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.messages import ToolReturnPart
 from ovid_core.routing import ModelRef
@@ -43,7 +42,7 @@ WEATHER_AGENT = AgentDefinition[None, str](
     deps_type=type(None),
     output_type=str,
     instructions=('Answer in one sentence.',),
-    capabilities=(BaseCapability(id='weather', contributions=CapabilityContributions(tools=(WeatherTool(),))),),
+    tools=(WeatherTool(),),
 )
 
 

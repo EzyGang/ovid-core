@@ -170,7 +170,6 @@ def create_background_runs(
 ) -> BackgroundChildRuns:
     return BackgroundChildRuns(
         history_store=store,
-        store_for=lambda _: store,
         events=events or ServerEventHub(),
         report=report,
         max_background=max_background,
@@ -210,7 +209,10 @@ async def build_child_agent(
         timeout_seconds=timeout_seconds,
     )
     capability = ChildRunCapability[AgentDependencies](
-        profiles=(profile,), store_for=lambda _: store, max_running=max_running, background=background
+        profiles=(profile,),
+        store_for=None if background is not None else lambda _: store,
+        max_running=max_running,
+        background=background,
     )
     return await factory.build(
         AgentDefinition[AgentDependencies, str](

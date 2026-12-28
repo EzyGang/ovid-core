@@ -2,11 +2,13 @@ import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from ovid_core.agent_runtime import AgentStream, OvidAgent
 from ovid_core.messages.models import AgentMessage
 from ovid_core.persistence import ConversationStore, RunJournal
+from ovid_core.runs.commits import _RunEndSink
 from ovid_core.runs.coordinator import _stream_persisted
 from ovid_core.runs.history import _open_history
 from ovid_core.runtime.events import AgentEvent, RunCompletedEvent, RunDeferredEvent, RunFailedEvent
@@ -150,6 +152,7 @@ class _AgentServerRuntime:
                     journal=session.journal,
                     shutdown_grace_seconds=self._config.shutdown_grace_seconds,
                     stopped=lambda partial, error: _build_stopped_partial(partial, error, session.deadline),
+                    ended=self.build_run_end_sink(agent_id),
                     record=active,
                 ) as stream:
                     active.stream = stream
@@ -180,23 +183,28 @@ class _AgentServerRuntime:
                 if operation is not None:
                     operation.authorization = authorization
                     self._active_runs.admit(operation, conversation_id)
-                messages, journal = await _open_history(
+                opened = await _open_history(
                     self._store,
                     conversation_id,
                     admitted=operation is not None,
                     resume_limit=self._config.resume_restart_limit if resume else None,
                     client_request_id=client_request_id,
                 )
-                await self._sessions.start(registration, conversation_id, messages)
+                await self._sessions.start(registration, conversation_id, opened.messages, lost_runs=opened.lost_runs)
 
                 yield _AgentServerSession(
                     agent=registration.agent,
                     deps=await registration.build_dependencies(context, authorization),
-                    messages=messages,
+                    messages=opened.messages,
                     conversation_id=conversation_id,
                     deadline=deadline,
-                    journal=journal,
+                    journal=opened.journal,
                 )
+
+    def build_run_end_sink(self, agent_id: str) -> _RunEndSink | None:
+        registration = self._get_registration(agent_id)
+
+        return partial(self._sessions.handle_run_end, registration) if registration.session_hooks else None
 
     async def check_authorization(
         self, agent_id: str, context: RequestContext

@@ -13,6 +13,7 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | Provider authentication definitions, flows, registry, and sign-in sessions | `ovid_core.authentication` | [Credentials](credentials.md#provider-authentication-registry) |
 | Model selectors, handles, factories, and routing | `ovid_core.routing.models`, `.factory`, `.router` | [Routing and agents](agents.md) |
 | Agent definitions, construction, runtime, and streaming | `ovid_core.agents` | [Routing and agents](agents.md) |
+| Agents for one small task, and agents that follow a configuration | `ovid_core.text_agent`, `ovid_core.rebuilding` | [Routing and agents](agents.md#agent-for-one-small-task) |
 | Normalized messages, content items, identities, contexts, events, and results | `ovid_core.messages`, `ovid_core.runtime.*` | [Messages and runtime](runtime.md) |
 | Usage, limits, retries, and instrumentation policy | `ovid_core.usage.*`, `ovid_core.policy`, `ovid_core.observability` | [Usage, policy, and observability](usage-policy.md) |
 | Tools, toolsets, hooks, capabilities, skills, and MCP | `ovid_core.tools.*`, `ovid_core.hooks.base`, `ovid_core.capabilities.*`, `ovid_core.skills`, `ovid_core.mcp.*` | [Tools and capabilities](extensions.md) |

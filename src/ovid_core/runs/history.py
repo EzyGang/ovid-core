@@ -1,10 +1,19 @@
+from dataclasses import dataclass
+
 from ovid_core.errors import NothingToResumeError, ResumeLimitError
 from ovid_core.journal import ConversationJournal
 from ovid_core.messages.models import AgentMessage, find_pending_tool_calls
 from ovid_core.persistence import ConversationJournalStore, ConversationStore, DeferredToolRequestStore, RunJournal
 from ovid_core.recovery import close_orphaned_tool_calls, count_restarts
 from ovid_core.runs.errors import _DuplicateRequestError
-from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.runtime.identifiers import ConversationId, RunId
+
+
+@dataclass(frozen=True, slots=True)
+class _OpenedHistory:
+    messages: tuple[AgentMessage, ...] = ()
+    journal: RunJournal | None = None
+    lost_runs: tuple[RunId, ...] = ()
 
 
 async def _open_history(
@@ -14,7 +23,7 @@ async def _open_history(
     admitted: bool,
     resume_limit: int | None,
     client_request_id: str | None,
-) -> tuple[tuple[AgentMessage, ...], RunJournal | None]:
+) -> _OpenedHistory:
     """Create the journal only for an admitted run of a store that has a journal.
 
     For an admitted run, the store first closes the runs that a stopped process left open.
@@ -23,12 +32,12 @@ async def _open_history(
     A resume request gives its restart limit. Its checks run before the recovery, which then keeps safe calls open.
     """
     if store is None:
-        return (), None
+        return _OpenedHistory()
     if not (admitted and isinstance(store, ConversationJournalStore)):
         messages = await store.load(conversation_id)
         if resume_limit is not None:
             await _check_resume(store, conversation_id, messages, restarts=0, limit=resume_limit)
-        return messages, None
+        return _OpenedHistory(messages)
 
     journal = RunJournal(store=store, conversation_id=conversation_id, client_request_id=client_request_id)
     loaded = await store.load_journal(conversation_id)
@@ -39,10 +48,9 @@ async def _open_history(
         await _check_resume(
             store, conversation_id, loaded.messages, restarts=count_restarts(loaded), limit=resume_limit
         )
-    if not await _close_open_runs(store, conversation_id, loaded, replay_safe=resume_limit is not None):
-        return loaded.messages, journal
+    lost_runs = await _close_open_runs(store, conversation_id, loaded, replay_safe=resume_limit is not None)
 
-    return await store.load(conversation_id), journal
+    return _OpenedHistory(await store.load(conversation_id) if lost_runs else loaded.messages, journal, lost_runs)
 
 
 async def _close_open_runs(
@@ -51,17 +59,17 @@ async def _close_open_runs(
     loaded: ConversationJournal,
     *,
     replay_safe: bool,
-) -> bool:
-    """Return whether the journal had open runs."""
-    if all(run.outcome is not None for run in loaded.runs):
-        return False
+) -> tuple[RunId, ...]:
+    lost_runs = tuple(run.run_id for run in loaded.runs if run.outcome is None)
+    if not lost_runs:
+        return ()
 
     pending = (
         await store.load_deferred_requests(conversation_id) if isinstance(store, DeferredToolRequestStore) else None
     )
     await store.append_entries(conversation_id, close_orphaned_tool_calls(loaded, pending, replay_safe=replay_safe))
 
-    return True
+    return lost_runs
 
 
 async def _check_resume(

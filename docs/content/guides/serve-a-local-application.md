@@ -61,15 +61,13 @@ async def get_version() -> VersionResult:
 
 async def serve(config: OvidConfig, model_factory: ModelFactory, api_keys: CredentialStore[SecretStr]) -> None:
     store, events, redactor = InMemoryConversationStore(), ServerEventHub(), SecretRedactor()
-    background = BackgroundChildRuns(
-        history_store=store, store_for=lambda _: store, events=events, shutdown_grace_seconds=3
-    )
+    background = BackgroundChildRuns(history_store=store, events=events, shutdown_grace_seconds=3)
     factory = AgentFactory(config=config, model_factory=model_factory)
     researcher = await factory.build(
         AgentDefinition(model=ModelRef(name='researcher'), deps_type=type(None), output_type=str, redactor=redactor)
     )
     profile = ChildProfile(name='researcher', description='Finds facts.', agent=researcher, limits=AgentUsageLimits())
-    tasks = ChildRunCapability(profiles=(profile,), store_for=lambda _: store, background=background)
+    tasks = ChildRunCapability(profiles=(profile,), background=background)
     writer = await factory.build(
         AgentDefinition(
             model=ModelRef(name='writer'),

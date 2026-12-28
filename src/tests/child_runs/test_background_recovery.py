@@ -5,6 +5,7 @@ from ovid_core import AgentDefinition, AgentUsageLimits
 from ovid_core.child_runs import (
     BackgroundChildError,
     BackgroundChildFinished,
+    BackgroundChildRuns,
     BackgroundTaskArgs,
     ChildApproval,
     ChildProfile,
@@ -33,6 +34,7 @@ from tests.support.agent_consumer import AgentDependencies
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import DangerTool, SafeTool, get_tool_returns
 from tests.support.journal_consumer import TranscriptStore
+from tests.support.partial_consumer import AppendOnlyStore
 
 
 @pytest.mark.parametrize(
@@ -89,7 +91,7 @@ async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the
     child_id = get_child_conversation_id(conversation_id, 'b1')
     await run_parent(agent, store, conversation_id)
     await child.stalled.wait()
-    lost = mocker.patch('ovid_core.runs.coordinator._start_commit', return_value=None)
+    lost = mocker.patch('ovid_core.runs.commits._start_commit', return_value=None)
     await service.cancel(conversation_id, child_id)
     lost.stop()
 
@@ -161,7 +163,7 @@ async def test_a_child_run_gets_only_task_and_plain_task_has_no_background_argum
     agent = await create_agent_factory({'child': ChildModel().build_model()}).build(definition)
     profile = ChildProfile(name='explore', description='Read files.', agent=agent, limits=AgentUsageLimits())
     background = ChildRunCapability[AgentDependencies](
-        profiles=(profile,), store_for=lambda _: store, max_depth=2, background=create_background_runs(store)
+        profiles=(profile,), max_depth=2, background=create_background_runs(store)
     )
     plain = ChildRunCapability[AgentDependencies](profiles=(profile,), store_for=lambda _: store)
     context = RunContext(deps=AgentDependencies(prefix='p'), run_id=RunId.new(), conversation_id=ConversationId.new())
@@ -181,3 +183,16 @@ async def test_a_child_run_gets_only_task_and_plain_task_has_no_background_argum
     assert tools == ['task', 'task_status', 'task_collect', 'task_cancel', 'relay_send']
     assert 'background' not in plain_task.args_type.model_json_schema()['properties']
     assert len(background.contributions.instructions) == 2
+
+
+def test_children_need_a_store_that_can_keep_them(mocker: MockerFixture) -> None:
+    with pytest.raises(ValueError, match='child runs need store_for or background'):
+        ChildRunCapability[None](profiles=())
+    with pytest.raises(ValueError, match='history_store is not a ChildRunStore'):
+        BackgroundChildRuns(history_store=AppendOnlyStore(), events=ServerEventHub(), shutdown_grace_seconds=1)
+
+    store_for = mocker.Mock()
+    service = BackgroundChildRuns(
+        history_store=AppendOnlyStore(), store_for=store_for, events=ServerEventHub(), shutdown_grace_seconds=1
+    )
+    assert service.store_for is store_for

@@ -25,31 +25,31 @@ from dataclasses import replace
 
 from ovid_core.agents import AgentDefinition, AgentFactory
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
+from ovid_core.config import ModelConfig
 from ovid_core.read.images import ImageFormatHandler
-from ovid_core.routing.models import ModelRef
+from ovid_core.text_agent import build_text_agent
 from ovid_native.images.capability import ViewImageCapability
 
 
-async def add_image_support(factory: AgentFactory, definition: AgentDefinition[None, str]) -> AgentDefinition[None, str]:
+async def add_image_support(
+    factory: AgentFactory, definition: AgentDefinition[None, str], *, vision_model: ModelConfig
+) -> AgentDefinition[None, str]:
     prepared = await factory.prepare(definition)
     if prepared.context.image_input:
         images = CapabilityContributions(content_formats=(ImageFormatHandler(),))
         return replace(definition, capabilities=(*definition.capabilities, BaseCapability(id='images', contributions=images)))
 
-    vision = await factory.build(
-        AgentDefinition[None, str](
-            model=ModelRef(name='vision'),
-            deps_type=type(None),
-            output_type=str,
-            instructions=('Answer the question about the image. Describe only what the image shows.',),
-        )
+    vision = await build_text_agent(
+        'vision',
+        model=vision_model,
+        instructions='Answer the question about the image. Describe only what the image shows.',
     )
-    view_image = ViewImageCapability(agent=vision, model='vision')
+    view_image = ViewImageCapability(agent=vision, model=vision_model.model)
     return replace(definition, capabilities=(*definition.capabilities, view_image))
 ```
 
 The agent definition must bind the workspace service, as [Add native tools to an agent](index.md#add-native-tools-to-an-agent) shows.
-The configuration must contain a model with the name `vision`, and this model must accept images.
+`vision_model` must accept images.
 
 ## Configure the tool
 

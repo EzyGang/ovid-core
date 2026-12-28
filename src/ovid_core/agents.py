@@ -24,6 +24,7 @@ from ovid_core.mcp.resources import MCPResourcesCapability
 from ovid_core.oauth.store import TokenStore
 from ovid_core.read.capability import ReadCapability
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
+from ovid_core.read.models import ResourceLimits
 from ovid_core.read.router import ResourceRouter
 from ovid_core.routing.factory import ModelFactory
 from ovid_core.routing.models import ModelRef
@@ -93,13 +94,12 @@ class AgentFactory:
         )
         effective_definition = self._route_definition(_bind_definition(unbound_definition))
         resolved = await self._router.resolve(effective_definition.model)
-        capability_sources = tuple(zip(effective_definition.capabilities, sources, strict=True))
         context = build_agent_context(
+            effective_definition,
             resolved=resolved,
-            capabilities=capability_sources,
-            direct_toolsets=effective_definition.toolsets,
-            tool_approval=effective_definition.tool_approval,
-            services=effective_definition.services,
+            sources=sources,
+            app_schemes=self._resource_schemes,
+            app_formats=self._content_formats,
         )
 
         return PreparedAgentDefinition(definition=effective_definition, context=context, _resolved=resolved)
@@ -119,14 +119,33 @@ class AgentFactory:
             *('caller' for _ in capabilities),
         )
         context = build_agent_context(
+            definition,
             resolved=prepared._resolved,
-            capabilities=tuple(zip(definition.capabilities, sources, strict=True)),
-            direct_toolsets=definition.toolsets,
-            tool_approval=definition.tool_approval,
-            services=definition.services,
+            sources=sources,
+            app_schemes=self._resource_schemes,
+            app_formats=self._content_formats,
         )
 
         return PreparedAgentDefinition(definition=definition, context=context, _resolved=prepared._resolved)
+
+    def mount_read_tool[Deps, Output](
+        self,
+        prepared: PreparedAgentDefinition[Deps, Output],
+        *,
+        limits: ResourceLimits = ResourceLimits(),
+        fallback_schemes: tuple[SchemeHandler, ...] = (),
+    ) -> PreparedAgentDefinition[Deps, Output]:
+        """Add the `read` tool when a scheme handler of the app, the definition or a capability can serve it.
+
+        Call it after the last capability. `fallback_schemes` never add the tool alone. Use one to tell the model why
+        the agent cannot read local files.
+        """
+        if not prepared.context.resource_schemes:
+            return prepared
+
+        definition = prepared.definition
+        definition = replace(definition, resource_schemes=(*definition.resource_schemes, *fallback_schemes))
+        return self.extend_prepared(replace(prepared, definition=definition), (ReadCapability[Deps](limits=limits),))
 
     def build_prepared[Deps, Output](
         self,

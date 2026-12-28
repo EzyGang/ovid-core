@@ -18,3 +18,7 @@ from ovid_core.plugins.registrar import PluginRegistrar as PluginRegistrar
 from ovid_core.plugins.registrar import PluginServiceFactories as PluginServiceFactories
 from ovid_core.plugins.registrar import ServiceConfiguratorBuilder as ServiceConfiguratorBuilder
 from ovid_core.plugins.registrar import ServiceProviderBuilder as ServiceProviderBuilder
+from ovid_core.plugins.secrets import SecretLookup as SecretLookup
+from ovid_core.plugins.secrets import get_secret_fields as get_secret_fields
+from ovid_core.plugins.secrets import get_secret_reference as get_secret_reference
+from ovid_core.plugins.secrets import resolve_secret_fields as resolve_secret_fields

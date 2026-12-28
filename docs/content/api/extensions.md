@@ -1107,6 +1107,33 @@ async def deny_all(
 capability = DeferredToolAnswerCapability(id='headless', answerer=deny_all)
 ```
 
+## Questions to the user
+
+`AskUserCapability[Deps]` gives the model the `ask_user` tool.
+Import it from `ovid_core.capabilities`.
+The model gives a `question`, optional `options`, and `allow_free_text`.
+The run stops with a deferred call of the kind `question`, and your application shows the question.
+Answer it with `ToolCallReturned`, or with `ToolCallFailed` when the user gives no answer:
+
+```python
+from ovid_core.capabilities import AskUserCapability
+from ovid_core.runtime import DeferredRunResult
+from ovid_core.tools import ToolCallReturned
+
+questions = AskUserCapability[None](tool_description='Ask the user about a requirement that is not clear.')
+
+result = await agent.run('Plan the trip.', deps=None)
+if isinstance(result, DeferredRunResult):
+    [call] = result.requests.calls
+    answers = {call.tool_call_id: ToolCallReturned(value=input(str(call.arguments['question'])))}
+    result = await agent.run(resume=result.requests.resume(answers), deps=None, messages=result.history)
+```
+
+Set `unattended_answer` for a run that has no user.
+Then the tool returns this text at once and the run does not stop, for example `Nobody can answer. Choose the safest option.`
+
+The capability has the fixed ID `ask_user`. The tool needs no approval, and a [script](../guides/code-mode.md) cannot call it.
+
 ## Request budget
 
 `RequestBudgetCapability[Deps]` warns the model near the request limit and makes the last allowed request a wrap-up.
@@ -1245,7 +1272,7 @@ It has these fields:
 
 Use the route `anthropic` for the Anthropic API, Claude on Google Vertex AI and the Claude subscription.
 Use the route `bedrock` for Claude on Amazon Bedrock and the route `openrouter` for an OpenRouter `anthropic/` model.
-The application selects the route from its provider and model name.
+[Provider settings for a model](#provider-settings-for-a-model) selects the route from the model.
 
 Each route contributes three explicit model settings with the value of `ttl`:
 
@@ -1331,6 +1358,33 @@ definition = AgentDefinition[None, str](
 )
 ```
 
+## Provider settings for a model
+
+The prompt cache and the compaction of a provider depend on the model class, and an application lets its user select the model.
+The context of a prepared agent tells which settings the model takes. Two functions turn these facts into capabilities:
+
+```python
+from ovid_core.capabilities import (
+    ProviderCapability,
+    create_native_compaction_config,
+    create_prompt_cache_capability,
+)
+
+prepared = await factory.prepare(definition)
+context = prepared.context
+cache = create_prompt_cache_capability(context.prompt_cache, ttl='5m')
+compaction = create_native_compaction_config(context.native_compaction, token_threshold=150_000)
+native = None if compaction is None else ProviderCapability(id='provider-compaction', config=compaction)
+agent = factory.build_prepared(factory.extend_prepared(prepared, tuple(filter(None, (cache, native)))))
+```
+
+Each function returns `None` when the model takes no such setting.
+`create_native_compaction_config` also returns `None` for a threshold that the provider refuses. Anthropic accepts no threshold below 50,000 tokens.
+With `token_threshold=None`, only a model with the value `'openai'` gets a compaction, because OpenAI then selects the threshold.
+
+**Note:** Nobody tested the two functions for a gateway or a reseller, for example OpenRouter or Bedrock, with a real account.
+Make one request with your own account before you depend on such a model.
+
 ## Prompt prefix change log
 
 The compiler adds a capability that records which part of a request breaks the cached prefix.
@@ -1407,7 +1461,7 @@ Web search raises it at agent construction. Web fetch raises it when the applica
 
 Import from `ovid_core.skills`.
 
-`SkillLibraryConfig` requires at least one `directories: tuple[Path, ...]`. Set either `include` or `exclude`, never both. `SkillsCapability[Deps]` is keyword-only, requires `id` and `config`, fixes `description=None`, and defaults to deferred loading.
+`SkillLibraryConfig` requires at least one `directories: tuple[Path, ...]`. Set either `include` or `exclude`, never both. With `missing_directories='skip'`, a run ignores a directory that does not exist. The default is `'error'`. `SkillsCapability[Deps]` is keyword-only, requires `id` and `config`, fixes `description=None`, and defaults to deferred loading.
 
 ```python
 from pathlib import Path
@@ -1415,7 +1469,7 @@ from ovid_core.skills import SkillLibraryConfig, SkillsCapability
 
 skills = SkillsCapability[None](
     id='project-skills',
-    config=SkillLibraryConfig(directories=(Path('.agents/skills'),)),
+    config=SkillLibraryConfig(directories=(Path('.agents/skills'),), missing_directories='skip'),
 )
 ```
 

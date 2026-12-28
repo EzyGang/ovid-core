@@ -65,13 +65,20 @@ The hook gives each snapshot to `record` as a `RunSnapshot` with these fields:
 - `stage` is `before` or `after`.
 - `snapshot_id` is the ID that the store returned.
 
-Ovid Core has no hook at the end of a run.
-Call `finish_run(conversation_id, run_id)` after each run, also after a failed or cancelled run.
-It takes the `after` snapshot when the run has a `before` snapshot.
+`SnapshotHook` is also a session hook. Give the same object to `AgentRegistration.session_hooks`:
+
+```python
+AgentRegistration(id='editor', description='Edit the project.', agent=agent, session_hooks=(hook,))
+```
+
+Then the server takes the `after` snapshot at the end of each run, also after a failed or cancelled run.
+This snapshot has no time limit, and the conversation accepts no other run before it is recorded.
+An agent without a server has no session. Call `finish_run(conversation_id, run_id)` after each of its runs.
+Only a run with a `before` snapshot gets an `after` snapshot.
 
 A failure of the `before` snapshot denies the tool call, so no change occurs without a snapshot.
-A failure of the `after` snapshot raises `SnapshotError` from `finish_run`.
-The application decides if this failure stops the run.
+A failure of the `after` snapshot raises `SnapshotError` from `finish_run`, and the application decides if it stops the run.
+In a server, the session hook runner logs this failure.
 Without an available store, the runs continue without snapshots.
 
 `can_change_files(call)` contains the rule for the tool calls:
@@ -86,6 +93,8 @@ Without an available store, the runs continue without snapshots.
 
 `plan_undo(store, root=..., snapshots=...)` changes no files.
 Give it the `RunSnapshot` records of the runs to undo, in the order in which the hook recorded them.
+First ask `hook.has_unfinished_run(conversation_id)`, and refuse the undo when it returns `True`.
+The `after` snapshot is not recorded then, so the plan cannot find the conflicts.
 The function finds the first and the last snapshot of each run.
 To undo the last run only, pass the records with its `run_id`.
 The result has these fields:

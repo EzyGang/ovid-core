@@ -6,9 +6,9 @@ from ovid_core.capabilities.base import AgentCapabilityDescriptor, AgentExtensio
 from ovid_core.models import BaseModel
 from ovid_core.observability import ObservabilityConfig
 from ovid_core.policy import AgentRunPolicy
-from ovid_core.routing.models import ModelRef, ModelRouteRef, ResolvedModel
+from ovid_core.read.handlers import FormatHandler, SchemeHandler
+from ovid_core.routing.models import ModelRef, ModelRouteRef, NativeCompactionSupport, PromptCacheSupport, ResolvedModel
 from ovid_core.services import AgentServices
-from ovid_core.tools.base import BaseToolset
 from ovid_core.tools.models import AgentToolDescriptor, AgentToolsetDescriptor, ToolApproval
 
 
@@ -35,10 +35,14 @@ class AgentBuildContext(BaseModel):
     native_web_search: bool = False
     native_web_fetch: bool = False
     image_input: bool = True
+    prompt_cache: PromptCacheSupport | None = None
+    native_compaction: NativeCompactionSupport | None = None
     capabilities: tuple[AgentCapabilityDescriptor, ...]
     tools: tuple[AgentToolDescriptor, ...]
     toolsets: tuple[AgentToolsetDescriptor, ...]
     services: tuple[AgentServiceDiagnostic, ...]
+    resource_schemes: tuple[str, ...] = ()
+    content_formats: tuple[str, ...] = ()
 
 
 class AgentExtensionProvenance(BaseModel):
@@ -61,25 +65,25 @@ class AgentConstructionDiagnostics(BaseModel):
     services: tuple[AgentServiceDiagnostic, ...] = ()
 
 
-def build_agent_context[Deps](
+def build_agent_context[Deps, Output](
+    definition: AgentDefinition[Deps, Output],
     *,
     resolved: ResolvedModel,
-    capabilities: tuple[tuple[BaseCapability[Deps], AgentExtensionSource], ...],
-    direct_toolsets: tuple[BaseToolset[Deps], ...],
-    tool_approval: ToolApproval | None,
-    services: AgentServices,
+    sources: tuple[AgentExtensionSource, ...],
+    app_schemes: tuple[SchemeHandler, ...],
+    app_formats: tuple[FormatHandler, ...],
 ) -> AgentBuildContext:
-    capability_descriptors = tuple(capability.build_descriptor(source=source) for capability, source in capabilities)
-    tools = tuple(
-        tool.build_descriptor(source=capability.id, approval=tool_approval)
-        for capability, _ in capabilities
-        for tool in capability.contributions.tools
-    )
-    toolsets = tuple(
-        toolset.build_descriptor(source=capability.id, approval=tool_approval)
-        for capability, _ in capabilities
-        for toolset in capability.contributions.toolsets
-    ) + tuple(toolset.build_descriptor(source='caller', approval=tool_approval) for toolset in direct_toolsets)
+    capabilities = tuple(zip(definition.capabilities, sources, strict=True))
+    approval = definition.tool_approval
+    descriptors = tuple(capability.build_descriptor(source=source) for capability, source in capabilities)
+    tools: list[AgentToolDescriptor] = []
+    toolsets: list[AgentToolsetDescriptor] = []
+    owners = ((capability.id, capability.contributions) for capability in definition.capabilities)
+    for source, owner in (*owners, ('caller', definition)):
+        tools.extend(tool.build_descriptor(source=source, approval=approval) for tool in owner.tools)
+        toolsets.extend(toolset.build_descriptor(source=source, approval=approval) for toolset in owner.toolsets)
+    schemes = {handler.scheme for handler in (*app_schemes, *definition.resource_schemes)}
+    formats = {handler.id for handler in (*app_formats, *definition.content_formats)}
 
     return AgentBuildContext(
         provider=resolved.provider,
@@ -90,10 +94,14 @@ def build_agent_context[Deps](
         native_web_search=resolved.handle.capabilities.native_web_search,
         native_web_fetch=resolved.handle.capabilities.native_web_fetch,
         image_input=resolved.handle.capabilities.image_input,
-        capabilities=capability_descriptors,
-        tools=tools,
-        toolsets=toolsets,
-        services=_collect_service_diagnostics(capabilities, services),
+        prompt_cache=resolved.handle.capabilities.prompt_cache,
+        native_compaction=resolved.handle.capabilities.native_compaction,
+        capabilities=descriptors,
+        tools=tuple(tools),
+        toolsets=tuple(toolsets),
+        services=_collect_service_diagnostics(capabilities, definition.services),
+        resource_schemes=tuple(sorted(schemes.union(*(descriptor.resource_schemes for descriptor in descriptors)))),
+        content_formats=tuple(sorted(formats.union(*(descriptor.content_formats for descriptor in descriptors)))),
     )
 
 
@@ -161,6 +169,7 @@ def build_diagnostics[Deps, Output](
             for hook in (*contributions.hooks, *contributions.agent_hooks)
         )
 
+    extensions.extend(AgentExtensionProvenance(kind='tool', id=tool.id, source='caller') for tool in definition.tools)
     extensions.extend(
         AgentExtensionProvenance(kind='toolset', id=toolset.id, source='caller') for toolset in definition.toolsets
     )

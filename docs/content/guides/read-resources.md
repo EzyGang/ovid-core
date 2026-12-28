@@ -30,6 +30,19 @@ definition = AgentDefinition[AppDependencies, str](
 The router contains the handlers of the factory, of the definition, and of the capabilities.
 `AgentFactory.extend_prepared` builds the router again with the new capabilities.
 
+An application with optional schemes can let the factory decide:
+
+```python
+prepared = await factory.prepare(definition)
+agent = factory.build_prepared(factory.mount_read_tool(prepared, limits=ResourceLimits(output_chars=40_000)))
+```
+
+`mount_read_tool` adds `ReadCapability` only when the factory, the definition, or a capability has a scheme handler.
+A content format alone does not add the tool, because a format needs a scheme that delivers the file.
+Call the method after you added the last capability.
+`fallback_schemes` are handlers that never add the tool alone.
+Use one, for example, to tell the model why it cannot read local files.
+
 `ReadCapability` contributes these values:
 
 - The `read` tool, with `ToolEffect(kind='read', replay='safe')` and no static approval.

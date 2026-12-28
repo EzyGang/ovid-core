@@ -145,7 +145,8 @@ async def test_a_model_without_a_known_context_window_never_prunes_automatically
 
     capability = ContextPruningCapability[None](id='pruning', originals=InMemoryPrunedResultStore())
     model = build_reader_model(['mem://a.py', 'mem://a.py'], observe, context_window=None)
-    agent = await create_agent_factory({'primary': model}).build(build_definition(capability))
+    factory = create_agent_factory({'primary': model}, context_window=None)
+    agent = await factory.build(build_definition(capability))
 
     async with agent.stream('Read a.py twice.', deps=None) as stream:
         events = [event async for event in stream]

@@ -35,12 +35,13 @@ Add `RequestBudgetCapability` with the value of `limits.requests` to the profile
 | Field | Meaning |
 | --- | --- |
 | `profiles` | The child profiles. Give at least one profile. |
-| `store_for` | A function that returns the `ChildRunStore` of the children of one parent conversation |
+| `store_for` | A function that returns the `ChildRunStore` of the children of one parent conversation. `None` (the default) uses the store of `background`. |
 | `max_running` | The maximum number of running children of this capability, 4 by default |
 | `max_depth` | The maximum depth of the child tree, 1 by default |
 | `background` | A `BackgroundChildRuns` service, or `None` (the default) for no background children |
 
 A `ChildRunStore` is a `ConversationJournalStore` that is also a `DeferredToolRequestStore`.
+A capability without `store_for` and without `background` raises `ValueError`.
 
 The capability adds a static instruction that lists the profiles with their descriptions, so the list stays in the cached prompt prefix.
 A parallel `task` call waits for a free slot when `max_running` children run.
@@ -160,13 +161,13 @@ await old_workspace.aclose()
 ```
 
 The next example creates the service and gives it to the server.
-`store_for` returns the store of the child conversations of a parent conversation. One store can hold both:
+The children use `history_store` when it is a `ChildRunStore`.
+Give `store_for` only when the children need another store. It returns the store of the children of one parent conversation:
 
 ```python
 events = ServerEventHub()
 background = BackgroundChildRuns(
     history_store=store,
-    store_for=lambda parent_conversation_id: store,
     events=events,
     max_background=4,
     background_limits=AgentUsageLimits(requests=200),
