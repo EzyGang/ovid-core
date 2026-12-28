@@ -32,7 +32,11 @@ Place code according to ownership:
 - Put Starlette-specific delivery code in `ovid_core.adapters.starlette`.
 - Put transport-neutral server contracts in `ovid_core.server`.
 - Keep configuration loading independent of transports, providers, and application source discovery.
-- Keep application policy in the application. This includes config precedence, secret discovery, prompts, tool selection, authorization, storage policy, deployment, and UI behavior.
+- Put a mechanism that another agent builder could use in a library, also when only one application uses it now. Put it in `ovid-native` when it works on files or in a shell.
+- Take each choice of an application as a parameter. A default must not weaken safety.
+- Define the protocol of a store in core. The application owns the store. A ready-made store is optional and replaceable.
+- Core owns the permission engine. It decides from the rules, the grants and the folders that the application passes. A call that does not declare its access is unknown and never harmless.
+- Keep the choices of the application in the application. This includes config precedence, secret discovery, prompts, tool selection, approval modes, rule contents, project trust, stored grants, server authorization, storage policy, deployment, and UI behavior.
 - Keep `ovid-native` optional. `ovid-core` must never import or depend on it.
 
 Adapters translate values at the boundary.
@@ -150,7 +154,7 @@ Then the `rc/<version>` branch merges into `main`.
 - Use guard clauses and shallow indentation.
 - Separate setup, decisions, side effects, and return values with blank lines.
 - Add an abstraction only when it removes real duplication or isolates a required boundary.
-- Delete speculative options, wrappers, branches, and extension points.
+- Delete speculative options, wrappers, branches, and extension points. A public library part that another agent builder can use is not speculative when a test or an example uses it without `ovid-code`.
 - Add comments or docstrings only when a critical rule is not clear from names and types.
 
 ## Domain contracts
@@ -203,8 +207,8 @@ The table in `docs/content/api/plugins.md` lists the names of the plugin API v1,
 - Server factories accept constructed, registered agents and explicit authorization and dependency callbacks.
 - Server conversation history is authoritative. Client prompts, approvals, tools, files, and protocol state do not grant permission.
 - Native HTTP and SSE use Ovid events. AG-UI delegates protocol work to Pydantic AI. Stdio uses versioned newline-delimited JSON and Ovid events.
-- Core defines no slash syntax, prompts, agent catalog, ACP, coding RPC, or UI.
-- The only built-in server commands are the conversation tree operations `conversation-tree`, `conversation-branch` and `conversation-fork`. The server adds them only when the store is a `ConversationTreeStore`. All other commands come from the application.
+- Core defines no slash syntax, agent catalog, ACP, coding RPC, or UI. A default prompt is permitted only when the application can replace it.
+- The only built-in server commands are the conversation tree operations `conversation-tree`, `conversation-branch` and `conversation-fork`. The server adds them only when the store is a `ConversationTreeStore`. Core can supply builders for more commands. The application registers each of them.
 - Applications own durable storage and session policy through the conversation store protocol.
 
 ## Testing and validation

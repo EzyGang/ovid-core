@@ -33,6 +33,7 @@ Your application controls authentication, storage, dependency construction, depl
 | Add tools, hooks, Agent Skills, provider features, or MCP | [Extend an agent](guides/extend-an-agent.md) |
 | Connect orchestrators, subagents, or peers through Relay | [Use Relay between agents](guides/use-relay.md) |
 | Connect an agent to a worker, service, stdio, or AG-UI | [Embed and expose agents](guides/embed-agents.md) |
+| Test an agent, a server, or a store without a provider | [Test an agent](guides/test-an-agent.md) |
 | Find exact types, fields, and signatures | [Public API](api/index.md) |
 
 ## The primary function

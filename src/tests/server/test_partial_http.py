@@ -15,7 +15,7 @@ from ovid_core import InMemoryConversationStore
 from ovid_core.messages import AgentMessage
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId
-from ovid_core.server import AgentRunRequest, create_ag_ui_app, create_agent_app
+from ovid_core.server import AgentRunRequest, ServerConfig, create_ag_ui_app, create_agent_app
 from tests.server.server_helpers import allow, open_server_client
 from tests.support.deferred_consumer import SafeTool
 from tests.support.partial_consumer import (
@@ -147,3 +147,27 @@ async def test_ag_ui_cancellation_during_tool_persists_partial_transcript() -> N
         ('request', 'interrupted', ()),
         ('response', 'interrupted', ('text:[Run ended: cancelled: Run cancelled]',)),
     ]
+
+
+@pytest.mark.parametrize('transport', ['http', 'ag-ui'])
+@pytest.mark.parametrize(
+    ('config', 'completes'),
+    [(ServerConfig(request_timeout_seconds=0.1), True), (ServerConfig(run_timeout_seconds=0.1), False)],
+)
+async def test_only_the_run_timeout_ends_a_run(transport: str, config: ServerConfig, completes: bool) -> None:
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        del messages, info
+        await asyncio.sleep(0.3)
+        yield 'done'
+
+    agents = (await build_registration(stream),)
+    if transport == 'http':
+        async with open_server_client(create_agent_app(agents=agents, authorize=allow, config=config)) as client:
+            last = (await _post(client, AgentRunRequest(prompt='Wait.')))[-1]
+        assert last['kind'] == ('run_result' if completes else 'server_error')
+        return
+
+    async with open_server_client(create_ag_ui_app(agents=agents, authorize=allow, config=config)) as client:
+        response = await client.post('/agents/writer', headers=_HEADERS, json=_AG_UI_BODY)
+    assert ('"type":"RUN_FINISHED"' in response.text) is completes
+    assert ('"type":"RUN_ERROR"' in response.text) is not completes

@@ -133,7 +133,7 @@ async with CodexAuth.create_persistent() as auth:
         fallback=DefaultModelFactory(),
     )
     factory = AgentFactory(config=config, model_factory=model_factory)
-    agent = await factory.create(definition)
+    agent = await factory.build(definition)
     result = await agent.run('Complete the task')
 ```
 

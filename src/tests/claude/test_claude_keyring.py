@@ -20,18 +20,15 @@ def keyring_values(mocker: MockerFixture, tmp_path: Path) -> dict[tuple[str, str
     return values
 
 
-async def test_keyring_store_round_trips_tokens_with_revisions(keyring_values: dict[tuple[str, str], str]) -> None:
-    store = KeyringClaudeTokenStore()
-    other = KeyringClaudeTokenStore()
+async def test_keyring_store_keeps_the_tokens_under_the_default_account(
+    keyring_values: dict[tuple[str, str], str],
+) -> None:
     tokens = make_claude_tokens()
 
-    assert await store.compare_and_swap(0, tokens)
-    assert await other.load() == tokens
-    assert not await other.compare_and_swap(0, make_claude_tokens(suffix='late'))
+    await KeyringClaudeTokenStore().save(tokens)
+
+    assert await KeyringClaudeTokenStore().load() == tokens
     assert list(keyring_values) == [('ovid-core.claude', 'default')]
-    await other.delete()
-    deleted = await store.load_snapshot()
-    assert (deleted.revision, deleted.tokens) == (2, None)
 
 
 async def test_persistent_auth_reads_the_claude_keyring_record(keyring_values: dict[tuple[str, str], str]) -> None:

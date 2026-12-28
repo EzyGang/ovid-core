@@ -292,5 +292,6 @@ Do not add every component by default:
 - Need structured output, typed dependencies, routes, policy, or shared budgets? Continue with [Build an agent](guides/build-an-agent.md).
 - Need local tools, hooks, Skills, MCP, web search, or reasoning controls? Read [Extend an agent](guides/extend-an-agent.md).
 - Need durable history, a worker, HTTP/SSE, stdio, or AG-UI? Read [Embed and expose agents](guides/embed-agents.md).
+- Need tests without a provider? Read [Test an agent](guides/test-an-agent.md).
 - Unsure which parts are optional? Use the [Components](components.md) matrix.
 - Want the implementation flow underneath? Read [Architecture](architecture.md).

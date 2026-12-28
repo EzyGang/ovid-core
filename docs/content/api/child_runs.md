@@ -22,7 +22,7 @@ The capability is opt-in. Core adds no child run to an agent by itself.
 
 The child receives the deps of the parent run, so children and parent share the workspace.
 A profile agent must not have tools that ask the user, because a child cannot wait for an answer.
-The default timeout of 1,800 seconds fits in a server run timeout of 7,200 seconds.
+The timeout of the parent run also ends its foreground children, so it must be longer than the timeout of a profile.
 
 The policy of the profile agent also limits the child, and `AgentRunPolicy` permits 50 requests by default.
 For a higher request limit or for no limit, set `AgentRunPolicy(limits=AgentUsageLimits(requests=None))` on the profile agent.
@@ -159,13 +159,14 @@ await background.wait_for_profiles(old_capability.profiles)
 await old_workspace.aclose()
 ```
 
-The next example creates the service and gives it to the server:
+The next example creates the service and gives it to the server.
+`store_for` returns the store of the child conversations of a parent conversation. One store can hold both:
 
 ```python
 events = ServerEventHub()
 background = BackgroundChildRuns(
     history_store=store,
-    store_for=store.children,
+    store_for=lambda parent_conversation_id: store,
     events=events,
     max_background=4,
     background_limits=AgentUsageLimits(requests=200),

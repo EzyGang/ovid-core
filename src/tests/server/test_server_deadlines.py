@@ -39,17 +39,19 @@ async def _run_slowly(config: ServerConfig, policy: AgentRunPolicy) -> dict[str,
     return frames[-1]
 
 
-@pytest.mark.parametrize(('server_timeout', 'frame_type'), [(0.1, 'error'), (None, 'run_result')])
-async def test_run_without_server_deadline_outlives_short_server_timeout(
-    server_timeout: float | None, frame_type: str
+async def test_the_request_timeout_does_not_end_a_run() -> None:
+    frame = await _run_slowly(ServerConfig(request_timeout_seconds=0.1), AgentRunPolicy())
+
+    assert frame['type'] == 'run_result'
+
+
+@pytest.mark.parametrize(('server_timeout', 'agent_timeout'), [(0.1, None), (None, 0.1), (60, 0.1), (0.1, 60)])
+async def test_the_smaller_run_timeout_of_the_server_and_the_agent_ends_a_run(
+    server_timeout: float | None, agent_timeout: float | None
 ) -> None:
-    frame = await _run_slowly(ServerConfig(request_timeout_seconds=server_timeout), AgentRunPolicy())
-
-    assert frame['type'] == frame_type
-
-
-async def test_agent_timeout_ends_run_when_server_sets_no_deadline() -> None:
-    frame = await _run_slowly(ServerConfig(request_timeout_seconds=None), AgentRunPolicy(timeout_seconds=0.1))
+    frame = await _run_slowly(
+        ServerConfig(run_timeout_seconds=server_timeout), AgentRunPolicy(timeout_seconds=agent_timeout)
+    )
 
     assert frame['error'] == {'code': 'timeout', 'message': 'Request timed out'}
 
