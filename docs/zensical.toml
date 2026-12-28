@@ -28,6 +28,7 @@ nav = [
     { "Overview" = "native/index.md" },
     { "Safe workspace files" = "native/files.md" },
     { "Workspace commands and jobs" = "native/command.md" },
+    { "Shell tools and background commands" = "native/shell.md" },
     { "Workspace search" = "native/search.md" },
     { "Warm indexed FFF search" = "native/fff.md" },
     { "AST search and rewrites" = "native/ast.md" },

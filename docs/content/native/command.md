@@ -2,7 +2,9 @@
 
 `ovid_native.command` runs shell commands from the workspace root. A foreground command returns one bounded result. A command job runs in the background, and the application reads its output while the job runs.
 
-The command domain is trusted host execution. A command can read and change paths outside the workspace. It is not a sandbox. The application owns the model-facing tools, approval policy, and result presentation.
+The command domain is trusted host execution. A command can read and change paths outside the workspace. It is not a sandbox. The application owns the approval policy.
+
+This page describes the calls of an application. [Shell tools and background commands](shell.md) describes the tools for a model.
 
 ## Run a foreground command
 
@@ -168,7 +170,9 @@ A word with more than one expansion has the value that is last in the table. Wit
 - `CommandSyntaxError` means that the shell rejects the text.
 - `CommandParseLimitError` means that the text is too long or nested too deeply. The shell can still run such a text.
 
-The result does not show a command that only the run can show. Examples are the value of a variable that `eval` runs, or the content of a script file. An application that approves commands must reject each text that it cannot read completely.
+The result does not show a command that only the run can show. Examples are the value of a variable that `eval` runs, or the content of a script file.
+
+`parse_command` does not know what a program does with its arguments, for example `sudo` or `bash -c`. An application that denies or approves commands uses `read_command`. See [Read a command for your own rule](shell.md#read-a-command-for-your-own-rule).
 
 ## Report workspace changes
 
@@ -178,6 +182,7 @@ A command can write files, but Ovid Native does not know which files changed. Ea
 - `WorkspaceCommandResult.workspace_revision` holds the new revision.
 - The session publishes one `WorkspaceChangeEvent` with `operation='invalidate'`. Its `path` is the working directory relative to the workspace root. The root is `.`. A working directory outside the root gives the path `.`.
 - The end of a command job also increases the revision. The first `start`, `poll`, `wait`, or `list` call that reports the end publishes the `invalidate` event.
+- `NativeWorkspaceSession.follow_changes(source)` reports each change of the session `source` as an `invalidate` event of this session, until this session closes. Use it when another session runs the commands of an agent. A change in a session with another root gives the path `.`.
 
 An `invalidate` event means that any file under `path` can have changed. Its `generation` is always `1`, because no single file generation applies. Do not compare file generations for `invalidate` events. A subscriber can do more work than necessary for an `invalidate` event, for example reload a complete directory.
 
@@ -285,5 +290,4 @@ On Linux, the signal goes to the child when the thread that started it exits. Ov
 Ovid Native does not do these tasks:
 
 - Jobs do not survive a restart of the host process.
-- Ovid Native does not add model-facing command or job tools. The application owns them.
-- Ovid Native does not notify the model when a job prints or stops. The application polls.
+- A job does not tell the model or the application when it prints or stops. `ShellJobs` from `ovid_native.shell.jobs` does this.
