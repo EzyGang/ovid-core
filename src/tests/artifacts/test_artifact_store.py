@@ -46,8 +46,8 @@ async def test_a_failed_write_leaves_no_partial_file(tmp_path: Path, mocker: Moc
     store = FileArtifactStore(tmp_path, keep_for=timedelta(days=7))
     open_descriptor = os.fdopen
 
-    def open_full_disk(descriptor: int, mode: str, *, encoding: str, errors: str) -> TextIO:
-        target = open_descriptor(descriptor, mode, encoding=encoding, errors=errors)
+    def open_full_disk(descriptor: int, mode: str, *, encoding: str, errors: str, newline: str) -> TextIO:
+        target = open_descriptor(descriptor, mode, encoding=encoding, errors=errors, newline=newline)
         mocker.patch.object(target, 'write', side_effect=OSError('disk full'))
         return target
 
