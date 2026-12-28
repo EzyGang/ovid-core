@@ -243,6 +243,8 @@ child_conversation_id
 child_run_id
 recent_calls
 _.cancel_all
+_.cancel_for_profiles
+_.wait_for_profiles
 ImageFormatHandler
 error_code
 _._model

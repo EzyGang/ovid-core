@@ -1,8 +1,7 @@
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Any
 
 from ovid_core.child_runs.approvals import answer_requests, build_child_approval
 from ovid_core.child_runs.messages import ChildInbox
@@ -74,6 +73,7 @@ class BackgroundChild[Deps]:
         self.ended_at: datetime | None = None
         self.answer: asyncio.Future[bool] | None = None
         self.task: asyncio.Task[None] | None = None
+        self.cancel_reason: str | None = None
         self.ended = asyncio.Event()
         self._publish, self._redact = publish, redact
         self._sequence, self._running_seconds = 0, 0.0
@@ -88,6 +88,8 @@ class BackgroundChild[Deps]:
         began = monotonic()
         try:
             self.outcome, self.output = await self._run_to_outcome(running)
+            if self.outcome == 'failed':
+                self.output = self._redact(self.output)
         except asyncio.CancelledError:
             self.outcome, self.output = 'cancelled', ''.join(self.run.text)
 
@@ -104,6 +106,7 @@ class BackgroundChild[Deps]:
             child_conversation_id=self.run.conversation_id,
             profile=self.run.profile.name,
             recent_calls=tuple(self._recent_calls),
+            reason=self.cancel_reason,
         )
         self.publish('child_run.finished', finished)
         self.ended.set()
@@ -226,7 +229,8 @@ class BackgroundChild[Deps]:
             f' Messages from you that the task did not receive: {self.unread_messages}.' if self.unread_messages else ''
         )
         if self.state == 'cancelled':
-            return f'{name} was cancelled.{unread}'
+            reason = f' {self.cancel_reason}' if self.cancel_reason else ''
+            return f'{name} was cancelled.{reason}{unread}'
 
         tokens = self.run.tracker.usage.total_tokens
         rest = (
@@ -239,9 +243,3 @@ class BackgroundChild[Deps]:
             f'{name} ended: {self.state} after '
             f'{self.duration_ms / 1_000:.1f} s and {tokens} tokens.{unread}\n\n{self.output[:PREVIEW_CHARS]}{rest}'
         )
-
-
-def build_joined_report(children: Sequence[BackgroundChild[Any]]) -> str:
-    reports = '\n\n'.join(child.report() for child in children)
-
-    return f'{len(children)} background tasks started together have ended.\n\n{reports}'

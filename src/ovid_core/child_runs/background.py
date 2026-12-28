@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
@@ -195,27 +195,38 @@ class BackgroundChildRuns:
     async def cancel(self, child_conversation_id: ConversationId) -> bool:
         """Only a child of this process can be cancelled."""
         child = self._children.get(child_conversation_id)
-        if child is None or not child.active:
-            return False
 
-        await self._cancel((child,))
-        return True
+        return child is not None and await self._cancel((child,)) == 1
 
     async def cancel_all(self, parent_conversation_id: ConversationId) -> int:
-        children = tuple(
-            child
-            for child in self._children.values()
-            if child.parent_conversation_id == parent_conversation_id and child.active
+        return await self._cancel(
+            child for child in self._children.values() if child.parent_conversation_id == parent_conversation_id
         )
-        await self._cancel(children)
 
-        return len(children)
+    async def cancel_for_profiles(self, profiles: Collection[ChildProfile[Any]], *, reason: str) -> int:
+        return await self._cancel(self._get_children_of(profiles), reason=reason)
 
-    async def _cancel(self, children: tuple[BackgroundChild[Any], ...]) -> None:
-        tasks = [child.task for child in children if child.task is not None]
-        for task in tasks:
-            task.cancel()
+    async def wait_for_profiles(self, profiles: Collection[ChildProfile[Any]]) -> None:
+        """A cancellation of this wait does not reach the children."""
+        while tasks := [
+            child.task for child in self._get_children_of(profiles) if child.task and not child.task.done()
+        ]:
+            await asyncio.wait(tasks)
+
+    def _get_children_of(self, profiles: Collection[ChildProfile[Any]]) -> list[BackgroundChild[Any]]:
+        """Two agent builds can have equal profiles, so only the identity tells whose children they are."""
+        return [child for child in self._children.values() if any(child.run.profile is profile for profile in profiles)]
+
+    async def _cancel(self, children: Iterable[BackgroundChild[Any]], *, reason: str | None = None) -> int:
+        tasks: list[asyncio.Task[None]] = []
+        for child in children:
+            if child.active and child.task is not None:
+                child.cancel_reason = reason
+                child.task.cancel()
+                tasks.append(child.task)
         await asyncio.gather(*tasks)
+
+        return len(tasks)
 
     def answer(self, child_conversation_id: ConversationId, *, approved: bool) -> None:
         child = self._children.get(child_conversation_id)
@@ -228,7 +239,6 @@ class BackgroundChildRuns:
         """Partial commits of the cancelled children get only the grace time."""
         self._closed = True
         self._reports.close()
-        children = tuple(child for child in self._children.values() if child.active)
         with suppress(TimeoutError):
             async with asyncio.timeout(self._shutdown_grace_seconds):
-                await self._cancel(children)
+                await self._cancel(self._children.values())

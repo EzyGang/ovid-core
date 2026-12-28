@@ -123,7 +123,10 @@ class _BackgroundChildActivity(BaseModel):
 
 
 class BackgroundChildFinished(_BackgroundChildActivity, ChildRunFinished):
+    """`reason` tells why the application cancelled the child."""
+
     profile: str
+    reason: str | None = None
 
 
 class ChildRunProgress(_BackgroundChildActivity):

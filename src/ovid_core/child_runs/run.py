@@ -5,7 +5,7 @@ from contextvars import ContextVar
 from ovid_core.child_runs.approvals import answer_requests
 from ovid_core.child_runs.messages import ChildInbox
 from ovid_core.child_runs.models import ChildProfile, ChildRunStore
-from ovid_core.errors import ContextWindowError, UsageLimitError
+from ovid_core.errors import ContextWindowError, OvidCoreError, UsageLimitError
 from ovid_core.journal import RunEndOutcome
 from ovid_core.runs import RunCoordinator
 from ovid_core.runtime.events import (
@@ -118,6 +118,11 @@ class ChildRun[Deps]:
         except UsageLimitError as error:
             return 'usage_limit', '\n\n'.join(filter(None, (str(error), ''.join(self.text))))
         except Exception as error:
-            return 'failed', str(error) or type(error).__name__
+            cause = type(error).__name__
+            if not isinstance(error, OvidCoreError):
+                # The message of an unknown error can hold private text, so the report gets only its type.
+                return 'failed', f'Agent run failed ({cause})'
+            text = str(error) or cause
+            return 'failed', f'{text} ({error.details["cause"]})' if 'cause' in error.details else text
 
         return ended if isinstance(ended, DeferredToolRequests) else ('completed', ended)

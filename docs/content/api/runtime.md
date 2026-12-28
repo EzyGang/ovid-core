@@ -285,7 +285,7 @@ A stream that runs without a server always emits `persisted=False`.
 `details` contains safe structured data about the failure.
 For a `ProviderError`, it contains `failure_kind`, `status_code`, `provider_code`, and `retry_after_seconds`.
 For a `ModelStopError`, it contains `finish_reason` and, when available, `stop_reason`, `category`, and `output_tokens`.
-For an unexpected exception, it contains `cause`, the class name of the exception.
+For an unexpected exception, it contains `cause`, the class name of the exception, or of the first exception in an exception group.
 For other failures, it is empty.
 The event removes each `details` key that identifies a secret value, with the key filter of `ResultMetadataEntry`.
 An event from an earlier release decodes with `code='internal'`, `retryable=False`, and empty `details`.
