@@ -27,6 +27,7 @@ from ovid_core.adapters.pydantic_ai._events import (
     OvidUsageUpdate,
 )
 from ovid_core.adapters.pydantic_ai._response_parts import convert_native_tool_return_from_pydantic
+from ovid_core.redaction import SecretRedactor, StreamRedactor
 from ovid_core.runtime.events import (
     AgentEvent,
     CapabilityEvent,
@@ -43,14 +44,20 @@ from ovid_core.runtime.identifiers import ConversationId, RunId
 
 
 class StreamEventTranslator:
-    """Translate the stream events that need no run state, and number every event of the stream."""
+    """Translate the stream events that need no run state, and number every event of the stream.
 
-    def __init__(self, *, run_id: RunId, conversation_id: ConversationId, stream_thinking: bool) -> None:
+    It also redacts the text of the model, because two deltas can split a secret.
+    """
+
+    def __init__(
+        self, *, run_id: RunId, conversation_id: ConversationId, stream_thinking: bool, redactor: SecretRedactor
+    ) -> None:
         self._run_id = run_id
         self._conversation_id = conversation_id
         self._stream_thinking = stream_thinking
         self._sequence = 1
         self._native: set[tuple[str, str]] = set()
+        self._text, self._thinking = StreamRedactor(redactor), StreamRedactor(redactor)
 
     def allocate_sequence(self) -> int:
         sequence = self._sequence
@@ -60,9 +67,9 @@ class StreamEventTranslator:
 
     def translate_part_start(self, part: ModelResponsePart) -> tuple[AgentEvent, ...]:
         if isinstance(part, TextPart):
-            return self._build_text_events(part.content)
+            return self._build_text_events(self._text.feed(part.content))
         if isinstance(part, ThinkingPart):
-            return self._build_thinking_events(part.content)
+            return self._build_text_events(self._thinking.feed(part.content), ThinkingDeltaEvent)
         if isinstance(part, NativeToolReturnPart):
             return self._translate_native_result(part)
 
@@ -71,8 +78,9 @@ class StreamEventTranslator:
     def translate(self, event: AgentStreamEvent) -> tuple[AgentEvent, ...]:
         if isinstance(event, PartDeltaEvent):
             return self._translate_delta(event.delta)
-        if isinstance(event, PartEndEvent) and isinstance(event.part, NativeToolCallPart):
-            return self._translate_native_call(event.part)
+        if isinstance(event, PartEndEvent):
+            native = self._translate_native_call(event.part) if isinstance(event.part, NativeToolCallPart) else ()
+            return (*self.flush_text(), *native)
         if isinstance(event, OvidToolProgress | OvidCapabilityToolProgress):
             return self._translate_progress(event)
         if isinstance(event, OvidToolEvent | OvidCapabilityToolEvent):
@@ -104,33 +112,27 @@ class StreamEventTranslator:
 
         return ()
 
+    def flush_text(self) -> tuple[AgentEvent, ...]:
+        """Return the held end of the text when a part ends."""
+        thinking = self._build_text_events(self._thinking.flush(), ThinkingDeltaEvent)
+        return (*thinking, *self._build_text_events(self._text.flush()))
+
     def _translate_delta(self, delta: ModelResponsePartDelta) -> tuple[AgentEvent, ...]:
         if isinstance(delta, TextPartDelta):
-            return self._build_text_events(delta.content_delta)
+            return self._build_text_events(self._text.feed(delta.content_delta))
         if isinstance(delta, ThinkingPartDelta):
-            return self._build_thinking_events(delta.content_delta)
+            return self._build_text_events(self._thinking.feed(delta.content_delta or ''), ThinkingDeltaEvent)
 
         return ()
 
-    def _build_text_events(self, content: str) -> tuple[AgentEvent, ...]:
-        if not content:
+    def _build_text_events(
+        self, content: str, kind: type[TextDeltaEvent | ThinkingDeltaEvent] = TextDeltaEvent
+    ) -> tuple[AgentEvent, ...]:
+        if not content or (kind is ThinkingDeltaEvent and not self._stream_thinking):
             return ()
 
         return (
-            TextDeltaEvent(
-                run_id=self._run_id,
-                conversation_id=self._conversation_id,
-                sequence=self.allocate_sequence(),
-                content=content,
-            ),
-        )
-
-    def _build_thinking_events(self, content: str | None) -> tuple[AgentEvent, ...]:
-        if not (content and self._stream_thinking):
-            return ()
-
-        return (
-            ThinkingDeltaEvent(
+            kind(
                 run_id=self._run_id,
                 conversation_id=self._conversation_id,
                 sequence=self.allocate_sequence(),

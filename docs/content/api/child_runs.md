@@ -191,10 +191,8 @@ server = create_stdio_server(
 `answer` also raises it for a child that does not wait for an answer in this process.
 `cancel_for_profiles` and `wait_for_profiles` compare the identity of the profiles, because two agent builds can have equal profiles.
 
-Set `redact` to a function that removes secrets from a text, for example when a terminal shows the events.
-The service calls it for the text of each `child_run.message` event, and for each string in `recent_calls` before the cut.
-For these texts, the function does not change what a model gets.
-The service also calls it for the error message of a failed child, before the report, the event and `collect` give the message.
+The `AgentDefinition.redactor` of the parent agent also applies to the events, the reports, the records, and the results of its children.
+The text that one model sends to another model does not change, and only its event is redacted.
 
 ### Tools
 
@@ -368,7 +366,7 @@ Each service event is a `CapabilityEvent` with these values:
 A `ChildMessageSent` has these values:
 
 - `sender` and `recipient`: Relay addresses. One is `main`, and the other one is the child conversation ID.
-- `text`: the complete text that the sender wrote, after `redact`, with its line breaks and control characters. A terminal must remove the control characters.
+- `text`: the complete redacted text that the sender wrote, with its line breaks and control characters. A terminal must remove the control characters.
 - `reply_to`: the ID of the answered message, or `null`.
 
 The event of a message from a child comes before the `child_run.report_queued` event of that message.

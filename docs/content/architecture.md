@@ -158,7 +158,8 @@ Application code uses Ovid domain values. It does not require upstream runtime o
 | Package | Function |
 | --- | --- |
 | `config` | Final configuration, migrations, file loading, and source-safe issues |
-| `credentials` | Secret references and resolver interfaces |
+| `credentials` | Secret references, resolver interfaces, and the names of the secret variables of each provider |
+| `redaction` | Replacement of known secret values in texts |
 | `routing` | Model handles, selectors, routes, aliases, and fallback order |
 | `agents` | Agent definitions, runtime interfaces, and diagnostics |
 | `messages`, `runtime` | Messages, events, identities, contexts, and results |
@@ -294,6 +295,7 @@ Ovid Core uses these rules for secret data:
 - A request context representation does not contain headers.
 - Adapter errors do not contain provider response bodies or signed values.
 - Observability does not contain prompt or response content by default.
+- `AgentDefinition.redactor` removes the secret values that it knows from tool results, errors, events, and output.
 
 Read [Components](components.md) to select the parts that you need.
 

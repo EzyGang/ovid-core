@@ -50,7 +50,6 @@ class BackgroundChildRuns:
         background_limits: AgentUsageLimits | None = None,
         shutdown_grace_seconds: float,
         sibling_wait_seconds: float = 1.0,
-        redact: Callable[[str], str] = str,
     ) -> None:
         self._history_store = history_store
         self._store_for = store_for
@@ -62,7 +61,6 @@ class BackgroundChildRuns:
         self._recovered: dict[ConversationId, dict[ConversationId, RecoveredChild]] = {}
         self._trackers: dict[ConversationId, UsageTracker] = {}
         self._relays = ParentRelays()
-        self._redact = redact
         self._closed = False
 
     def bind_report(self, report: ReportSink) -> None:
@@ -82,8 +80,8 @@ class BackgroundChildRuns:
         return await self._reports.send_message(child, text)
 
     def publish_message(self, message: ChildMessageSent) -> None:
-        redacted = message.model_copy(update={'text': self._redact(message.text)})
-        self._children[message.child_conversation_id].publish('child_run.message', redacted)
+        child = self._children[message.child_conversation_id]
+        child.publish('child_run.message', message.model_copy(update={'text': child.redactor.redact(message.text)}))
 
     async def start[Deps](
         self,
@@ -96,6 +94,7 @@ class BackgroundChildRuns:
         running: asyncio.Semaphore,
     ) -> ChildRunStarted:
         parent = context.run.conversation_id
+        title = None if title is None else context.redactor.redact(title)
         tracker = self._admit(parent, profile)
         child = BackgroundChild(
             context,
@@ -108,7 +107,6 @@ class BackgroundChildRuns:
             inbox=self._relays.open_inbox(parent, conversation_id, profile=profile.name),
             shutdown_grace_seconds=self._shutdown_grace_seconds,
             publish=self._reports.publish,
-            redact=self._redact,
         )
         self._children[conversation_id] = child
         group = (context.run.run_id, context.run.run_step)
@@ -120,7 +118,7 @@ class BackgroundChildRuns:
             profile=profile.name,
             title=title,
             depth=1,
-            prompt=prompt[:PREVIEW_CHARS],
+            prompt=context.redactor.redact(prompt)[:PREVIEW_CHARS],
             background=True,
         )
         await context.emit('child_run.started', started.model_dump(mode='json'))

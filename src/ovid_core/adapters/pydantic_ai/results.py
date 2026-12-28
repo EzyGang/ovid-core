@@ -14,6 +14,7 @@ from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydanti
 from ovid_core.adapters.pydantic_ai.usage import convert_usage_from_pydantic
 from ovid_core.errors import ContextWindowError, ProviderError, UsageLimitError
 from ovid_core.messages.models import AgentMessage, MessagePart, ToolCallPart
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.runtime.results import (
     DeferredRunResult,
@@ -46,6 +47,7 @@ def convert_result_from_pydantic[Output](
     *,
     approvals: Mapping[str, ToolApproval] = MappingProxyType({}),
     transcript: RunTranscript = RunTranscript(),
+    redactor: SecretRedactor = SecretRedactor(),
 ) -> RunResult[Output] | DeferredRunResult:
     try:
         messages, history = _build_run_messages(value.new_messages(), value.all_messages(), transcript)
@@ -69,7 +71,8 @@ def convert_result_from_pydantic[Output](
             )
 
         return RunResult[Output](
-            output=output,
+            # The messages keep the text of the model, because a later run sends them back to it.
+            output=redactor.redact(output) if isinstance(output, str) else output,
             messages=messages,
             history=history,
             usage=usage,

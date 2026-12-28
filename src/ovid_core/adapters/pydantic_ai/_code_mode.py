@@ -20,6 +20,7 @@ from ovid_core.adapters.pydantic_ai._code_mode_toolset import (
     is_scriptable,
 )
 from ovid_core.capabilities.integrations import CodeModeCapabilityConfig
+from ovid_core.redaction import SecretRedactor
 
 
 current_code_parent: ContextVar[str | None] = ContextVar('current_code_parent', default=None)
@@ -28,6 +29,7 @@ current_code_parent: ContextVar[str | None] = ContextVar('current_code_parent', 
 @dataclass(kw_only=True)
 class CodeModeAdapter[Deps](AbstractCapability[Deps]):
     config: CodeModeCapabilityConfig
+    redactor: SecretRedactor = field(repr=False)
     _calls: dict[str, dict[str, CodeCall]] = field(default_factory=dict, init=False, repr=False)
 
     def get_ordering(self) -> CapabilityOrdering:
@@ -52,6 +54,7 @@ class CodeModeAdapter[Deps](AbstractCapability[Deps]):
             dynamic_catalog=True,
             capability=self,
             calls=self._calls,
+            redactor=self.redactor,
         )
 
     async def wrap_tool_execute[Result](

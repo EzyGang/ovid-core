@@ -6,7 +6,9 @@ from pydantic_core import to_jsonable_python
 
 from ovid_core.errors import DeferredToolAnswerError
 from ovid_core.messages.models import AgentMessage, find_pending_tool_calls
+from ovid_core.messages.redaction import redact_message
 from ovid_core.persistence import ConversationStore, DeferredToolRequestStore
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.runtime.results import DeferredRunResult, PartialRunResult, RunResult, _with_ending
 from ovid_core.server.errors import _build_server_error, _DeferredToolsUnavailableError
@@ -57,17 +59,20 @@ def _build_stopped_partial(
     return _with_ending(partial, outcome='timeout', error_type=TimeoutError.__name__, message=failure.message)
 
 
-def _build_response_from_result(result: RunResult[Any] | DeferredRunResult) -> AgentRunResponse:
+def _build_response_from_result(
+    result: RunResult[Any] | DeferredRunResult, redactor: SecretRedactor
+) -> AgentRunResponse:
+    """Build what the client shows. The store keeps the messages of the result itself."""
     output: JsonValue = None
     requests: DeferredToolRequests | None = None
     if isinstance(result, DeferredRunResult):
         requests = result.requests
     else:
-        output = _JSON_VALUE_ADAPTER.validate_python(to_jsonable_python(result.output))
+        output = redactor.redact_json(_JSON_VALUE_ADAPTER.validate_python(to_jsonable_python(result.output)))
 
     return AgentRunResponse(
         output=output,
-        messages=result.messages,
+        messages=tuple(redact_message(message, redactor) for message in result.messages),
         usage=result.usage,
         run_id=result.run_id,
         conversation_id=result.conversation_id,

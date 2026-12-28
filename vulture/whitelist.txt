@@ -252,3 +252,5 @@ _._waiting_may_help
 _._pass_delay
 _.listens_to
 _.on_event
+_.redact_cut
+_.redact_file

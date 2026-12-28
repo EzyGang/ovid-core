@@ -82,7 +82,7 @@ class _AgentServerRuntime:
                     if not isinstance(event, RunFailedEvent):
                         await send(event)
 
-                result = _build_response_from_result(stream.result)
+                result = _build_response_from_result(stream.result, self.get_agent(agent_id).redactor)
 
         except asyncio.CancelledError as error:
             if not operation.cancelled:

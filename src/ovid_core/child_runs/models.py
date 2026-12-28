@@ -113,7 +113,9 @@ class ChildRecentCall(_ChildToolCall):
 
         return cls(
             tool_name=event.tool_name,
-            arguments={key: cut_strings(value, max_chars=200, redact=redact) for key, value in arguments.items()},
+            arguments={
+                redact(key): cut_strings(value, max_chars=200, redact=redact) for key, value in arguments.items()
+            },
         )
 
 

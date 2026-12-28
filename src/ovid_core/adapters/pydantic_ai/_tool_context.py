@@ -3,6 +3,7 @@ from pydantic_ai import RunContext as PydanticRunContext
 
 from ovid_core.adapters.pydantic_ai._code_mode import current_code_parent
 from ovid_core.errors import ToolExecutionError
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.base import ToolEventSink, ToolExecutionContext
@@ -16,6 +17,7 @@ def build_tool_context_from_pydantic[Deps](
     ctx: PydanticRunContext[Deps],
     *,
     events: ToolEventSink | None,
+    redactor: SecretRedactor,
 ) -> ToolExecutionContext[Deps]:
     if ctx.tool_call_id is None:
         raise ToolExecutionError('Pydantic AI did not supply a tool call ID')
@@ -32,6 +34,7 @@ def build_tool_context_from_pydantic[Deps](
         approval_metadata=metadata,
         events=events,
         script_call=current_code_parent.get() not in (None, ctx.tool_call_id),
+        redactor=redactor,
     )
 
 

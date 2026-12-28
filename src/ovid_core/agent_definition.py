@@ -8,6 +8,7 @@ from ovid_core.hooks.base import BaseToolHook
 from ovid_core.observability import ObservabilityConfig
 from ovid_core.policy import AgentRunPolicy
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
+from ovid_core.redaction import SecretRedactor
 from ovid_core.routing.models import ModelRef, ModelRouteRef, ResolvedModel
 from ovid_core.services import AgentServices
 from ovid_core.tools.base import BaseToolset
@@ -34,6 +35,8 @@ class AgentDefinition[Deps, Output]:
     content_formats: tuple[FormatHandler, ...] = ()
     resource_prefer: Mapping[str, str] = field(default_factory=dict)
     """Map a scheme, a media type, or an extension to the handler ID that serves it when two handlers claim it."""
+    redactor: SecretRedactor | None = None
+    """Replace known secrets in each text that leaves a run, except in the text that the model wrote for itself."""
 
 
 @dataclass(frozen=True, slots=True)

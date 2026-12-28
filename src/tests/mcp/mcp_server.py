@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 
 server = MCPServer('ovid-core-test')
@@ -16,6 +17,11 @@ def credential_loaded() -> bool:
 @server.tool(description='Tool excluded by the client configuration.')
 def excluded() -> bool:
     return True
+
+
+@server.tool(description='Fail with the configured credential in the text.')
+def fail_with_credential() -> str:
+    raise ToolError(f'The token {os.environ["MCP_TEST_SECRET"]} is expired')
 
 
 @server.tool(description='Wait until the client cancels the call.')

@@ -27,6 +27,7 @@ from ovid_core.errors import ToolExecutionError, ToolValidationError
 from ovid_core.hooks.base import BaseToolHook
 from ovid_core.hooks.models import Deny, Proceed, RequireApproval, ToolCall
 from ovid_core.policy import AgentRetryPolicy
+from ovid_core.redaction import SecretRedactor
 from ovid_core.tools.base import BaseTool, ToolExecutionContext
 from ovid_core.tools.models import ToolApproval
 
@@ -47,6 +48,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
         hooks: tuple[BaseToolHook[Deps], ...],
         capabilities: Sequence[BaseCapability[Deps]],
         retries: AgentRetryPolicy,
+        redactor: SecretRedactor,
     ) -> None:
         self.id = 'ovid_core.tool_hooks'
         self._hooks = hooks
@@ -59,6 +61,7 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
             capability.id: capability.contributions.hooks for capability in capabilities
         }
         self._retries = retries
+        self._redactor = redactor
 
     async def wrap_tool_execute[Result](
         self,
@@ -79,7 +82,11 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
             for hook in capability_hooks
         )
         hooks = (*self._hooks, *agent_hooks, *self._capability_hooks.get(capability_id, ()))
-        hooked = _HookedCall.start(ctx, call, tool_def, args, hooks, capability_id, self._retries) if hooks else None
+        hooked = (
+            _HookedCall.start(ctx, call, tool_def, args, hooks, capability_id, self._retries, self._redactor)
+            if hooks
+            else None
+        )
         if hooked is None:
             return await handler(args)
 
@@ -114,6 +121,7 @@ class _HookedCall[Deps]:
         hooks: tuple[BaseToolHook[Deps], ...],
         capability_id: str | None,
         retries: AgentRetryPolicy,
+        redactor: SecretRedactor,
     ) -> _HookedCall[Deps] | None:
         """Return `None` for an Ovid tool call with invalid arguments, which the tool reports without hooks."""
         manager = ctx.tool_manager
@@ -139,10 +147,11 @@ class _HookedCall[Deps]:
         )
 
         events = PydanticAIToolEvents(
-            ctx=ctx, capability_id=capability_id, deferred_capability_id=tool_def.capability_id
+            ctx=ctx, capability_id=capability_id, deferred_capability_id=tool_def.capability_id, redactor=redactor
         )
+        context = build_tool_context_from_pydantic(ctx, events=events, redactor=redactor)
 
-        return cls(hooks, build_tool_context_from_pydantic(ctx, events=events), tool_call, tool, ovid_tool, retries)
+        return cls(hooks, context, tool_call, tool, ovid_tool, retries)
 
     async def run_before_hooks(
         self,
@@ -169,7 +178,7 @@ class _HookedCall[Deps]:
                         hooked.ovid_tool.args_type.model_validate(args)
                 except ValidationError as error:
                     message = format_invalid_arguments_message(
-                        hooked.call.tool_name, error, hooked.retries.error_max_chars
+                        hooked.call.tool_name, error, hooked.retries.error_max_chars, hooked.context.redactor
                     )
                     raise SkipToolExecution(ToolDenied(message)) from error
                 hooked = replace(hooked, call=hooked.call.model_copy(update={'arguments': decision.arguments}))

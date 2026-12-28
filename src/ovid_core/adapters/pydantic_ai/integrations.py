@@ -36,10 +36,13 @@ from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.compaction.pruning import ContextPruningCapability
 from ovid_core.errors import AgentConstructionError
 from ovid_core.mcp.capability import MCPServerCapability
+from ovid_core.redaction import SecretRedactor
 from ovid_core.skills import SkillsCapability
 
 
-def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> AbstractCapability[Deps] | None:
+def adapt_integration_capability[Deps](
+    source: BaseCapability[Deps], *, redactor: SecretRedactor = SecretRedactor()
+) -> AbstractCapability[Deps] | None:
     capability = _unwrap_pydantic_ai_capability(source)
     if capability is not None:
         return capability
@@ -53,7 +56,7 @@ def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> Abstract
     if isinstance(source, DeferredToolAnswerCapability):
         return adapt_deferred_answer_capability(source)
     if isinstance(source, ProviderCapability):
-        return cast(AbstractCapability[Deps], _adapt_provider_capability(source))
+        return cast(AbstractCapability[Deps], _adapt_provider_capability(source, redactor))
     if isinstance(source, MCPServerCapability):
         return cast(AbstractCapability[Deps], adapt_mcp_capability(source))
     if isinstance(source, SkillsCapability):
@@ -66,7 +69,7 @@ def adapt_integration_capability[Deps](source: BaseCapability[Deps]) -> Abstract
     return None
 
 
-def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapability[Any]:
+def _adapt_provider_capability(source: ProviderCapability[Any], redactor: SecretRedactor) -> AbstractCapability[Any]:
     config = source.config
     if isinstance(config, ThinkingCapabilityConfig):
         capability = Thinking(effort=config.effort)
@@ -96,7 +99,7 @@ def _adapt_provider_capability(source: ProviderCapability[Any]) -> AbstractCapab
     elif isinstance(config, ToolSearchCapabilityConfig):
         capability = ToolSearch(strategy=config.strategy, max_results=config.max_results)
     elif isinstance(config, CodeModeCapabilityConfig):
-        capability = CodeModeAdapter[Any](config=config)
+        capability = CodeModeAdapter[Any](config=config, redactor=redactor)
     elif isinstance(config, OpenAICompactionCapabilityConfig):
         capability = _build_openai_compaction(config)
     else:

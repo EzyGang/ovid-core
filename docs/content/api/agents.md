@@ -150,6 +150,7 @@ class AgentDefinition[Deps, Output]:
     resource_schemes: tuple[SchemeHandler, ...] = ()
     content_formats: tuple[FormatHandler, ...] = ()
     resource_prefer: Mapping[str, str] = field(default_factory=dict)
+    redactor: SecretRedactor | None = None
 ```
 
 `resource_schemes`, `content_formats` and `resource_prefer` configure the `read` tool of a `ReadCapability`, as [Read resources](../guides/read-resources.md) describes.
@@ -203,6 +204,70 @@ These controls still apply:
 Set `required=True` to require approval for all Ovid tools.
 This override does not change tools from a Pydantic AI capability passthrough.
 Those tools keep the approval behavior of their source capability.
+
+### Secret redaction
+
+Set `redactor` to replace known secret values in the texts that leave the agent.
+Import `SecretRedactor` from `ovid_core.redaction`.
+
+```python
+from ovid_core.redaction import SecretRedactor
+
+redactor = SecretRedactor((('deploy key', 'example-value-1234'),))
+
+assert redactor.redact('Use example-value-1234.') == 'Use [secret: deploy key].'
+```
+
+Each pair has a name and a value.
+The label contains the name.
+A longer value is replaced before a shorter value that is a part of it.
+A value with less than 8 characters is ignored, because it matches ordinary text too often.
+The redactor also finds a value with JSON escapes, and each line with 16 or more characters of a value with many lines, such as a PEM key.
+
+`update(values)` adds more pairs at any time, for example after a token refresh.
+All agents with the same `SecretRedactor` object use the new values at once.
+
+The redactor changes these texts:
+
+| Text | Rule |
+| --- | --- |
+| Tool results | Content, metadata, and object keys, for the model, the events, and the history. This includes MCP tools and passthrough Pydantic AI tools. |
+| Tool errors | Every error text of a tool, before a limit cuts it |
+| Output limits | The preview and the artifact contain only redacted text |
+| Events | `report_progress`, `emit`, `enqueue`, and the arguments of a tool call |
+| `run_code` | The result, the errors, and the call records of a script |
+| Child runs | The prompt in the events, the output, the reports, and the records |
+| Text and thinking in a stream | Also when two deltas split a value |
+| Final output | A `str` output, and the messages in a server response |
+| Conversation tree | The previews |
+
+These texts keep the secret:
+
+- The model gets its own earlier text and arguments without a change, and the stored history keeps them.
+- A tool runs with the exact arguments.
+- A `DeferredToolRequest` and a `ToolDeferredEvent` show the exact arguments, because the user approves these arguments.
+- User prompts and compaction requests do not change.
+- An output with a type other than `str` does not change.
+- Logs, telemetry, and the `__cause__` of an exception do not change.
+
+A stream holds the end of a text when the end can be the start of a secret.
+The held text arrives with the next delta, or when the text ends.
+
+Use these methods for a text that your application shows itself:
+
+| Method | Function |
+| --- | --- |
+| `redact(text)` | Replaces the values in a text |
+| `redact_json(value)` | Replaces the values in each string and each object key |
+| `redact_cut(text, start=False, end=False)` | Also replaces a part of a value, of 6 or more characters, at an edge that a limit cut |
+| `redact_file(path)` | Replaces the values in a UTF-8 file. Only the owner can read the new file. |
+
+`StreamRedactor(redactor)` redacts a text that arrives in pieces.
+`feed(text)` returns the redacted text that is safe to show, and `flush()` returns the held end.
+`redact_message(message, redactor)` from `ovid_core.messages.redaction` returns a copy of an `AgentMessage` for a display.
+
+Redact a text before you cut it.
+A cut can leave a part of a secret that no search finds.
 
 ## Compiler and runtime protocols
 

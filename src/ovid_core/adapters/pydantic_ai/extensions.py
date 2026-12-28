@@ -10,6 +10,7 @@ from ovid_core.adapters.pydantic_ai.integrations import adapt_integration_capabi
 from ovid_core.adapters.pydantic_ai.tools import PydanticAICapabilityAdapter, PydanticAIToolsetAdapter, _StaticToolset
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.policy import AgentRetryPolicy
+from ovid_core.redaction import SecretRedactor
 from ovid_core.tools.base import BaseToolset
 from ovid_core.tools.models import ToolApproval
 
@@ -26,9 +27,10 @@ def adapt_agent_extensions[Deps](
     *,
     tool_approval: ToolApproval | None = None,
     retries: AgentRetryPolicy = AgentRetryPolicy(),
+    redactor: SecretRedactor = SecretRedactor(),
 ) -> PydanticAIExtensions[Deps]:
     validate_extension_ids(capabilities, toolsets)
-    adapted_capabilities = tuple(_adapt_capability(capability) for capability in capabilities)
+    adapted_capabilities = tuple(_adapt_capability(capability, redactor) for capability in capabilities)
     adapted_toolsets = [
         PydanticAIToolsetAdapter(
             source=source,
@@ -36,12 +38,14 @@ def adapt_agent_extensions[Deps](
             capability_id=capability.id,
             deferred_capability_id=capability.id if capability.defer_loading else None,
             retries=retries,
+            redactor=redactor,
         )
         for capability in capabilities
         for source in _get_capability_toolsets(capability)
     ]
     adapted_toolsets.extend(
-        PydanticAIToolsetAdapter(source=source, tool_approval=tool_approval, retries=retries) for source in toolsets
+        PydanticAIToolsetAdapter(source=source, tool_approval=tool_approval, retries=retries, redactor=redactor)
+        for source in toolsets
     )
     combined = _combine_toolsets(tuple(adapted_toolsets))
 
@@ -51,8 +55,8 @@ def adapt_agent_extensions[Deps](
     )
 
 
-def _adapt_capability[Deps](capability: BaseCapability[Deps]) -> AbstractCapability[Deps]:
-    integration = adapt_integration_capability(capability)
+def _adapt_capability[Deps](capability: BaseCapability[Deps], redactor: SecretRedactor) -> AbstractCapability[Deps]:
+    integration = adapt_integration_capability(capability, redactor=redactor)
     if integration is not None:
         return integration
 

@@ -7,6 +7,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import AgentRunPolicy
+from ovid_core.redaction import SecretRedactor
 from ovid_core.server import AgentRegistration, AuthorizationResult, RequestContext
 from ovid_core.server.contracts import ASGIApplication
 from tests.support.agent_consumer import AgentDependencies, build_text_definition
@@ -47,9 +48,10 @@ async def build_registration(
     *,
     policy: AgentRunPolicy = AgentRunPolicy(),
     model: FunctionModel | None = None,
+    redactor: SecretRedactor | None = None,
 ) -> AgentRegistration[AgentDependencies, str]:
     model = model or FunctionModel(function=respond_with_text, stream_function=stream_text, model_name='server')
-    definition = replace(build_text_definition(), policy=policy)
+    definition = replace(build_text_definition(), policy=policy, redactor=redactor)
     agent = await create_agent_factory({'primary': model}).build(definition)
 
     return AgentRegistration(

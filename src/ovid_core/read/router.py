@@ -98,6 +98,8 @@ class ResourceRouter:
         if resource is None:
             resource = await self._resolve_resource(target, limits, context)
 
+        # The window can cut the text in the middle of a line.
+        resource = resource.model_copy(update={'text': context.redactor.redact(resource.text)})
         return bound_resource(resource, target.request, limits)
 
     def build_instructions(self, run: RunContext[Any]) -> str | None:

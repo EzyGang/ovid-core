@@ -28,6 +28,7 @@ from ovid_core.mcp import (
 from ovid_core.messages import ToolReturnPart
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.hook_consumer import DecisionHook
+from tests.support.leak_consumer import LABEL, SECRET, LeakRun
 
 
 _SERVER_PATH = Path(__file__).with_name('mcp_server.py')
@@ -88,6 +89,19 @@ async def test_agent_hook_denies_an_mcp_tool_call_and_sees_its_source_and_capabi
     assert [(call.tool_name, call.source, call.capability_id, call.tool_id) for call in hook.calls] == [
         ('server_credential_loaded', 'mcp', 'test-mcp', None)
     ]
+
+
+async def test_the_error_text_of_an_mcp_tool_shows_no_secret() -> None:
+    capability: MCPServerCapability[None] = await create_mcp_capability(
+        build_stdio_config(
+            include_tools=('fail_with_credential',), environment=MCPValues(plain={'MCP_TEST_SECRET': SECRET})
+        )
+    )
+
+    run = await LeakRun(tool='server_fail_with_credential').run(capabilities=(capability,), arguments={})
+
+    assert f'The token {LABEL} is expired' in run.exits
+    assert 'sk-live' not in run.exits
 
 
 async def test_mcp_inspection_launches_server_and_reports_effective_tools() -> None:
