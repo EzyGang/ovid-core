@@ -15,6 +15,8 @@ from ovid_core.tools.access import normalize_path_text
 
 
 _SCHEME = re.compile(r'([a-z][a-z0-9+.-]+)://', re.IGNORECASE)
+# In `file:///C:/a`, the slash before the drive is not a part of the path. A host can only be this computer.
+_FILE_URL_START = re.compile(r'(?:localhost(?=/))?(?:/(?=[a-z]:))?', re.IGNORECASE)
 _LINE_SELECTOR = re.compile(r':[0-9][0-9,+-]*$')
 # The common systems open no longer path, and the check of a longer text can take seconds.
 _MAX_PATH_CHARS = 4_096
@@ -22,6 +24,9 @@ _MAX_PATH_CHARS = 4_096
 
 def resolve_path(path: str, workspace: Path) -> Path | None:
     """Follow the symbolic links in `path` as the file system does, or return `None` when the path is not valid."""
+    # Windows resolves a path with a null character, and only a later use of the result fails.
+    if '\0' in path:
+        return None
     try:
         return (workspace / path).resolve()
     except ValueError:
@@ -61,11 +66,14 @@ def list_argument_paths(arguments: Mapping[str, JsonValue]) -> Iterator[str]:
 def list_text_paths(text: str) -> Iterator[str]:
     """Return the paths that a text can name. A URL names one only with the scheme `file`."""
     scheme = _SCHEME.match(text)
-    if scheme is not None:
-        if scheme[1].lower() != 'file':
-            return
-        text = text[scheme.end() :]
-    parts = (text, *(part.strip() for part in text.split(';')))
+    if scheme is None:
+        texts = (text,)
+    elif scheme[1].lower() == 'file':
+        rest = text[scheme.end() :]
+        texts = (rest, _FILE_URL_START.sub('', rest, count=1))
+    else:
+        return
+    parts = (part for item in texts for part in (item, *(piece.strip() for piece in item.split(';'))))
     names = dict.fromkeys(name for part in parts for name in (part, _LINE_SELECTOR.sub('', part)) if name)
     for name in names:
         path = os.path.expanduser(name)

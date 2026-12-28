@@ -52,14 +52,21 @@ def test_a_call_reaches_a_restricted_folder_by_a_resolved_path_or_a_search_aroun
         (run_command('ls', folder='secret/sub'), True),
         (run_command('cat', paths=('secret/key',)), True),
         (run_command('cat', paths=('notes.txt',)), False),
-        (CallAccess(complete=True, resources=(ResourceAccess(scheme='file', url='file:///tmp/../{secret}'),)), True),
+        (
+            CallAccess(
+                complete=True, resources=(ResourceAccess(scheme='file', url='file://{root}tmp/../{folder}/secret'),)
+            ),
+            True,
+        ),
         (CallAccess(complete=True, resources=(ResourceAccess(scheme='https', url='https://x.test/secret'),)), False),
     ),
 )
 def test_a_command_and_a_resource_reach_a_restricted_folder(tmp_path: Path, access: CallAccess, reached: bool) -> None:
     workspace = tmp_path.resolve()
+    root = f'/{workspace.anchor.strip("/\\")}/'.replace('//', '/')
+    folder = workspace.relative_to(workspace.anchor).as_posix()
     filled = CallAccess.model_validate_json(
-        access.model_dump_json().replace('/{secret}', (workspace / 'secret').as_posix())
+        access.model_dump_json().replace('{root}', root).replace('{folder}', folder)
     )
 
     found = RestrictedFolders(('secret',), workspace=workspace).find(filled, {'path': 'secret/key'})
@@ -75,6 +82,9 @@ def test_a_command_and_a_resource_reach_a_restricted_folder(tmp_path: Path, acce
         ({'target': 'notes.txt; secret/key:3-4'}, True),
         ({'options': {'paths': [1, {'path': 'secret/key'}]}}, True),
         ({'uri': 'file://{workspace}/secret%2Fkey'}, True),
+        ({'uri': 'file:///{workspace_url}/secret/key'}, True),
+        ({'uri': 'FILE://localhost/{workspace_url}/secret/key'}, True),
+        ({'target': 'secret\ud800/key'}, False),
         ({'command': 'cat secret/key', 'secret/key': 'x'}, False),
         ({'url': 'https://x.test/secret', 'count': 3}, False),
         ({'text': 'secret/' * 1_000}, False),
@@ -84,7 +94,8 @@ def test_an_unknown_call_reaches_a_restricted_folder_by_each_path_in_its_argumen
     tmp_path: Path, arguments: dict[str, JsonValue], reached: bool
 ) -> None:
     workspace = tmp_path.resolve()
-    filled: dict[str, JsonValue] = json.loads(json.dumps(arguments).replace('{workspace}', workspace.as_posix()))
+    text = json.dumps(arguments).replace('{workspace}', workspace.as_posix())
+    filled: dict[str, JsonValue] = json.loads(text.replace('{workspace_url}', workspace.as_posix().removeprefix('/')))
 
     found = RestrictedFolders(('secret',), workspace=workspace).find(UNKNOWN, filled)
 
