@@ -4,6 +4,7 @@ import pytest
 
 from ovid_core import InMemoryConversationStore
 from ovid_core.journal import RunStartedEntry
+from ovid_core.messages import AgentMessage, BinaryContent, TextContent, UserPromptPart
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import AgentRunRequest
 from ovid_core.server.errors import _DuplicateRequestError
@@ -168,6 +169,18 @@ async def test_branch_reports_the_workspace_tools_of_the_abandoned_path_and_the_
     ]
     assert listing.entries[1].preview == 'edit, todo'
     assert all(entry.on_path for entry in listing.entries)
+
+
+async def test_the_preview_of_a_prompt_with_an_image_shows_only_its_text() -> None:
+    store = InMemoryConversationStore()
+    runtime = build_tree_runtime(await build_registration(), store)
+    conversation_id = ConversationId.new()
+    content = (TextContent(content='Describe @a.png'), BinaryContent(data='eA==', media_type='image/png'))
+    await store.append(conversation_id, (AgentMessage(role='request', parts=(UserPromptPart(content=content),)),))
+
+    listing = await runtime.trees.get_tree('writer', conversation_id, CONTEXT)
+
+    assert [entry.preview for entry in listing.entries] == ['Describe @a.png']
 
 
 async def test_a_store_without_a_journal_reports_no_workspace_facts() -> None:

@@ -29,6 +29,14 @@ def get_user_content_text(content: str | tuple[UserContent, ...]) -> str:
     return '\n'.join(rows)
 
 
+def get_prompt_text(content: str | tuple[UserContent, ...]) -> str:
+    """Return only the text that the user wrote, without a placeholder for a file."""
+    if isinstance(content, str):
+        return content
+
+    return '\n'.join(item.content for item in content if isinstance(item, TextContent))
+
+
 def strip_file_data(value: JsonValue) -> JsonValue:
     """Replace each Pydantic AI file object in tool content with a placeholder that holds no file data."""
     if isinstance(value, list):

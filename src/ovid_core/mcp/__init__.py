@@ -1,5 +1,6 @@
 from ovid_core.mcp.capability import MCPServerCapability as MCPServerCapability
 from ovid_core.mcp.capability import create_mcp_capability as create_mcp_capability
+from ovid_core.mcp.errors import MCPServerUnavailableError as MCPServerUnavailableError
 from ovid_core.mcp.errors import MCPSignInRequiredError as MCPSignInRequiredError
 from ovid_core.mcp.models import MCPExposure as MCPExposure
 from ovid_core.mcp.models import MCPHTTPTransportConfig as MCPHTTPTransportConfig

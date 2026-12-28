@@ -347,7 +347,7 @@ Pending calls stay answerable after a branch away from them and back.
 
 `resolve_branch_target(tree, entry_id, mode)` returns the `BranchTarget` of a branch (`mode='branch'`) or a fork (`mode='fork'`):
 
-- For a branch, a request with a user prompt selects its parent. `draft` holds the text of its string prompt parts.
+- For a branch, a request with a user prompt selects its parent. `draft` holds the text of its prompt parts, and leaves out images and files. A prompt without text gives `None`.
 - For a fork, that request selects itself, and `pending_prompt` is `True`. A resume run with no prompt answers the request.
 - A response with tool calls selects its child request with the results of those calls. The child on the active path wins, otherwise the newest child.
 - Any other entry selects itself.

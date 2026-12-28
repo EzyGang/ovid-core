@@ -8,6 +8,7 @@ from pydantic import Field
 from ovid_core.errors import PersistenceError
 from ovid_core.identifiers import ConversationId, EntryId
 from ovid_core.journal import JournalToolCall
+from ovid_core.messages.media import get_prompt_text
 from ovid_core.messages.models import AgentMessage, RetryPromptPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from ovid_core.models import BaseModel
 
@@ -91,7 +92,7 @@ def resolve_branch_target(tree: ConversationTree, entry_id: EntryId, mode: Liter
     if prompts and mode == 'fork':
         return BranchTarget(leaf_id=entry.id, moved=True, pending_prompt=True)
     if prompts:
-        draft = '\n'.join(part.content for part in prompts if isinstance(part.content, str)) or None
+        draft = '\n'.join(text for part in prompts if (text := get_prompt_text(part.content))) or None
         return BranchTarget(leaf_id=entry.parent_id, draft=draft, moved=entry.parent_id != tree.leaf_id)
 
     leaf_id = _find_results_child(tree, entry)

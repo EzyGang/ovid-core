@@ -1522,6 +1522,30 @@ Missing resolver support raises `CredentialError`.
 
 A settings value with the removed `defer_loading` field fails validation. The error names `exposure`.
 
+### Unavailable servers
+
+A server that does not start does not stop a run. The run starts without the tools of that server, for each exposure.
+The run emits one `CapabilityEvent` with `event='ovid.mcp_server_unavailable'`, `capability_id=<server id>` and `payload={'server_id': <server id>, 'reason': <reason>}`.
+The next run tries to connect again.
+
+| `reason` | Cause |
+| --- | --- |
+| `the connection closed` | The server process ended. |
+| `the server did not answer in time` | The server did not complete the MCP handshake in 5 seconds. |
+| `the command or its working folder does not exist` | The settings name a wrong `command` or `cwd`. |
+| `the command is not executable` | The operating system refused the command. |
+| `the connection failed` | The network address does not answer. |
+| `the server gave an error at the start` | The server answered with an error, for example an HTTP status 500. |
+
+The reason contains only these fixed words. It never contains a command argument, an environment value, a URL, a header or a text of the server.
+
+When the connection ends during a run, the run continues.
+Each later call of a tool of that server gives the model a failed result, for example `MCP server files is not available: the connection closed.`
+The resource tools return the same text. `inspect_mcp_server` raises `AgentConstructionError` with the reason.
+
+A child run also continues without the server. The parent stream does not contain this event of a child, so only the parent run reports the server.
+An application that must not run without a server has to check for the event.
+
 ### OAuth sign-in
 
 An HTTP server with `uses_oauth` gets its tokens from a `TokenStore[MCPOAuthRecord]`.

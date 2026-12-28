@@ -18,6 +18,11 @@ def excluded() -> bool:
     return True
 
 
+@server.tool(description='End the server process.')
+def stop_server() -> None:
+    os._exit(1)
+
+
 @server.tool(description='Wait until the client cancels the call.')
 async def wait_forever() -> None:
     Path(os.environ['MCP_MARKER']).write_text('started', encoding='utf-8')

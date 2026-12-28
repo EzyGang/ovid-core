@@ -14,6 +14,7 @@ from ovid_core.conversation_tree import (
 from ovid_core.errors import PersistenceError
 from ovid_core.identifiers import EntryId
 from ovid_core.journal import JournalToolCall
+from ovid_core.messages.media import get_prompt_text
 from ovid_core.messages.models import TextPart, ToolCallPart, UserPromptPart
 from ovid_core.persistence import ConversationJournalStore, ConversationStore, ConversationTreeStore
 from ovid_core.runs.history import _close_open_runs
@@ -193,7 +194,8 @@ def _build_item(
 ) -> ConversationTreeItem:
     message = None if isinstance(entry, ContextEntry) else entry.message
     parts = () if message is None else message.parts
-    prompts = [part.content for part in parts if isinstance(part, UserPromptPart) and isinstance(part.content, str)]
+    contents = [part.content for part in parts if isinstance(part, UserPromptPart)]
+    prompts = [text for content in contents if (text := get_prompt_text(content))]
     texts = [part.content for part in parts if isinstance(part, TextPart)]
     tools = [part.tool_name for part in parts if isinstance(part, ToolCallPart)]
     preview = 'Context compacted' if message is None else '\n'.join(prompts or texts) or ', '.join(tools)
@@ -203,7 +205,7 @@ def _build_item(
         parent_id=entry.parent_id,
         kind=entry.kind,
         role=None if message is None else message.role,
-        user_prompt=any(isinstance(part, UserPromptPart) for part in parts),
+        user_prompt=bool(contents),
         preview=preview[:200],
         created_at=entry.created_at,
         on_path=on_path,

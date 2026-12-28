@@ -105,7 +105,8 @@ async def test_mcp_inspection_redacts_connection_failures() -> None:
         transport=MCPStdioTransportConfig(command='ovid-core-command-that-does-not-exist'),
     )
 
-    with pytest.raises(AgentConstructionError, match='MCP server inspection failed') as captured:
+    reason = 'the command or its working folder does not exist'
+    with pytest.raises(AgentConstructionError, match=f'^MCP server inspection failed: {reason}$') as captured:
         await inspect_mcp_server(config)
 
     assert 'ovid-core-command-that-does-not-exist' not in repr(captured.value)
