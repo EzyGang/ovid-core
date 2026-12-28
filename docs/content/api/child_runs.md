@@ -17,7 +17,7 @@ The capability is opt-in. Core adds no child run to an agent by itself.
 | `name` | The value of the `profile` argument of `task` |
 | `description` | The text that the instruction shows to the parent model |
 | `agent` | An `OvidAgent[Deps, str]` that the application builds with `AgentFactory` |
-| `limits` | The `AgentUsageLimits` of each child run of this profile |
+| `limits` | The `AgentUsageLimits` of each child run of this profile, 50 requests by default |
 | `timeout_seconds` | The time limit of one `task` call, 1,800 seconds by default. `None` sets no limit. |
 
 The child receives the deps of the parent run, so children and parent share the workspace.
@@ -157,7 +157,7 @@ Close the resources of the old build only after `wait_for_profiles` ends for its
 
 ```python
 await background.wait_for_profiles(old_capability.profiles)
-await old_workspace.aclose()
+await old_workspace.close()
 ```
 
 The next example creates the service and gives it to the server.
@@ -187,7 +187,7 @@ server = create_stdio_server(
 | `cancel_for_profiles(profiles, reason=...)` | Cancel every running or waiting child of these `ChildProfile` objects in all conversations, and return the count. The report and the event of each child contain `reason`. |
 | `wait_for_profiles(profiles)` | Wait until every child of these `ChildProfile` objects ended, also a child that waits for an approval. A cancellation of the wait does not cancel a child. |
 | `answer(parent_conversation_id, child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
-| `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits. The hub stays open. |
+| `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits. The hub stays open. The end of an `async with` block over the service calls it too. |
 
 `answer`, `cancel` and `collect` raise `BackgroundChildError` for a child of another conversation.
 `answer` and `collect` also raise it for an unknown child, and `cancel` returns `False`.

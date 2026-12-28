@@ -11,7 +11,7 @@ Import `CompactionCapability`, `CompactionResult`, and `SummaryAugmenter` from `
 
 | Field | Value |
 | --- | --- |
-| `id` | The capability ID. It is required. |
+| `id` | The capability ID. The default is `compaction`. |
 | `summarizer` | A `ModelRef` for the summary model, an `AgentSummarizer`, or `None` to use the model of the request. The default is `None`. |
 | `automatic` | `False` compacts only when the application calls `agent.compact`. The default is `True`. |
 | `trigger_ratio` | The fraction of the context window that starts a compaction. It is greater than 0 and at most 1. |
@@ -35,7 +35,6 @@ from ovid_core.compaction import CompactionCapability
 from ovid_core.routing import ModelRef
 
 compaction = CompactionCapability[None](
-    id='compaction',
     summarizer=ModelRef(name='fast'),
     trigger_ratio=0.8,
     keep_tokens=20_000,
@@ -105,7 +104,6 @@ summary_agent = await build_text_agent(
 )
 prepared = PreparedSummaries()
 compaction = CompactionCapability[None](
-    id='compaction',
     summarizer=AgentSummarizer(
         agent=summary_agent,
         build_prompt=build_prompt,

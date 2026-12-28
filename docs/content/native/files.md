@@ -99,6 +99,11 @@ The capability limits only the file tools.
 A shell tool or another tool of the same agent can still change files.
 The `read` tool can read each file that the user account can read, also outside the workspace root.
 
+`WorkspaceFileReadsCapability(only_workspace=True)` limits the `read` tool to the workspace.
+Use it when other people talk to the agent, for example over HTTP.
+A path outside the root gives an error, and also a symbolic link in the workspace that leads out of it.
+`SearchCapability` always stays in the workspace.
+
 ## Read and observe source
 
 ```python
@@ -482,7 +487,6 @@ use = collect_file_use(result.messages)
 print(use.read_paths, use.changed_paths, use.resource_urls)
 
 compaction = CompactionCapability(
-    id='compaction',
     trigger_ratio=0.8,
     summary_augmenters=(lambda messages: collect_file_use(messages).render(),),
 )

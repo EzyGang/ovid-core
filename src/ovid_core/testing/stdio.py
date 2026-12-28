@@ -72,7 +72,7 @@ class StdioClient:
         prompt: str | tuple[UserContent, ...] | None = None,
         *,
         conversation_id: ConversationId | None = None,
-        answers: dict[str, DeferredToolAnswer] | None = None,
+        answers: Mapping[str, DeferredToolAnswer] | None = None,
         resume: bool = False,
         continue_pending: bool = False,
     ) -> AgentRunResponse:
@@ -80,7 +80,7 @@ class StdioClient:
         run = AgentRunRequest(
             prompt=prompt,
             conversation_id=conversation_id,
-            answers=answers,
+            answers=None if answers is None else dict(answers),
             resume=resume,
             continue_pending=continue_pending,
         )

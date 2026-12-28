@@ -201,7 +201,9 @@ All transports use the same registered agent. A transport does not change the mo
 
 The default policy permits 50 requests. It also uses a 30-second tool timeout.
 
-The default policy has no run timeout, concurrency limit, tool retry, or output retry.
+The default policy has no run timeout and no concurrency limit.
+
+Each tool has two retries. The model can correct an invalid output one time.
 
 Change only the values that your application requires.
 

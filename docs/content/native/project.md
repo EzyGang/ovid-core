@@ -6,17 +6,16 @@ A coding agent works better when it knows the rules of the project and the state
 | Module | Contents |
 | --- | --- |
 | `ovid_native.discovery.instruction_files` | `load_instruction_files`, which finds files such as `AGENTS.md`, and `render_instruction_files`, which makes one text of them |
-| `ovid_native.discovery.git` | `read_git_facts` and `read_git_branch`, which are safe in a folder that nobody trusts |
+| `ovid_native.discovery.git` | `read_git_facts` and `read_git_branch`, which are safe in a folder that nobody trusts, and `render_git_facts`, which makes one text of the facts |
 
 ## Give both to an agent
 
 ```python
-from functools import partial
 from pathlib import Path
 
 from ovid_core.capabilities import InstructionSource, PerRunInstructions
 from ovid_core.runtime.context import RunContext
-from ovid_native.discovery.git import read_git_facts
+from ovid_native.discovery.git import read_git_facts, render_git_facts
 from ovid_native.discovery.instruction_files import (
     InstructionFilesRequest,
     load_instruction_files,
@@ -29,17 +28,10 @@ async def build_instructions(folder: Path) -> tuple[InstructionSource[None], ...
     for file in found.skipped:
         print(f'The agent does not know the rules in {file.path}: {file.reason}')
 
-    rules = render_instruction_files(found) or 'This project has no rules.'
-    return ('You are a coding agent.', rules, PerRunInstructions(partial(describe_repository, folder)))
+    async def describe_repository(_context: RunContext[None]) -> str:
+        return render_git_facts(await read_git_facts(folder, trusted=False))
 
-
-async def describe_repository(folder: Path, _context: RunContext[None]) -> str | None:
-    facts = await read_git_facts(folder, trusted=False)
-    if facts.root is None:
-        return None
-    if facts.status_withheld:
-        return f'Git branch: {facts.branch}. The changed files are not known.'
-    return '\n'.join(('Git status at the start of this run:', *facts.status))
+    return ('You are a coding agent.', render_instruction_files(found), PerRunInstructions(describe_repository))
 ```
 
 Pass the result as `AgentDefinition.instructions`.
@@ -117,6 +109,25 @@ Write your own function when you need another form.
 The function never raises an error for a Git failure. The fact that Git did not give is empty.
 
 `read_git_branch(folder)` returns only the branch name.
+
+## Render the Git facts
+
+`render_git_facts(facts)` returns one text for the model:
+
+```text
+Git repository root: /workspace
+Git branch: main
+Git status at the start of this run (porcelain v1):
+## main
+ M notes.txt
+Recent commits:
+1a2b3c4 Add the notes
+```
+
+It returns an empty text outside a repository.
+`max_status` limits the lines of the status, and its default is 20. The text tells how many lines are missing.
+When the status is withheld, the text tells the reason to the model.
+Use the arguments `status_title` and `withheld_text` to change the words.
 
 ## Git in a folder that nobody trusts
 

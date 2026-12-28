@@ -14,6 +14,7 @@ nav = [
   { "Getting started" = "getting-started.md" },
   { "Guides" = [
     { "Build an agent" = "guides/build-an-agent.md" },
+    { "Build a coding agent" = "guides/build-a-coding-agent.md" },
     { "Extend an agent" = "guides/extend-an-agent.md" },
     { "Control permissions" = "guides/control-permissions.md" },
     { "Read resources" = "guides/read-resources.md" },

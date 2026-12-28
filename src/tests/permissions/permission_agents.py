@@ -11,7 +11,6 @@ from ovid_core.hooks import BaseToolHook, Proceed, RequireApproval, ToolCall, To
 from ovid_core.messages import AgentMessage, ToolReturnPart
 from ovid_core.permissions import Grants, GrantStore, PermissionPolicy
 from ovid_core.persistence import InMemoryConversationStore
-from ovid_core.policy import AgentUsageLimits
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import DeferredRunResult
 from ovid_core.testing import ScriptedModel
@@ -114,7 +113,7 @@ def build_code_mode() -> ProviderCapability[None]:
 
 def build_child_capability(agent: OvidAgent[None, str]) -> ChildRunCapability[None]:
     store = InMemoryConversationStore()
-    profile = ChildProfile(name='worker', description='Works.', agent=agent, limits=AgentUsageLimits())
+    profile = ChildProfile(name='worker', description='Works.', agent=agent)
     return ChildRunCapability[None](profiles=(profile,), store_for=lambda _: store)
 
 

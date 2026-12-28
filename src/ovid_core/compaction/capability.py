@@ -16,6 +16,7 @@ class CompactionCapability[Deps](BaseCapability[Deps]):
     With `automatic=False`, only `OvidAgent.compact` compacts.
     """
 
+    id: str = 'compaction'
     summarizer: ModelRef | AgentSummarizer | None = None
     automatic: bool = True
     trigger_ratio: float | None = None

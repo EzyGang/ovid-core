@@ -15,7 +15,7 @@ from tests.documentation.doc_blocks import CodeBlock
 
 
 # Packages that an application installs for the examples, and modules that a page defines.
-NOT_INSTALLED = {'agent_store', 'local_server', 'logfire', 'opentelemetry'}
+NOT_INSTALLED = {'agent_store', 'coding_agent', 'local_server', 'logfire', 'opentelemetry'}
 
 
 @dataclass(frozen=True, slots=True)
