@@ -26,6 +26,7 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | ChatGPT Codex subscription authentication and models | `ovid_core.codex.*`, `ovid_core.adapters.pydantic_ai.codex` | [Codex subscription](codex.md) |
 | Native HTTP, SSE, stdio, and AG-UI servers | `ovid_core.server.*` | [Servers and transports](server.md) |
 | Pydantic AI and Starlette compatibility boundaries | `ovid_core.adapters.pydantic_ai.*`, `ovid_core.adapters.starlette.*` | [Pydantic AI adapters](adapters.md) |
+| Scripted model and store suites for tests | `ovid_core.testing` | [Test an agent](../guides/test-an-agent.md) |
 | Exception hierarchy | `ovid_core.errors`, domain error modules | [Errors](errors.md) |
 
 ## API conventions

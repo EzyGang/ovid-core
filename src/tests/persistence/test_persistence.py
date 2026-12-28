@@ -8,10 +8,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
 import tests.support.agent_consumer as consumer
-from ovid_core import ConversationHistoryStore, InMemoryConversationStore, MessageCodec, PersistenceError
+from ovid_core import InMemoryConversationStore, MessageCodec, PersistenceError
 from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, convert_message_to_pydantic
 from ovid_core.messages import AgentMessage
-from ovid_core.runtime import ConversationId
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.helpers import CONVERSATION_ID
@@ -55,31 +54,6 @@ def test_message_codec_rejects_invalid_payloads_safely() -> None:
 
         assert isinstance(error.value.__cause__, ValidationError)
         assert 'secret-value' not in str(error.value)
-
-
-@pytest.mark.asyncio
-async def test_in_memory_store_loads_snapshots_and_appends_ordered_batches() -> None:
-    store: ConversationHistoryStore = InMemoryConversationStore()
-    other_conversation_id = ConversationId.new()
-    first = convert_message_from_pydantic(
-        ModelRequest(parts=(PydanticUserPromptPart('first'),), conversation_id=str(CONVERSATION_ID))
-    )
-    second = convert_message_from_pydantic(
-        ModelRequest(parts=(PydanticUserPromptPart('second'),), conversation_id=str(CONVERSATION_ID))
-    )
-
-    assert await store.load(CONVERSATION_ID) == ()
-    await store.append(CONVERSATION_ID, ())
-    await store.append(CONVERSATION_ID, (first,))
-    snapshot = await store.load(CONVERSATION_ID)
-    await store.append(CONVERSATION_ID, (second,))
-
-    assert snapshot == (first,)
-    assert await store.load(CONVERSATION_ID) == (first, second)
-    assert await store.load(other_conversation_id) == ()
-
-    await store.commit(CONVERSATION_ID, (second,), (second,))
-    assert await store.load(CONVERSATION_ID) == (second,)
 
 
 async def respond_with_continuation(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:

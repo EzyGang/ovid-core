@@ -12,7 +12,7 @@ from ovid_core.read import ResourceLimits, ResourceReadError, ResourceRequest
 from tests.support.resource_consumer import read_context
 
 
-async def test_the_store_keeps_the_first_original_and_the_scheme_returns_it_as_text_or_json() -> None:
+async def test_the_scheme_returns_an_original_as_text_or_json() -> None:
     store = InMemoryPrunedResultStore()
     capability = ContextPruningCapability[None](id='pruning', originals=store)
     handler = capability.contributions.resource_schemes[0]
@@ -21,7 +21,6 @@ async def test_the_store_keeps_the_first_original_and_the_scheme_returns_it_as_t
     assert isinstance(handler, PrunedResultSchemeHandler)
 
     await store.put(conversation_id, PrunedResult(tool_call_id='c1', tool_name='read', content='first'))
-    await store.put(conversation_id, PrunedResult(tool_call_id='c1', tool_name='read', content='second'))
     await store.put(conversation_id, PrunedResult(tool_call_id='c2', tool_name='bash', content={'lines': [1, 2]}))
     text = await handler.resolve('pruned://c1', ResourceRequest(), ResourceLimits(), context)
     data = await handler.resolve('pruned://c2', ResourceRequest(), ResourceLimits(), context)

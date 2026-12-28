@@ -48,7 +48,7 @@ class ThreadStore(InMemoryConversationStore):
         self.committed.set()
 
 
-@pytest.mark.parametrize('stop', ['request-timeout', 'stdin-eof', 'client-cancel'])
+@pytest.mark.parametrize('stop', ['run-timeout', 'stdin-eof', 'client-cancel'])
 async def test_stdio_stored_outcome_matches_sent_error(stop: str) -> None:
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[DeltaToolCalls]:
         del messages, info
@@ -63,11 +63,11 @@ async def test_stdio_stored_outcome_matches_sent_error(stop: str) -> None:
         request=AgentRunRequest(prompt='Wait.', conversation_id=conversation_id),
     )
     steps: dict[str, tuple[StdioStep, ...]] = {
-        'request-timeout': (run, 'r1'),
+        'run-timeout': (run, 'r1'),
         'stdin-eof': (run, tool.started),
         'client-cancel': (run, tool.started, StdioCancelRequest(request_id='c', target_request_id='r1'), 'r1'),
     }
-    config = ServerConfig(request_timeout_seconds=0.3 if stop == 'request-timeout' else 60)
+    config = ServerConfig(run_timeout_seconds=0.3 if stop == 'run-timeout' else 60)
 
     frames = await open_stdio_session(await build_registration(stream, (tool,)), store, *steps[stop], config=config)
 
@@ -78,7 +78,7 @@ async def test_stdio_stored_outcome_matches_sent_error(stop: str) -> None:
     stored = get_shape(await store.load(conversation_id))
     assert stored[-1] == build_boundary(f'{_OUTCOMES[str(error["code"])]}: {error["message"]}')
     assert failed['message'] == error['message']
-    assert (error['code'], failed['persisted']) == ('timeout' if stop == 'request-timeout' else 'run_cancelled', True)
+    assert (error['code'], failed['persisted']) == ('timeout' if stop == 'run-timeout' else 'run_cancelled', True)
 
 
 async def test_commit_past_grace_keeps_conversation_busy_until_thread_write_ends() -> None:

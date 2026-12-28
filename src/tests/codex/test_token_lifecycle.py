@@ -11,24 +11,6 @@ from tests.support.helpers import build_codex_token_response, create_oauth_clien
 
 
 @pytest.mark.asyncio
-async def test_store_revisions_prevent_delete_recreate_aba() -> None:
-    store = MemoryCodexTokenStore()
-    initial = await store.load_snapshot()
-    tokens = make_codex_tokens()
-    assert await store.compare_and_swap(initial.revision, tokens)
-    saved = await store.load_snapshot()
-    await store.delete()
-    deleted = await store.load_snapshot()
-    assert deleted.tokens is None
-    assert deleted.revision > saved.revision
-    assert not await store.compare_and_swap(saved.revision, tokens)
-    assert await store.load_snapshot() == deleted
-    assert await store.compare_and_swap(deleted.revision, tokens)
-    assert not await store.compare_and_swap(initial.revision, tokens)
-    assert (await store.load_snapshot()).tokens == tokens
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize('change', ['replace', 'delete', 'expired'])
 async def test_late_refresh_honors_replacement_or_deletion(change: str) -> None:
     started = asyncio.Event()

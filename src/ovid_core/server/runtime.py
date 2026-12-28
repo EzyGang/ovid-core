@@ -174,7 +174,7 @@ class _AgentServerRuntime:
             )
 
         async with self._global_limit, self._agent_limits[agent_id]:
-            async with asyncio.timeout(self._get_timeout(registration)) as deadline:
+            async with asyncio.timeout(self._get_run_timeout(registration)) as deadline:
                 _, authorization = await self.check_authorization(agent_id, context)
                 conversation_id = conversation_id or ConversationId.new()
                 if operation is not None:
@@ -202,7 +202,7 @@ class _AgentServerRuntime:
         self, agent_id: str, context: RequestContext
     ) -> tuple[AgentRegistration[Any, Any], AuthorizationResult]:
         registration = self._get_registration(agent_id)
-        async with asyncio.timeout(self._get_timeout(registration)):
+        async with asyncio.timeout(self._config.request_timeout_seconds):
             authorization = await self._authorize(context, registration.id)
         if not authorization.allowed:
             raise _AuthorizationDeniedError
@@ -234,7 +234,7 @@ class _AgentServerRuntime:
 
         return registration
 
-    def _get_timeout(self, registration: AgentRegistration[Any, Any]) -> float | None:
-        timeouts = (registration.agent.diagnostics.policy.timeout_seconds, self._config.request_timeout_seconds)
+    def _get_run_timeout(self, registration: AgentRegistration[Any, Any]) -> float | None:
+        timeouts = (registration.agent.diagnostics.policy.timeout_seconds, self._config.run_timeout_seconds)
 
         return min((timeout for timeout in timeouts if timeout is not None), default=None)

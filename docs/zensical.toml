@@ -21,6 +21,7 @@ nav = [
     { "Run tools from code" = "guides/code-mode.md" },
     { "Embed and expose agents" = "guides/embed-agents.md" },
     { "Observe agents" = "guides/observability.md" },
+    { "Test an agent" = "guides/test-an-agent.md" },
   ] },
   { "Ovid Native" = [
     { "Overview" = "native/index.md" },

@@ -155,15 +155,14 @@ The server also returns HTTP 204 for these targets without changing another run:
 For every run, the shared runtime uses this sequence:
 
 1. The runtime validates the content type and body size.
-2. The runtime applies global and agent concurrency limits.
+2. The runtime applies global and agent concurrency limits, and starts the smaller of the server run timeout and the agent timeout.
 3. The runtime authorizes the agent ID.
 4. The runtime creates or accepts the conversation ID.
 5. The runtime loads normalized history from the optional store.
 6. The runtime constructs typed dependencies after authorization.
-7. The runtime selects the smaller server or agent timeout.
-8. The runtime streams the registered agent.
-9. The runtime stores new messages before emitting `run_completed`, or `run_deferred` for a paused run.
-10. The runtime emits the final `run_result` after `run_completed` or `run_deferred`.
+7. The runtime streams the registered agent.
+8. The runtime stores new messages before emitting `run_completed`, or `run_deferred` for a paused run.
+9. The runtime emits the final `run_result` after `run_completed` or `run_deferred`.
 
 Cancellation or failure before durable completion produces at most one `run_failed` event before `server_error`.
 The runtime does not emit `run_completed` or `run_deferred` for cancellation or failure before durable completion.

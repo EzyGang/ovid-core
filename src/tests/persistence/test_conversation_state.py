@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 import pytest
 
-from ovid_core import PersistenceConflictError, PersistenceError
 from ovid_core.capabilities import CapabilityContributions
 from ovid_core.conversation_state import (
     CONVERSATION_STATE_SERVICE_KEY,
@@ -12,49 +11,6 @@ from ovid_core.conversation_state import (
 from ovid_core.plugins import ServiceCapability
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.services import AgentServiceBinding, AgentServiceCompatibilityError, AgentServiceRef, AgentServices
-
-
-async def test_in_memory_state_round_trips_revisions_by_conversation_and_namespace() -> None:
-    store = InMemoryConversationStateStore()
-    conversation_id = ConversationId.new()
-    other_conversation = ConversationId.new()
-
-    assert await store.load(conversation_id, 'acme.notes') is None
-
-    first = await store.save(conversation_id, 'acme.notes', {'items': ['a']}, expected_revision=None)
-    second = await store.save(conversation_id, 'acme.notes', {'items': ['a', 'b']}, expected_revision=first)
-
-    assert second != first
-    assert await store.load(conversation_id, 'acme.notes') == ({'items': ['a', 'b']}, second)
-    assert await store.load(conversation_id, 'acme.other') is None
-    assert await store.load(other_conversation, 'acme.notes') is None
-
-
-async def test_in_memory_state_rejects_stale_and_missing_revisions() -> None:
-    store = InMemoryConversationStateStore()
-    conversation_id = ConversationId.new()
-
-    with pytest.raises(PersistenceConflictError, match='changed'):
-        await store.save(conversation_id, 'acme.notes', 1, expected_revision='missing')
-
-    first = await store.save(conversation_id, 'acme.notes', 1, expected_revision=None)
-    await store.save(conversation_id, 'acme.notes', 2, expected_revision=first)
-
-    with pytest.raises(PersistenceError, match='changed'):
-        await store.save(conversation_id, 'acme.notes', 3, expected_revision=first)
-    with pytest.raises(PersistenceConflictError, match='changed'):
-        await store.save(conversation_id, 'acme.notes', 3, expected_revision=None)
-
-
-async def test_in_memory_state_keeps_saved_value_apart_from_caller_objects() -> None:
-    store = InMemoryConversationStateStore()
-    conversation_id = ConversationId.new()
-    value: dict[str, list[str]] = {'items': ['a']}
-    revision = await store.save(conversation_id, 'acme.notes', value, expected_revision=None)
-
-    value['items'].append('b')
-
-    assert await store.load(conversation_id, 'acme.notes') == ({'items': ['a']}, revision)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

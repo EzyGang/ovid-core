@@ -14,16 +14,26 @@ Import from `ovid_core.server.models`.
 | `port` | `8000` | 1–65535 |
 | `max_body_bytes` | `1048576` | positive |
 | `request_timeout_seconds` | `60.0` | positive or `None` |
+| `run_timeout_seconds` | `None` | positive or `None` |
 | `max_concurrency` | `32` | positive |
 | `allowed_origins` | `()` | exact CORS origins |
 | `shutdown_grace_seconds` | `10` | positive |
 | `resume_restart_limit` | `3` | positive |
 | `session_hook_timeout_seconds` | `10.0` | positive |
 
-A run ends at the smaller of `request_timeout_seconds` and the `timeout_seconds` of the agent policy.
+`request_timeout_seconds` limits each of these steps:
+
+- The read of an HTTP request body.
+- The authorization of a request, which includes the authorization of a run.
+- A stdio command.
+
+With `None`, the server sets no deadline for them.
+
+`request_timeout_seconds` does not limit a run.
+A run ends at the smaller of `run_timeout_seconds` and the `timeout_seconds` of the agent policy.
 When one of the two values is `None`, the run uses the other value.
-When both values are `None`, the run has no deadline. The client can still cancel the run.
-A command and an HTTP request body use `request_timeout_seconds`. With `None`, the server sets no deadline for them.
+When both values are `None`, which is the default, the run has no deadline. The client can still cancel the run.
+Set one of them when a client can leave a run without supervision, because each run holds a slot of `max_concurrency`.
 
 `AgentRunRequest` contains these fields:
 
@@ -158,12 +168,12 @@ The stored outcome agrees with the error that the server sends for each stop tha
 
 | Stop | Error code | Boundary text |
 | --- | --- | --- |
-| `request_timeout_seconds` or agent policy `timeout_seconds` | `timeout` | `[Run ended: timeout: Request timed out]` |
+| `run_timeout_seconds` or agent policy `timeout_seconds` | `timeout` | `[Run ended: timeout: Request timed out]` |
 | Shutdown or stdin EOF | `run_cancelled` | `[Run ended: cancelled: Run cancelled]` |
 | Client cancellation request | `run_cancelled` | `[Run ended: cancelled: Run cancelled]` |
 | HTTP client disconnect | `run_cancelled`, not delivered | `[Run ended: cancelled: Run cancelled]` |
 
-For a request timeout, the partial also has `error_type='TimeoutError'`, the same value as the `run_failed` event.
+For a timeout, the partial also has `error_type='TimeoutError'`, the same value as the `run_failed` event.
 
 ### Journaled runs
 
@@ -484,13 +494,13 @@ A steer request has the same principal check as a cancellation request.
 
 Requests require `Content-Type: application/json`. Body size must not exceed `max_body_bytes`.
 
-The server applies `request_timeout_seconds`. It enables CORS only when `allowed_origins` is not empty.
+The server applies `request_timeout_seconds` to the body and the authorization. It enables CORS only when `allowed_origins` is not empty.
 
 The runtime applies global and agent concurrency limits. It authorizes the agent before history access or dependency construction.
 
 The runtime creates a conversation ID when necessary. It loads history and appends new messages through the optional store.
 
-The effective timeout is the smaller server or agent timeout.
+The effective timeout of a run is the smaller of `run_timeout_seconds` and the agent timeout.
 
 Native HTTP runs use an SSE stream.
 Native HTTP has no synchronous run endpoint.
