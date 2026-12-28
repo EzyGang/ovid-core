@@ -95,7 +95,7 @@ async def test_a_child_cancelled_during_the_parent_run_reaches_the_model_with_fo
         child_id = get_child_conversation_id(stdio.conversation_id, 'b1')
         stdio.send_prompt('r1')
         await child.stalled.wait()
-        await stdio.service.cancel(child_id)
+        await stdio.service.cancel(stdio.conversation_id, child_id)
         hold.set()
         await stdio.reply('r1', 'run_result')
 

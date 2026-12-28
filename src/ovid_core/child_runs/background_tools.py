@@ -92,7 +92,7 @@ class TaskCancelTool[Deps](_BackgroundTool[Deps, TaskIdArgs]):
 
     async def execute(self, context: ToolExecutionContext[Deps], arguments: TaskIdArgs) -> ToolResult:
         [record] = await self._load_records(context, (arguments.id,))
-        if await self.background.cancel(record.child_conversation_id):
+        if await self.background.cancel(context.run.conversation_id, record.child_conversation_id):
             return ToolResult(content=f'Cancelled background task {record.child_conversation_id}.')
 
         return ToolResult(content=format_status_line(record))

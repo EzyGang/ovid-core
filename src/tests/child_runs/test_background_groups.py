@@ -90,10 +90,10 @@ async def test_a_deferred_child_does_not_hold_the_reports_of_its_ended_siblings(
     await run_parent(agent, store, conversation_id)
     for _ in calls:
         await wait_for_event(events, 'child_run.deferred')
-    service.answer(first, approved=True)
-    service.answer(second, approved=True)
+    service.answer(conversation_id, first, approved=True)
+    service.answer(conversation_id, second, approved=True)
     await wait_for_event(events, 'child_run.report_queued')
-    service.answer(waiting, approved=True)
+    service.answer(conversation_id, waiting, approved=True)
     await wait_for_event(events, 'child_run.report_queued')
 
     joined, alone = [call.args[1] for call in report.await_args_list]

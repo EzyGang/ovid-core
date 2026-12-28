@@ -50,11 +50,7 @@ async def run_and_undo(factory: AgentFactory, definition: AgentDefinition[None, 
     finally:
         await hook.finish_run(conversation_id, run_id)
 
-    snapshots = {item.stage: item.snapshot_id for item in records}
-    if 'before' not in snapshots:
-        return
-
-    plan = await plan_undo(store, root=root, runs=((snapshots['before'], snapshots.get('after')),))
+    plan = await plan_undo(store, root=root, snapshots=records)
     if plan.snapshot_id is not None and not plan.conflicts:
         await store.restore(root, plan.snapshot_id, plan.paths)
 ```
@@ -69,13 +65,20 @@ The hook gives each snapshot to `record` as a `RunSnapshot` with these fields:
 - `stage` is `before` or `after`.
 - `snapshot_id` is the ID that the store returned.
 
-Ovid Core has no hook at the end of a run.
-Call `finish_run(conversation_id, run_id)` after each run, also after a failed or cancelled run.
-It takes the `after` snapshot when the run has a `before` snapshot.
+`SnapshotHook` is also a session hook. Give the same object to `AgentRegistration.session_hooks`:
+
+```python
+AgentRegistration(id='editor', description='Edit the project.', agent=agent, session_hooks=(hook,))
+```
+
+Then the server takes the `after` snapshot at the end of each run, also after a failed or cancelled run.
+This snapshot has no time limit, and the conversation accepts no other run before it is recorded.
+An agent without a server has no session. Call `finish_run(conversation_id, run_id)` after each of its runs.
+Only a run with a `before` snapshot gets an `after` snapshot.
 
 A failure of the `before` snapshot denies the tool call, so no change occurs without a snapshot.
-A failure of the `after` snapshot raises `SnapshotError` from `finish_run`.
-The application decides if this failure stops the run.
+A failure of the `after` snapshot raises `SnapshotError` from `finish_run`, and the application decides if it stops the run.
+In a server, the session hook runner logs this failure.
 Without an available store, the runs continue without snapshots.
 
 `can_change_files(call)` contains the rule for the tool calls:
@@ -88,12 +91,15 @@ Without an available store, the runs continue without snapshots.
 
 ## Plan an undo
 
-`plan_undo(store, root=..., runs=...)` changes no files.
-Each item of `runs` is the `before` snapshot ID and the last `after` snapshot ID of one run, or `None` without an `after` snapshot.
-Give the runs in start order.
+`plan_undo(store, root=..., snapshots=...)` changes no files.
+Give it the `RunSnapshot` records of the runs to undo, in the order in which the hook recorded them.
+First ask `hook.has_unfinished_run(conversation_id)`, and refuse the undo when it returns `True`.
+The `after` snapshot is not recorded then, so the plan cannot find the conflicts.
+The function finds the first and the last snapshot of each run.
+To undo the last run only, pass the records with its `run_id`.
 The result has these fields:
 
-- `snapshot_id` is the `before` snapshot of the first run. It is `None` when `runs` is empty.
+- `snapshot_id` is the first snapshot of the first run. It is `None` when `snapshots` is empty.
 - `paths` contains the paths that the runs changed. A file that the user changed between two runs is not in `paths`.
 - `conflicts` contains each of these paths that changed after the last run.
 

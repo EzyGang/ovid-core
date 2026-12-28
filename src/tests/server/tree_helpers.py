@@ -18,9 +18,9 @@ async def allow_all(_: RequestContext, __: str) -> AuthorizationResult:
 
 
 def build_tree_runtime(
-    registration: AgentRegistration[Any, Any], store: ConversationStore | None
+    registration: AgentRegistration[Any, Any], store: ConversationStore | None, *, config: ServerConfig = ServerConfig()
 ) -> _AgentServerRuntime:
-    return _AgentServerRuntime(agents=(registration,), authorize=allow_all, config=ServerConfig(), store=store)
+    return _AgentServerRuntime(agents=(registration,), authorize=allow_all, config=config, store=store)
 
 
 async def run(runtime: _AgentServerRuntime, request: AgentRunRequest) -> None:

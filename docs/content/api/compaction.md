@@ -16,7 +16,7 @@ Import `CompactionCapability`, `CompactionResult`, and `SummaryAugmenter` from `
 | `automatic` | `False` compacts only when the application calls `agent.compact`. The default is `True`. |
 | `trigger_ratio` | The fraction of the context window that starts a compaction. It is greater than 0 and at most 1. |
 | `trigger_tokens` | The estimated number of history tokens that starts a compaction. It is positive. |
-| `context_window` | The context window in tokens, for `trigger_ratio` and for an `AgentSummarizer`. `None` uses the window that the model catalog gives for the request model. |
+| `context_window` | The context window in tokens, for `trigger_ratio` and for an `AgentSummarizer`. `None` uses the `context_window` of the `ModelHandle` of the agent, and then the window that the model catalog gives. A fallback route uses the smallest window of its candidates. |
 | `keep_tokens` | The minimum number of recent message tokens that the compaction keeps. |
 | `keep_messages` | The number of recent messages that the compaction keeps. |
 | `summary_prompt` | The prompt template for the summary. It must contain `{messages}`. `None` uses the harness prompt. |
@@ -59,15 +59,20 @@ For example, an application can list the files that the replaced messages read o
 
 ### Agent summarizer
 
-`AgentSummarizer` writes the summary with an agent and a prompt of the application.
+`AgentSummarizer` writes the summary with an agent of the application.
 Use it when the application must control the prompt text, the output limit, the retries, or the observability of the summary.
+[`build_text_agent`](agents.md#agent-for-one-small-task) builds such an agent.
 
 | Field | Value |
 | --- | --- |
 | `agent` | A `SummaryAgent`, for example an `OvidAgent[None, str]`. Its model settings limit the output of the summary. |
-| `build_prompt` | A function that returns the prompt for a `SummaryRequest`. |
+| `build_prompt` | A function that returns the prompt for a `SummaryRequest`. The default is `build_summary_prompt`. |
 | `keep_recent_tokens` | The estimated number of recent tokens that the compaction keeps. |
 | `prepared` | A `PreparedSummaries` object to write summaries in the background, or `None`. The default is `None`. |
+
+`build_summary_prompt` asks for a summary with fixed sections, such as the goal, the progress, the decisions, and the next steps.
+It gives the previous summary to the model, so the model updates it.
+`SUMMARY_INSTRUCTIONS` is the fixed part of this prompt.
 
 `SummaryRequest` has these fields:
 
@@ -78,22 +83,26 @@ Use it when the application must control the prompt text, the output limit, the 
 `serialize_conversation(messages)` returns the messages as text for the prompt.
 A placeholder with the media type replaces each image and each other file, so the prompt contains no file data.
 The text keeps the first 2,000 characters of each tool result, and it leaves out the thinking of the model.
+Use it in a `build_prompt` function of your own.
 
 ```python
 from ovid_core.compaction import (
+    SUMMARY_INSTRUCTIONS,
     AgentSummarizer,
     CompactionCapability,
     PreparedSummaries,
     SummaryRequest,
-    serialize_conversation,
+    build_summary_prompt,
 )
 
 
 def build_prompt(request: SummaryRequest) -> str:
-    previous = f'Previous summary:\n{request.previous}\n\n' if request.previous else ''
-    return f'{previous}{serialize_conversation(request.messages)}\n\nSummarize the conversation.'
+    return f'{build_summary_prompt(request)}\n\nWrite the summary in English.'
 
 
+summary_agent = await build_text_agent(
+    'summary', model=summary_model, instructions=SUMMARY_INSTRUCTIONS, model_factory=model_factory
+)
 prepared = PreparedSummaries()
 compaction = CompactionCapability[None](
     id='compaction',

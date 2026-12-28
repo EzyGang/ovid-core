@@ -82,9 +82,18 @@ class AuthorizationCallback(Protocol):
     async def __call__(self, context: RequestContext, resource_id: str, /) -> AuthorizationResult: ...
 
 
+async def allow_parent_process(context: RequestContext, _resource_id: str, /) -> AuthorizationResult:
+    """Allow each request that reaches a stdio server, and refuse each request of another transport.
+
+    The operating system already decides who can start the server and write to its stdin, so nothing else is checked.
+    Do not use this callback when the parent process forwards requests of other users.
+    """
+    return AuthorizationResult(allowed=context.method == 'STDIO', principal='parent-process')
+
+
 class DependenciesFactory[Deps](Protocol):
     @abstractmethod
-    async def __call__(self, context: RequestContext, authorization: AuthorizationResult) -> Deps: ...
+    async def __call__(self, context: RequestContext, authorization: AuthorizationResult, /) -> Deps: ...
 
 
 class CommandHandler(Protocol):
@@ -118,12 +127,18 @@ class AgentRegistration[Deps, Output]:
     id: str
     description: str
     agent: OvidAgent[Deps, Output]
-    dependencies: DependenciesFactory[Deps]
+    dependencies: DependenciesFactory[Deps] | None = None
+    """Without a factory, each run gets `None`. An agent with another `deps_type` needs a factory."""
     session_hooks: tuple[BaseSessionHook, ...] = ()
     session_services: AgentServices = AgentServices()
 
     def __post_init__(self) -> None:
         _validate_registration('agent', self.id, self.description)
+        if self.dependencies is None and self.agent.deps_type not in (None, type(None)):
+            raise ValueError(f'agent {self.id!r} needs a dependencies factory')
+
+    async def build_dependencies(self, context: RequestContext, authorization: AuthorizationResult) -> Deps | None:
+        return None if self.dependencies is None else await self.dependencies(context, authorization)
 
 
 @dataclass(frozen=True, slots=True)

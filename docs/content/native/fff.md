@@ -100,6 +100,34 @@ Continue from `next_offset` when the result supplies it.
 Result order carries the FFF ranking.
 `exact_match` identifies an exact path match without exposing unstable scoring details.
 
+## Complete a path that the user types
+
+`complete_path(provider, text, limit=20)` finds the files and folders for a text in an input field, for example after `@`:
+
+```python
+from ovid_native.fff import complete_path
+
+
+completion = await complete_path(workspace.fff, 'src/', limit=20)
+for match in completion.matches:
+    print(match.path, match.kind)
+if not completion.matches and not completion.index_complete:
+    print('The index is not ready. Try again.')
+```
+
+The function uses these rules:
+
+- A text finds files and folders with a similar path, in the FFF ranking.
+- A text that ends with `/` finds the folder with this name and all paths below it. A relative folder name matches at each depth, so `app/` also finds `src/app/`.
+- A path that is equal to the text is not a match, because the user already typed it.
+- FFF cannot search for a text without a letter or a digit, or for a folder name with a space. The result then has no matches and does not raise an error.
+
+`index_complete` is `False` while FFF still reads the workspace.
+A later call can then find more paths.
+
+The function needs a workspace session with the FFF operation.
+It does not need `FffCapability`.
+
 ## Search indexed content
 
 ```python

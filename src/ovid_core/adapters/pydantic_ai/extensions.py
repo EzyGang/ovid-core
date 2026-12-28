@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.toolsets import AbstractToolset
@@ -11,7 +12,7 @@ from ovid_core.adapters.pydantic_ai.tools import PydanticAICapabilityAdapter, Py
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.policy import AgentRetryPolicy
 from ovid_core.redaction import SecretRedactor
-from ovid_core.tools.base import BaseToolset
+from ovid_core.tools.base import BaseTool, BaseToolset
 from ovid_core.tools.models import ToolApproval
 
 
@@ -25,12 +26,15 @@ def adapt_agent_extensions[Deps](
     capabilities: Sequence[BaseCapability[Deps]],
     toolsets: Sequence[BaseToolset[Deps]],
     *,
+    tools: Sequence[BaseTool[Deps, Any, Any]] = (),
     tool_approval: ToolApproval | None = None,
     retries: AgentRetryPolicy = AgentRetryPolicy(),
     redactor: SecretRedactor = SecretRedactor(),
+    context_window: int | None = None,
 ) -> PydanticAIExtensions[Deps]:
-    validate_extension_ids(capabilities, toolsets)
-    adapted_capabilities = tuple(_adapt_capability(capability, redactor) for capability in capabilities)
+    """`context_window` is the window of the resolved model, also when the model itself does not know it."""
+    validate_extension_ids(capabilities, toolsets, tools)
+    adapted_capabilities = tuple(_adapt_capability(capability, redactor, context_window) for capability in capabilities)
     adapted_toolsets = [
         PydanticAIToolsetAdapter(
             source=source,
@@ -45,7 +49,7 @@ def adapt_agent_extensions[Deps](
     ]
     adapted_toolsets.extend(
         PydanticAIToolsetAdapter(source=source, tool_approval=tool_approval, retries=retries, redactor=redactor)
-        for source in toolsets
+        for source in (*((_StaticToolset(id='agent_definition', tools=tools),) if tools else ()), *toolsets)
     )
     combined = _combine_toolsets(tuple(adapted_toolsets))
 
@@ -55,8 +59,10 @@ def adapt_agent_extensions[Deps](
     )
 
 
-def _adapt_capability[Deps](capability: BaseCapability[Deps], redactor: SecretRedactor) -> AbstractCapability[Deps]:
-    integration = adapt_integration_capability(capability, redactor=redactor)
+def _adapt_capability[Deps](
+    capability: BaseCapability[Deps], redactor: SecretRedactor, context_window: int | None
+) -> AbstractCapability[Deps]:
+    integration = adapt_integration_capability(capability, redactor=redactor, context_window=context_window)
     if integration is not None:
         return integration
 

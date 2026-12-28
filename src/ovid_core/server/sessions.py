@@ -2,9 +2,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ovid_core.messages.models import AgentMessage
-from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.contracts import AgentRegistration
-from ovid_core.sessions.hooks import ForkDecision, ForkRequest, SessionContext
+from ovid_core.sessions.hooks import ForkDecision, ForkRequest, RunEnd, SessionContext
 from ovid_core.sessions.runner import SessionHookRunner
 
 
@@ -21,14 +21,30 @@ class _ServerSessions:
         registration: AgentRegistration[Any, Any],
         conversation_id: ConversationId,
         messages: tuple[AgentMessage, ...],
+        *,
+        lost_runs: tuple[RunId, ...],
     ) -> None:
         key = (registration.id, conversation_id)
-        if not registration.session_hooks or key in self._started:
-            return
+        if registration.session_hooks and key not in self._started:
+            context = self._build_context(registration, conversation_id, messages)
+            self._started[key] = context
+            await self._build_runner(registration).handle_session_start(context)
+        for run_id in lost_runs:
+            await self.handle_run_end(registration, conversation_id, RunEnd(run_id=run_id, outcome='lost'))
 
-        context = self._build_context(registration, conversation_id, messages)
-        self._started[key] = context
-        await self._build_runner(registration).handle_session_start(context)
+    async def handle_run_end(
+        self,
+        registration: AgentRegistration[Any, Any],
+        conversation_id: ConversationId,
+        end: RunEnd,
+        *,
+        messages: tuple[AgentMessage, ...] = (),
+    ) -> None:
+        """`messages` is the history for a session that did not start in this process."""
+        context = self._started.get((registration.id, conversation_id)) or self._build_context(
+            registration, conversation_id, messages
+        )
+        await self._build_runner(registration).handle_run_end(context, end)
 
     async def fork[Result](
         self,

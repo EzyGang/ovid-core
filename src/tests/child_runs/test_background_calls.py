@@ -56,7 +56,8 @@ async def _run_child(child: StepModel, tool: SafeTool | DangerTool) -> list[tupl
         async for event in events:
             assert isinstance(event, CapabilityEvent)
             if event.event == 'child_run.deferred':
-                service.answer(get_child_conversation_id(conversation_id, 'b1'), approved=True)
+                child_id = get_child_conversation_id(conversation_id, 'b1')
+                service.answer(conversation_id, child_id, approved=True)
             elif event.event in ('child_run.progress', 'child_run.finished'):
                 received.append((event.event, event.payload['recent_calls']))
             if event.event == 'child_run.finished':

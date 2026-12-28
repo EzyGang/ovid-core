@@ -3,6 +3,7 @@ from hashlib import sha256
 from typing import Literal
 
 from ovid_core.capabilities.base import BaseCapability, CapabilityContributions, CapabilityModelSettings
+from ovid_core.routing.models import PromptCacheSupport
 from ovid_core.runtime.context import RunContext
 
 
@@ -51,3 +52,19 @@ class OpenAIPromptCacheKeyCapability[Deps](BaseCapability[Deps]):
     contributions: CapabilityContributions[Deps] = field(
         default=CapabilityContributions(model_settings=_build_cache_key_settings), init=False, repr=False
     )
+
+
+def create_prompt_cache_capability[Deps](
+    support: PromptCacheSupport | None, *, ttl: PromptCacheTTL = '5m'
+) -> AnthropicPromptCacheCapability[Deps] | OpenAIPromptCacheKeyCapability[Deps] | None:
+    """Return the prompt cache for `AgentBuildContext.prompt_cache`, or `None` for a model without support.
+
+    OpenAI selects the lifetime itself, so `ttl` applies only to Claude models.
+    Nobody tested the result for a gateway or a reseller, for example OpenRouter or Bedrock, with a real account.
+    """
+    if support is None:
+        return None
+    if support == 'openai':
+        return OpenAIPromptCacheKeyCapability[Deps]()
+
+    return AnthropicPromptCacheCapability[Deps](route=support, ttl=ttl)

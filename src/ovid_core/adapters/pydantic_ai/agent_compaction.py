@@ -24,10 +24,13 @@ logger = logging.getLogger(__name__)
 class AgentCompactionAdapter[Deps](AbstractCapability[Deps]):
     """Compact a history with the summary agent of the application, in a run and outside a run."""
 
-    def __init__(self, source: CompactionCapability[Deps], summarizer: AgentSummarizer) -> None:
+    def __init__(
+        self, source: CompactionCapability[Deps], summarizer: AgentSummarizer, context_window: int | None
+    ) -> None:
         self.id, self.description, self.defer_loading = source.id, source.description, source.defer_loading
         self._settings = source
         self._summarizer = summarizer
+        self._context_window = context_window
 
     async def prepare_model_request(
         self, ctx: RunContext[Deps], request_context: ModelRequestContext
@@ -37,7 +40,7 @@ class AgentCompactionAdapter[Deps](AbstractCapability[Deps]):
 
         messages = tuple(convert_message_from_pydantic(message) for message in request_context.messages)
         tokens = estimate_context_tokens(messages)
-        window = resolve_window(self._settings.context_window, request_context.model)
+        window = resolve_window(self._context_window, request_context.model)
         limit = self._settings.trigger_tokens or int(window * (self._settings.trigger_ratio or 1))
         prepared = self._summarizer.prepared
         if tokens > limit:
@@ -58,7 +61,7 @@ class AgentCompactionAdapter[Deps](AbstractCapability[Deps]):
 
         messages = tuple(convert_message_from_pydantic(message) for message in request.messages)
         await ctx.emit(CompactionStartedEvent(messages=len(messages), tokens=estimate_context_tokens(messages)))
-        window = resolve_window(self._settings.context_window, request.conversation_request.model)
+        window = resolve_window(self._context_window, request.conversation_request.model)
         result = await self._use_prepared_summary(ConversationId.model_validate(ctx.conversation_id), messages)
         if result is None:
             result = await self._write_summary_in_run(messages, window=window, instructions=request.focus)

@@ -10,6 +10,7 @@ from ovid_core.capabilities.deferred import DeferredToolAnswerCapability as Defe
 from ovid_core.capabilities.deferred import DeferredToolAnswerer as DeferredToolAnswerer
 from ovid_core.capabilities.history import HistoryProcessorCapability as HistoryProcessorCapability
 from ovid_core.capabilities.history import MessageHistoryProcessor as MessageHistoryProcessor
+from ovid_core.capabilities.instructions import PerRunInstructions as PerRunInstructions
 from ovid_core.capabilities.integrations import (
     AnthropicCompactionCapabilityConfig as AnthropicCompactionCapabilityConfig,
 )
@@ -24,7 +25,12 @@ from ovid_core.capabilities.integrations import ToolSearchCapabilityConfig as To
 from ovid_core.capabilities.integrations import WebFetchCapabilityConfig as WebFetchCapabilityConfig
 from ovid_core.capabilities.integrations import WebSearchCapabilityConfig as WebSearchCapabilityConfig
 from ovid_core.capabilities.integrations import XSearchCapabilityConfig as XSearchCapabilityConfig
+from ovid_core.capabilities.integrations import create_native_compaction_config as create_native_compaction_config
 from ovid_core.capabilities.output_limits import OutputLimitBand as OutputLimitBand
 from ovid_core.capabilities.output_limits import ToolOutputLimitsCapability as ToolOutputLimitsCapability
 from ovid_core.capabilities.prompt_cache import AnthropicPromptCacheCapability as AnthropicPromptCacheCapability
 from ovid_core.capabilities.prompt_cache import OpenAIPromptCacheKeyCapability as OpenAIPromptCacheKeyCapability
+from ovid_core.capabilities.prompt_cache import create_prompt_cache_capability as create_prompt_cache_capability
+from ovid_core.capabilities.questions import AskUserArguments as AskUserArguments
+from ovid_core.capabilities.questions import AskUserCapability as AskUserCapability
+from ovid_core.capabilities.questions import AskUserTool as AskUserTool

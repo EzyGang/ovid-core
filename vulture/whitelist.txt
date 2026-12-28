@@ -254,3 +254,13 @@ _.listens_to
 _.on_event
 _.redact_cut
 _.redact_file
+elapsed_seconds
+_.validate_one_target
+_.initialize
+_.wait_for_event
+_.from_environment
+_.mount_read_tool
+_.get_current_build
+build_text_agent
+question
+allow_free_text

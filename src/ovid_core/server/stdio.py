@@ -1,6 +1,7 @@
 import asyncio
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from typing import Any
 
 from ovid_core.persistence import ConversationStore, ConversationTreeStore
@@ -17,6 +18,9 @@ from ovid_core.server.stdio_connection import _StdioConnection, _StdioWrite
 
 
 type _StdioRead = Callable[[int], Awaitable[bytes]]
+
+# `ovid_core.testing` sets this in the task of a server that runs in the process of its test.
+_STREAMS: ContextVar[tuple[_StdioRead, _StdioWrite] | None] = ContextVar('_STREAMS', default=None)
 
 
 class StdioAgentServer:
@@ -48,7 +52,8 @@ class StdioAgentServer:
             source.bind_report(self._runtime.runs.follow_up_conversation)
 
     async def run(self) -> None:
-        await self._serve(reader=_read_stdin, writer=_write_stdout)
+        reader, writer = _STREAMS.get() or (_read_stdin, _write_stdout)
+        await self._serve(reader=reader, writer=writer)
 
     async def _serve(self, *, reader: _StdioRead, writer: _StdioWrite) -> None:
         async with (

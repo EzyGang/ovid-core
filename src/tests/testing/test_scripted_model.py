@@ -88,6 +88,22 @@ async def test_a_request_without_a_step_names_the_request() -> None:
         await (await _build_agent(model, str)).run('Start.', deps=AgentDependencies(prefix='p'))
 
 
+async def test_each_model_id_can_have_its_own_script_and_records() -> None:
+    child = ScriptedModel('Child.')
+    main = ScriptedModel('Main.', 'Again.', models={'child': child})
+    models = {name: ModelConfig(provider='test', model='scripted') for name in ('main', 'child')}
+    factory = AgentFactory(config=OvidConfig(models=models), model_factory=main)
+    outputs = []
+    for name in ('main', 'child', 'main'):
+        agent = await factory.build(
+            AgentDefinition(model=ModelRef(name=name), deps_type=type(None), output_type=str, instructions=(name,))
+        )
+        outputs.append((await agent.run('Start.', deps=None)).output)
+
+    assert outputs == ['Main.', 'Child.', 'Again.']
+    assert (child.instructions, main.instructions) == (['child'], ['main', 'main'])
+
+
 async def test_a_call_of_the_output_tool_gives_a_structured_output() -> None:
     class Answer(BaseModel):
         value: int

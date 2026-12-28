@@ -416,112 +416,47 @@ The store implements `ConversationTreeStore`, `DeferredToolRequestStore`, and `C
 
 Use this store for tests and temporary applications. It has no durability or external concurrency control.
 
+## `ConversationLog`
+
+`ConversationLog` contains the store rules of this page, so a store only has to keep records.
+It builds the state of one conversation from the stored records, in the order in which the store added them:
+
+```python
+log = ConversationLog(conversation_id, [decode_record(payload) for payload in payloads])
+```
+
+These members give the state:
+
+| Member | Value |
+| --- | --- |
+| `history` | The messages that `load` returns |
+| `tree` | The `ConversationTree` with the active leaf |
+| `pending` | The `DeferredToolRequests` at the active leaf, or `None` |
+| `build_journal()` | The `ConversationJournal` with the runs, the tool calls and `on_path` of each run |
+
+These methods do one operation of a store.
+Each method changes the state of the log and returns the new records:
+
+| Method | Operation of the store |
+| --- | --- |
+| `append_messages(messages)` | `append` |
+| `commit(messages, history)` | `commit` |
+| `append_entries(entries)` | `append_entries` |
+| `set_pending(requests)` | `save_deferred_requests`, or `clear_deferred_requests` with `None` |
+| `move_leaf(leaf_id)` | `move_leaf` |
+| `fork(entry_id, new_conversation_id=...)` | `fork`. The records belong to the new conversation, and this log does not change. |
+
+Store all records of one call in one transaction.
+When the write fails, drop the log and build it again from the stored records.
+
+`ConversationRecord` is the union of the record types. `kind` tells them apart.
+`encode_record(record)` returns UTF-8 JSON bytes. `decode_record(payload)` returns the record, and raises `PersistenceError` for a payload that is not valid.
+
 ## Durable implementation pattern
 
 This example is a complete store on SQLite. Copy it, and change it for your database.
-The store keeps one append-only table of records, and builds the state of a conversation from its records.
+The store keeps one append-only table of records, and builds a `ConversationLog` from the records of a conversation.
 Each call of the store is one transaction, so it stores all of its records or none.
-
-### Records and state
-
-The entries of the tree are `MessageEntry` and `ContextEntry`. Three more records keep the leaf, the pending calls and the journal:
-
-```python title="agent_store.py"
-from typing import Annotated, Literal
-
-from pydantic import Field, TypeAdapter
-
-from ovid_core.journal import JournalEntry, RunStartedEntry
-from ovid_core.messages import AgentMessage
-from ovid_core.models import BaseModel
-from ovid_core.persistence import ContextEntry, ConversationTree, ForkOrigin, MessageEntry
-from ovid_core.runtime import ConversationId, EntryId, RunId
-from ovid_core.tools import DeferredToolRequests
-
-
-class LeafRecord(BaseModel):
-    kind: Literal['leaf'] = 'leaf'
-    leaf_id: EntryId | None
-    origin: ForkOrigin | None = None
-
-
-class PendingRecord(BaseModel):
-    kind: Literal['pending'] = 'pending'
-    requests: DeferredToolRequests | None
-
-
-class JournalRecord(BaseModel):
-    kind: Literal['journal'] = 'journal'
-    entry: JournalEntry
-
-
-type StoreRecord = Annotated[
-    MessageEntry | ContextEntry | LeafRecord | PendingRecord | JournalRecord, Field(discriminator='kind')
-]
-
-RECORD = TypeAdapter[StoreRecord](StoreRecord)
-```
-
-`ConversationState` applies the records in their order.
-`added` holds the records of the present call:
-
-```python title="agent_store.py"
-from datetime import UTC, datetime
-
-
-class ConversationState:
-    def __init__(self, conversation_id: ConversationId, stored: list[StoreRecord]) -> None:
-        self.conversation_id = conversation_id
-        self.entries: list[MessageEntry | ContextEntry] = []
-        self.leaf_id: EntryId | None = None
-        self.origin: ForkOrigin | None = None
-        self.pending: dict[EntryId | None, DeferredToolRequests | None] = {}
-        self.journal: list[JournalEntry] = []
-        self.anchors: dict[RunId, EntryId | None] = {}
-        self._started_run: RunId | None = None
-        self.added: list[StoreRecord] = []
-        for record in stored:
-            self._apply(record)
-
-    @property
-    def tree(self) -> ConversationTree:
-        return ConversationTree(
-            conversation_id=self.conversation_id,
-            leaf_id=self.leaf_id,
-            entries=tuple(self.entries),
-            origin=self.origin,
-        )
-
-    def add(self, record: StoreRecord) -> None:
-        self._apply(record)
-        self.added.append(record)
-
-    def add_messages(self, messages: tuple[AgentMessage, ...]) -> None:
-        for message in messages:
-            now = datetime.now(UTC)
-            self.add(MessageEntry(id=EntryId.new(), parent_id=self.leaf_id, created_at=now, message=message))
-
-    def _apply(self, record: StoreRecord) -> None:
-        match record:
-            case MessageEntry() | ContextEntry():
-                self.entries.append(record)
-                # A new child of a leaf with pending calls keeps these calls pending.
-                self.pending[record.id] = self.pending.get(self.leaf_id)
-                self.leaf_id = record.id
-                if self._started_run is not None:
-                    self.anchors[self._started_run], self._started_run = record.id, None
-            case LeafRecord():
-                self.leaf_id, self.origin = record.leaf_id, record.origin or self.origin
-            case PendingRecord():
-                self.pending[self.leaf_id] = record.requests
-            case JournalRecord():
-                self.journal.append(record.entry)
-                if isinstance(record.entry, RunStartedEntry):
-                    self.anchors[record.entry.run_id] = self.leaf_id
-                    self._started_run = record.entry.run_id
-```
-
-`anchors` maps each run to its first entry. A run is on the active path when this entry is on the path.
 
 ### Messages and compaction
 
@@ -535,6 +470,11 @@ from contextlib import closing
 from pathlib import Path
 
 from ovid_core.errors import PersistenceError
+from ovid_core.messages import AgentMessage
+from ovid_core.persistence import ConversationLog, ConversationRecord, decode_record, encode_record
+from ovid_core.runtime import ConversationId
+
+type Change = Callable[[ConversationLog], tuple[ConversationRecord, ...]]
 
 
 class SqliteHistoryStore:
@@ -542,12 +482,10 @@ class SqliteHistoryStore:
         self._path = path
 
     async def load(self, conversation_id: ConversationId) -> tuple[AgentMessage, ...]:
-        tree = (await self._read(conversation_id)).tree
-
-        return tree.get_history(tree.leaf_id)
+        return (await self._read(conversation_id)).history
 
     async def append(self, conversation_id: ConversationId, messages: tuple[AgentMessage, ...]) -> None:
-        await self._write(conversation_id, lambda state: state.add_messages(messages))
+        await self._write(conversation_id, lambda log: log.append_messages(messages))
 
     async def commit(
         self,
@@ -555,29 +493,18 @@ class SqliteHistoryStore:
         messages: tuple[AgentMessage, ...],
         history: tuple[AgentMessage, ...],
     ) -> None:
-        def change(state: ConversationState) -> None:
-            state.add_messages(messages)
-            tree = state.tree
-            if tree.get_history(tree.leaf_id) != history:
-                now = datetime.now(UTC)
-                state.add(ContextEntry(id=EntryId.new(), parent_id=tree.leaf_id, created_at=now, history=history))
+        await self._write(conversation_id, lambda log: log.commit(messages, history))
 
-        await self._write(conversation_id, change)
+    async def _read(self, conversation_id: ConversationId) -> ConversationLog:
+        return await self._write(conversation_id, lambda log: ())
 
-    async def _read(self, conversation_id: ConversationId) -> ConversationState:
-        return await self._write(conversation_id, lambda state: None)
-
-    async def _write(
-        self, conversation_id: ConversationId, change: Callable[[ConversationState], None]
-    ) -> ConversationState:
+    async def _write(self, conversation_id: ConversationId, change: Change) -> ConversationLog:
         try:
             return await asyncio.to_thread(self._write_sync, conversation_id, change)
         except sqlite3.Error as error:
             raise PersistenceError('The conversation database is not available') from error
 
-    def _write_sync(
-        self, conversation_id: ConversationId, change: Callable[[ConversationState], None]
-    ) -> ConversationState:
+    def _write_sync(self, conversation_id: ConversationId, change: Change) -> ConversationLog:
         key = str(conversation_id)
         with closing(sqlite3.connect(self._path, isolation_level=None)) as connection:
             connection.execute(
@@ -586,15 +513,14 @@ class SqliteHistoryStore:
             # The lock keeps another writer from adding a record between the read and the write.
             connection.execute('BEGIN IMMEDIATE')
             rows = connection.execute('SELECT payload FROM records WHERE conversation_id = ? ORDER BY id', (key,))
-            state = ConversationState(conversation_id, [RECORD.validate_json(payload) for (payload,) in rows])
-            change(state)
+            log = ConversationLog(conversation_id, [decode_record(payload) for (payload,) in rows])
             connection.executemany(
                 'INSERT INTO records (conversation_id, payload) VALUES (?, ?)',
-                [(key, RECORD.dump_json(record).decode()) for record in state.added],
+                [(key, encode_record(record).decode()) for record in change(log)],
             )
             connection.execute('COMMIT')
 
-        return state
+        return log
 ```
 
 SQLite syncs the file before `COMMIT` returns, so the records are durable when the method returns.
@@ -607,17 +533,18 @@ The server continues it only with a `DeferredToolRequestStore`.
 Add these methods to keep the pending calls at the leaf:
 
 ```python title="agent_store.py"
+from ovid_core.tools import DeferredToolRequests
+
+
 class SqliteApprovalStore(SqliteHistoryStore):
     async def load_deferred_requests(self, conversation_id: ConversationId) -> DeferredToolRequests | None:
-        state = await self._read(conversation_id)
-
-        return state.pending.get(state.leaf_id)
+        return (await self._read(conversation_id)).pending
 
     async def save_deferred_requests(self, conversation_id: ConversationId, requests: DeferredToolRequests) -> None:
-        await self._write(conversation_id, lambda state: state.add(PendingRecord(requests=requests)))
+        await self._write(conversation_id, lambda log: log.set_pending(requests))
 
     async def clear_deferred_requests(self, conversation_id: ConversationId) -> None:
-        await self._write(conversation_id, lambda state: state.add(PendingRecord(requests=None)))
+        await self._write(conversation_id, lambda log: log.set_pending(None))
 ```
 
 ### Crash recovery
@@ -629,27 +556,15 @@ A step adds its messages to the tree, and each other journal entry becomes a rec
 ```python title="agent_store.py"
 from collections.abc import Sequence
 
-from ovid_core.journal import ConversationJournal, StepCommittedEntry
+from ovid_core.journal import ConversationJournal, JournalEntry
 
 
 class SqliteJournalStore(SqliteApprovalStore):
     async def append_entries(self, conversation_id: ConversationId, entries: Sequence[JournalEntry]) -> None:
-        def change(state: ConversationState) -> None:
-            for entry in entries:
-                if isinstance(entry, StepCommittedEntry):
-                    state.add_messages(entry.messages)
-                else:
-                    state.add(JournalRecord(entry=entry))
-
-        await self._write(conversation_id, change)
+        await self._write(conversation_id, lambda log: log.append_entries(entries))
 
     async def load_journal(self, conversation_id: ConversationId) -> ConversationJournal:
-        state = await self._read(conversation_id)
-        path = {None, *(entry.id for entry in state.tree.get_path(state.leaf_id))}
-        journal = ConversationJournal.from_entries(state.tree.get_history(state.leaf_id), state.journal)
-        runs = [run.model_copy(update={'on_path': state.anchors[run.run_id] in path}) for run in journal.runs]
-
-        return journal.model_copy(update={'runs': tuple(runs)})
+        return (await self._read(conversation_id)).build_journal()
 ```
 
 ### Branches and forks
@@ -657,16 +572,16 @@ class SqliteJournalStore(SqliteApprovalStore):
 A `ConversationTreeStore` lets a user return to an earlier entry, or copy a path into a new conversation:
 
 ```python title="agent_store.py"
+from ovid_core.persistence import ConversationTree
+from ovid_core.runtime import EntryId
+
+
 class SqliteConversationStore(SqliteJournalStore):
     async def load_tree(self, conversation_id: ConversationId) -> ConversationTree:
         return (await self._read(conversation_id)).tree
 
     async def move_leaf(self, conversation_id: ConversationId, leaf_id: EntryId | None) -> None:
-        def change(state: ConversationState) -> None:
-            _require_entry(state.tree, leaf_id)
-            state.add(LeafRecord(leaf_id=leaf_id))
-
-        await self._write(conversation_id, change)
+        await self._write(conversation_id, lambda log: log.move_leaf(leaf_id))
 
     async def fork(
         self,
@@ -675,30 +590,8 @@ class SqliteConversationStore(SqliteJournalStore):
         *,
         new_conversation_id: ConversationId,
     ) -> None:
-        source = await self._read(conversation_id)
-        _require_entry(source.tree, entry_id)
-
-        def change(state: ConversationState) -> None:
-            for entry in source.tree.get_path(entry_id):
-                state.add(_copy_entry(entry, new_conversation_id))
-            origin = ForkOrigin(conversation_id=conversation_id, entry_id=entry_id)
-            state.add(LeafRecord(leaf_id=entry_id, origin=origin))
-            state.add(PendingRecord(requests=source.pending.get(entry_id)))
-
-        await self._write(new_conversation_id, change)
-
-
-def _require_entry(tree: ConversationTree, entry_id: EntryId | None) -> None:
-    if entry_id is not None and not tree.get_path(entry_id):
-        raise PersistenceError(f'Conversation entry {entry_id} does not exist')
-
-
-def _copy_entry(entry: MessageEntry | ContextEntry, conversation_id: ConversationId) -> MessageEntry | ContextEntry:
-    update = {'conversation_id': conversation_id}
-    if isinstance(entry, MessageEntry):
-        return entry.model_copy(update={'message': entry.message.model_copy(update=update)})
-
-    return entry.model_copy(update={'history': tuple(message.model_copy(update=update) for message in entry.history)})
+        records = (await self._read(conversation_id)).fork(entry_id, new_conversation_id=new_conversation_id)
+        await self._write(new_conversation_id, lambda log: records)
 ```
 
 ### Check the store

@@ -37,7 +37,7 @@ from ovid_core.server.models import (
     ConversationTreeResponse,
 )
 from ovid_core.server.sessions import _ServerSessions
-from ovid_core.sessions.hooks import ForkDecision, ForkRequest
+from ovid_core.sessions.hooks import ForkDecision, ForkRequest, RunEnd
 
 
 _TREE_COMMANDS = {
@@ -112,7 +112,7 @@ class _ConversationTrees:
         registration, _ = await self._authorized(agent_id, context)
 
         with self._runs.hold(conversation_id):
-            tree, tool_calls = await _open_tree(store, conversation_id)
+            tree, tool_calls = await self._open_tree(registration, store, conversation_id)
             target = _resolve_target(tree, entry_id, 'branch')
             abandoned = tree.find_abandoned(target.leaf_id)
             response = ConversationBranchResponse(
@@ -143,7 +143,7 @@ class _ConversationTrees:
         registration, _ = await self._authorized(agent_id, context)
 
         with self._runs.hold(conversation_id):
-            tree, _ = await _open_tree(store, conversation_id)
+            tree, _ = await self._open_tree(registration, store, conversation_id)
             target = _resolve_target(tree, entry_id, 'fork')
             response = ConversationForkResponse(
                 conversation_id=ConversationId.new(), leaf_id=target.leaf_id, pending_prompt=target.pending_prompt
@@ -164,18 +164,21 @@ class _ConversationTrees:
 
         return self._store
 
+    async def _open_tree(
+        self, registration: AgentRegistration[Any, Any], store: ConversationTreeStore, conversation_id: ConversationId
+    ) -> tuple[ConversationTree, tuple[JournalToolCall, ...] | None]:
+        """Close the runs that a stopped process left open, then load the tree and the tool call intents."""
+        if not isinstance(store, ConversationJournalStore):
+            return await store.load_tree(conversation_id), None
 
-async def _open_tree(
-    store: ConversationTreeStore, conversation_id: ConversationId
-) -> tuple[ConversationTree, tuple[JournalToolCall, ...] | None]:
-    """Close the runs that a stopped process left open, then load the tree and the tool call intents."""
-    if not isinstance(store, ConversationJournalStore):
-        return await store.load_tree(conversation_id), None
+        loaded = await store.load_journal(conversation_id)
+        lost_runs = await _close_open_runs(store, conversation_id, loaded, replay_safe=False)
+        tree = await store.load_tree(conversation_id)
+        for run_id in lost_runs:
+            end, history = RunEnd(run_id=run_id, outcome='lost'), tree.get_history(tree.leaf_id)
+            await self._sessions.handle_run_end(registration, conversation_id, end, messages=history)
 
-    loaded = await store.load_journal(conversation_id)
-    await _close_open_runs(store, conversation_id, loaded, replay_safe=False)
-
-    return await store.load_tree(conversation_id), loaded.tool_calls
+        return tree, loaded.tool_calls
 
 
 def _resolve_target(tree: ConversationTree, entry_id: EntryId, mode: Literal['branch', 'fork']) -> BranchTarget:

@@ -109,6 +109,9 @@ def compile_fallback_model(*, model_id: str, handles: Sequence[ModelHandle]) -> 
 
 
 def _get_shared_capabilities(handles: Sequence[ModelHandle]) -> ModelCapabilities:
+    prompt_caches = {handle.capabilities.prompt_cache for handle in handles}
+    compactions = {handle.capabilities.native_compaction for handle in handles}
+
     return ModelCapabilities(
         tools=all(handle.capabilities.tools for handle in handles),
         json_schema_output=all(handle.capabilities.json_schema_output for handle in handles),
@@ -119,4 +122,6 @@ def _get_shared_capabilities(handles: Sequence[ModelHandle]) -> ModelCapabilitie
         native_web_search=all(handle.capabilities.native_web_search for handle in handles),
         native_web_fetch=all(handle.capabilities.native_web_fetch for handle in handles),
         image_input=all(handle.capabilities.image_input for handle in handles),
+        prompt_cache=prompt_caches.pop() if len(prompt_caches) == 1 else None,
+        native_compaction=compactions.pop() if len(compactions) == 1 else None,
     )

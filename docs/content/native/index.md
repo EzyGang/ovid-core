@@ -24,8 +24,9 @@ dependencies = [
 
 Every `ovid-native` wheel contains the complete supported native surface.
 Extras select the Python-only dependencies for a capability.
+The `images` profile installs Pillow for the [image tool](images.md), and `[all]` includes it.
 AST, FFF, files, and search currently have no extra Python dependencies.
-Their named profiles, `[all]`, and the base package resolve to the same files.
+Their named profiles and the base package resolve to the same files.
 Declaring a profile records the application dependency contract.
 The profile can also include future domain dependencies.
 
@@ -85,10 +86,12 @@ definition = AgentDefinition[AppDependencies, str](
 Each capability contributes a bounded set of tools:
 
 - `WorkspaceFilesCapability` contributes `write`, one selected edit tool, and the `file` scheme handler of the Ovid Core `read` tool. Add `ReadCapability` from `ovid_core.read` to get the `read` tool.
+- `WorkspaceFileReadsCapability` contributes only the `file` scheme handler, for an agent that must not change files.
 - `SearchCapability` contributes `glob` and `grep`.
 - `FffCapability` contributes `find_files`, indexed `grep`, and `multi_grep`.
 - `FffCapability` can also contribute native `glob`.
 - `AstCapability` contributes `ast_grep`, `ast_edit_preview`, and `ast_edit_apply`.
+- `ViewImageCapability` contributes `view_image`, for a model that cannot read images.
 
 `WorkspaceFilesCapability` and `SearchCapability` tools are in the tool list from the first model request.
 `AstCapability` and `FffCapability` are deferred capabilities.
@@ -119,9 +122,12 @@ The name is the same as the capability ID:
 | Capability | Serialization name |
 | --- | --- |
 | `WorkspaceFilesCapability` | `ovid_native.files` |
+| `WorkspaceFileReadsCapability` | `ovid_native.file_reads` |
 | `SearchCapability` | `ovid_native.search` |
 | `FffCapability` | `ovid_native.fff` |
 | `AstCapability` | `ovid_native.ast` |
+
+`ViewImageCapability` needs an agent, so configuration cannot add it.
 
 Give the types to `AgentFactory` in the `capability_types` argument.
 Then `OvidConfig.capabilities` can add them.
@@ -167,6 +173,7 @@ It sees the wire name of the tool.
 | `SearchCapability` | `ovid_native.search` | `ovid_native.search.glob`, `ovid_native.search.grep` | `glob`, `grep` |
 | `FffCapability` | `ovid_native.fff` | `ovid_native.fff.glob`, `ovid_native.fff.find_files`, `ovid_native.fff.grep`, `ovid_native.fff.multi_grep` | `glob`, `find_files`, `grep`, `multi_grep` |
 | `AstCapability` | `ovid_native.ast` | `ovid_native.ast.grep`, `ovid_native.ast.edit_preview`, `ovid_native.ast.edit_apply` | `ast_grep`, `ast_edit_preview`, `ast_edit_apply` |
+| `ViewImageCapability` | `ovid_native.images` | `ovid_native.images.view` | `view_image` |
 
 The dynamic toolset IDs are `ovid_native.files.edit_mode`, `ovid_native.search.source`, `ovid_native.fff.source`, and `ovid_native.ast.source`.
 
@@ -255,4 +262,6 @@ The following guides contain direct API and agent-tool examples:
 - [warm indexed FFF search](fff.md)
 - [AST search and rewrites](ast.md)
 - [file and program discovery](discovery.md)
+- [project rules and Git facts](project.md)
+- [questions about images](images.md)
 - [workspace snapshots and undo](snapshots.md)

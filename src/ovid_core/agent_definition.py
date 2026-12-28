@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Self
+from typing import Any, Self
 
 from ovid_core.agent_build import AgentBuildContext
 from ovid_core.capabilities.base import BaseCapability, InstructionSource
@@ -11,7 +11,7 @@ from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.redaction import SecretRedactor
 from ovid_core.routing.models import ModelRef, ModelRouteRef, ResolvedModel
 from ovid_core.services import AgentServices
-from ovid_core.tools.base import BaseToolset
+from ovid_core.tools.base import BaseTool, BaseToolset
 from ovid_core.tools.models import ToolApproval
 
 
@@ -25,6 +25,7 @@ class AgentDefinition[Deps, Output]:
     output_type: type[Output]
     instructions: tuple[InstructionSource[Deps], ...] = ()
     capabilities: tuple[BaseCapability[Deps], ...] = ()
+    tools: tuple[BaseTool[Deps, Any, Any], ...] = ()
     toolsets: tuple[BaseToolset[Deps], ...] = ()
     tool_approval: ToolApproval | None = None
     hooks: tuple[BaseToolHook[Deps], ...] = ()

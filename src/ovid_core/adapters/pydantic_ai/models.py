@@ -9,17 +9,16 @@ from pydantic import SecretStr
 from pydantic_ai import ConcurrencyLimiter, UserError
 from pydantic_ai.models import Model, infer_model, known_model_names
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
-from pydantic_ai.native_tools import WebFetchTool, WebSearchTool
 from pydantic_ai.providers import Provider, infer_provider, infer_provider_class
 from pydantic_ai.providers.gateway import gateway_provider
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
-from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
+from ovid_core.adapters.pydantic_ai._model_capabilities import get_model_capabilities
 from ovid_core.adapters.pydantic_ai._newer_models import find_newer_models
 from ovid_core.config.models import ModelConfig
 from ovid_core.credentials.resolvers import ProviderAPIKeyResolver
 from ovid_core.errors import CredentialError, ModelResolutionError
-from ovid_core.routing.models import KnownModel, ModelCapabilities, ModelHandle
+from ovid_core.routing.models import KnownModel, ModelHandle
 from ovid_core.routing.options import ModelSelectionOptions, build_model_selection_options
 
 
@@ -38,13 +37,14 @@ class DefaultModelFactory:
             api_key = await resolver(model_id, config.provider) if resolver is not None else None
             runtime = _build_configured_model(api_key, config=config)
             context_window = await _find_context_window(runtime)
+            capabilities = get_model_capabilities(runtime, image_input=config.image_input)
             if limiter is not None:
                 runtime = ConcurrencyLimitedModel(runtime, limiter=limiter)
 
             handle = ModelHandle(
                 model_id=model_id,
                 model_name=runtime.model_name,
-                capabilities=_get_capabilities(runtime, image_input=config.image_input),
+                capabilities=capabilities,
                 runtime=runtime,
                 context_window=context_window,
             )
@@ -62,15 +62,35 @@ class DefaultModelFactory:
                         return runtime
                     except CredentialError:
                         raise
-                    except Exception:
-                        raise ModelResolutionError(f'model {model_id!r} construction failed') from None
+                    except Exception as error:
+                        raise ModelResolutionError(_describe_build_failure(model_id, config, error)) from None
 
                 handle.resolve = resolve
             return handle
         except CredentialError:
             raise
-        except Exception:
-            raise ModelResolutionError(f'model {model_id!r} construction failed') from None
+        except Exception as error:
+            raise ModelResolutionError(_describe_build_failure(model_id, config, error)) from None
+
+
+def _describe_build_failure(model_id: str, config: ModelConfig, error: Exception) -> str:
+    """Show only the texts that Pydantic AI writes for its users. The text of another error can hold a key."""
+    reason = type(error).__name__
+    if isinstance(error, ImportError | UserError):
+        reason = str(error)
+    elif isinstance(error, ValueError) and not _is_known_provider(config.provider):
+        reason = f'the provider {config.provider!r} is unknown'
+
+    return f'model {model_id!r} construction failed: {reason}'
+
+
+def _is_known_provider(provider: str) -> bool:
+    try:
+        infer_provider_class(provider)
+    except ValueError:
+        return False
+
+    return True
 
 
 def _build_configured_model(api_key: SecretStr | None, *, config: ModelConfig) -> Model:
@@ -78,6 +98,9 @@ def _build_configured_model(api_key: SecretStr | None, *, config: ModelConfig) -
         _build_provider_from_environment if api_key is None else partial(_build_provider_with_api_key, api_key=api_key)
     )
     if config.provider == 'anthropic':
+        # The Anthropic SDK is about one fifth of the import time, so only a Claude model loads it.
+        from ovid_core.adapters.pydantic_ai._anthropic_fallback import FallbackBoundaryAnthropicModel
+
         runtime = FallbackBoundaryAnthropicModel(config.model, provider=provider_factory(config.provider))
     else:
         runtime = infer_model(_get_model_identifier(config), provider_factory=provider_factory)
@@ -204,20 +227,3 @@ def _get_context_window(runtime: Model) -> int | None:
         ).model.context_window
     except LookupError:
         return None
-
-
-def _get_capabilities(runtime: Model, *, image_input: bool | None) -> ModelCapabilities:
-    profile = runtime.profile
-    native_tools = profile.get('supported_native_tools', frozenset())
-
-    return ModelCapabilities(
-        tools=bool(profile.get('supports_tools', True)),
-        json_schema_output=bool(profile.get('supports_json_schema_output', False)),
-        json_object_output=bool(profile.get('supports_json_object_output', False)),
-        image_output=bool(profile.get('supports_image_output', False)),
-        thinking=bool(profile.get('supports_thinking', False)),
-        input_token_counting=type(runtime).count_tokens is not Model.count_tokens,
-        native_web_search=WebSearchTool in native_tools,
-        native_web_fetch=WebFetchTool in native_tools,
-        image_input=bool(profile.get('supports_image_input', True)) if image_input is None else image_input,
-    )

@@ -3,7 +3,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -18,11 +18,16 @@ _SKILL_NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 
 
 class SkillLibraryConfig(BaseModel):
-    """Configures trusted skill libraries from highest to lowest precedence."""
+    """Configures trusted skill libraries from highest to lowest precedence.
+
+    With `missing_directories='skip'`, a run ignores a directory that does not exist, so a usual place such as
+    `.agents/skills` needs no check. The default fails the run.
+    """
 
     directories: tuple[Path, ...] = Field(min_length=1)
     include: tuple[str, ...] | None = None
     exclude: tuple[str, ...] | None = None
+    missing_directories: Literal['error', 'skip'] = 'error'
 
     @model_validator(mode='after')
     def select_one_filter(self) -> Self:

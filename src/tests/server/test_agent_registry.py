@@ -1,27 +1,24 @@
-import asyncio
 from dataclasses import replace
 
 import pytest
-from pydantic import JsonValue, TypeAdapter
-from pytest_mock import MockerFixture
+from pydantic import JsonValue
+from pydantic_ai.models.test import TestModel
 
+from ovid_core import AgentDefinition
+from ovid_core.routing import ModelRef
 from ovid_core.server import (
+    AgentRegistration,
     AgentRegistry,
-    AgentRunRequest,
     AuthorizationResult,
     CommandRegistration,
     RequestContext,
-    StdioCommandRequest,
-    StdioCommandResultResponse,
-    StdioInitializedResponse,
-    StdioInitializeRequest,
-    StdioResponse,
-    StdioRunRequest,
-    StdioRunResultResponse,
+    allow_parent_process,
     create_agent_app,
     create_stdio_server,
 )
+from ovid_core.testing import open_stdio_client
 from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.support.agent_helpers import create_agent_factory
 
 
 async def test_registry_rejects_duplicate_batches_without_partial_registration() -> None:
@@ -62,50 +59,44 @@ async def test_http_resolves_agents_registered_after_server_creation() -> None:
     assert 'event: run_result' in response.text
 
 
-async def test_stdio_discovers_and_runs_agent_registered_by_setup_command(mocker: MockerFixture) -> None:
+async def test_stdio_discovers_and_runs_agent_registered_by_setup_command() -> None:
     registry = AgentRegistry()
     registration = await build_registration()
-    requests: asyncio.Queue[bytes] = asyncio.Queue()
-    responses: list[StdioResponse] = []
-    adapter = TypeAdapter(StdioResponse)
-    requests.put_nowait(StdioInitializeRequest(request_id='before').model_dump_json().encode())
-
-    async def authorize(context: RequestContext, resource_id: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True, principal='local')
 
     async def activate(context: RequestContext, authorization: AuthorizationResult, arguments: JsonValue) -> JsonValue:
         registry.register((registration,))
         return None
 
-    async def read(limit: int) -> bytes:
-        return await requests.get()
-
-    async def write(payload: bytes) -> None:
-        response = adapter.validate_json(payload)
-        responses.append(response)
-        if isinstance(response, StdioInitializedResponse):
-            request = (
-                StdioCommandRequest(request_id='activate', command_id='activate')
-                if response.request_id == 'before'
-                else StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt='Write.'))
-            )
-            requests.put_nowait(request.model_dump_json().encode())
-        elif isinstance(response, StdioCommandResultResponse):
-            requests.put_nowait(StdioInitializeRequest(request_id='after').model_dump_json().encode())
-        elif isinstance(response, StdioRunResultResponse):
-            requests.put_nowait(b'')
-
-    mocker.patch('ovid_core.server.stdio._read_stdin', side_effect=read)
-    mocker.patch('ovid_core.server.stdio._write_stdout', side_effect=write)
     server = create_stdio_server(
         agents=registry,
-        authorize=authorize,
+        authorize=allow_parent_process,
         commands=(CommandRegistration(id='activate', description='Activate agent.', handler=activate),),
     )
-    async with asyncio.timeout(3):
-        await server.run()
-    discoveries = [response for response in responses if isinstance(response, StdioInitializedResponse)]
-    assert discoveries[0].agents == ()
-    assert [agent.id for agent in discoveries[1].agents] == ['writer']
-    results = [response.result.output for response in responses if isinstance(response, StdioRunResultResponse)]
-    assert results == ['Hello server']
+    async with open_stdio_client(server.run) as client:
+        assert (await client.initialize()).agents == ()
+        await client.run_command('activate')
+        assert [agent.id for agent in (await client.initialize()).agents] == ['writer']
+        assert (await client.run('writer', 'Write.')).output == 'Hello server'
+
+
+async def test_only_an_agent_without_dependencies_can_leave_out_the_factory() -> None:
+    registration = await build_registration()
+    definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
+    plain = await create_agent_factory({'primary': TestModel(custom_output_text='Plain.')}).build(definition)
+
+    with pytest.raises(ValueError, match="agent 'writer' needs a dependencies factory"):
+        AgentRegistration(id='writer', description='Write.', agent=registration.agent)
+    server = create_stdio_server(
+        agents=(AgentRegistration(id='plain', description='Answer.', agent=plain),), authorize=allow_parent_process
+    )
+    async with open_stdio_client(server.run) as client:
+        assert (await client.run('plain', 'Start.')).output == 'Plain.'
+
+
+async def test_the_callback_for_a_parent_process_refuses_each_http_request() -> None:
+    app = create_agent_app(agents=(await build_registration(),), authorize=allow_parent_process)
+
+    async with open_server_client(app) as client:
+        refused = await client.post('/agents/writer/events', json={'prompt': 'Write.'})
+
+    assert '"code":"forbidden"' in refused.text

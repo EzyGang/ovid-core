@@ -10,9 +10,10 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | Shared immutable Pydantic bases | `ovid_core.models` | [Models and configuration](configuration.md) |
 | Configuration models, validation, loading, migrations | `ovid_core.config.models`, `.loading`, `.errors` | [Models and configuration](configuration.md) |
 | Serializable credential references and resolution | `ovid_core.credentials.models`, `.resolvers` | [Credentials](credentials.md) |
-| Provider authentication definitions, flows, and registry | `ovid_core.authentication` | [Credentials](credentials.md#provider-authentication-registry) |
+| Provider authentication definitions, flows, registry, and sign-in sessions | `ovid_core.authentication` | [Credentials](credentials.md#provider-authentication-registry) |
 | Model selectors, handles, factories, and routing | `ovid_core.routing.models`, `.factory`, `.router` | [Routing and agents](agents.md) |
 | Agent definitions, construction, runtime, and streaming | `ovid_core.agents` | [Routing and agents](agents.md) |
+| Agents for one small task, and agents that follow a configuration | `ovid_core.text_agent`, `ovid_core.rebuilding` | [Routing and agents](agents.md#agent-for-one-small-task) |
 | Normalized messages, content items, identities, contexts, events, and results | `ovid_core.messages`, `ovid_core.runtime.*` | [Messages and runtime](runtime.md) |
 | Usage, limits, retries, and instrumentation policy | `ovid_core.usage.*`, `ovid_core.policy`, `ovid_core.observability` | [Usage, policy, and observability](usage-policy.md) |
 | Tools, toolsets, hooks, capabilities, skills, and MCP | `ovid_core.tools.*`, `ovid_core.hooks.base`, `ovid_core.capabilities.*`, `ovid_core.skills`, `ovid_core.mcp.*` | [Tools and capabilities](extensions.md) |
@@ -26,7 +27,7 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | ChatGPT Codex subscription authentication and models | `ovid_core.codex.*`, `ovid_core.adapters.pydantic_ai.codex` | [Codex subscription](codex.md) |
 | Native HTTP, SSE, stdio, and AG-UI servers | `ovid_core.server.*` | [Servers and transports](server.md) |
 | Pydantic AI and Starlette compatibility boundaries | `ovid_core.adapters.pydantic_ai.*`, `ovid_core.adapters.starlette.*` | [Pydantic AI adapters](adapters.md) |
-| Scripted model and store suites for tests | `ovid_core.testing` | [Test an agent](../guides/test-an-agent.md) |
+| Scripted model, stdio client, and store suites for tests | `ovid_core.testing` | [Test an agent](../guides/test-an-agent.md) |
 | Exception hierarchy | `ovid_core.errors`, domain error modules | [Errors](errors.md) |
 
 ## API conventions

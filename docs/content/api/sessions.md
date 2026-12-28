@@ -1,6 +1,6 @@
 # Session hooks
 
-Session hooks observe the start and the end of a conversation session.
+Session hooks observe the start and the end of a conversation session, and the end of each run.
 They can also cancel or change a fork or a compaction of the conversation history.
 Import the hook contracts and `SessionHookRunner` from `ovid_core.sessions`.
 Import `SessionHookError` from `ovid_core.errors`.
@@ -12,6 +12,7 @@ Subclass `BaseSessionHook` and override the async methods that you need:
 ```python
 async def handle_session_start(self, context) -> None: ...
 async def handle_session_shutdown(self, context, reason) -> None: ...
+async def handle_run_end(self, context, end) -> None: ...
 async def handle_before_fork(self, context, request) -> ForkDecision | None: ...
 async def handle_before_compact(self, context, request) -> CompactionDecision | None: ...
 async def handle_after_compact(self, context, request) -> None: ...
@@ -30,6 +31,9 @@ Each default returns `None` and changes nothing.
 | `services` | The `AgentServices` that the application gives to the hooks. |
 
 `reason` is a `SessionShutdownReason`. The server always gives `'server_close'`.
+
+`end` is a `RunEnd` with the `run_id` and the `outcome` of the run.
+The outcome is `'completed'`, `'failed'`, `'cancelled'`, `'deferred'`, or `'lost'`.
 
 ## Decisions
 
@@ -58,6 +62,7 @@ The runner has these notification methods:
 
 - `handle_session_start(context)` calls the hooks in registration order.
 - `handle_session_shutdown(context, reason)` calls the hooks in reverse registration order.
+- `handle_run_end(context, end)` calls the hooks in registration order. A hook can [remove its time limit](#run-ends).
 
 A notification that raises an exception or exceeds the time limit does not stop the other hooks.
 The runner logs the failure with the `ovid_core.sessions.runner` logger and continues.
@@ -131,6 +136,7 @@ The runner does not catch `asyncio.CancelledError`.
 - `session_services`: the `AgentServices` that the server puts in `SessionContext.services`. The default is an empty `AgentServices()`.
 
 `ServerConfig.session_hook_timeout_seconds` sets the time limit of each hook call. The default is `10.0`.
+Only a [run end](#run-ends) can have no limit.
 
 A session belongs to one server process.
 The server starts a session the first time that the process opens a conversation for an agent registration.
@@ -147,6 +153,36 @@ A request that one of these checks refuses starts no session.
 `SessionContext.messages` is the history after the recovery.
 The server gives the same context at shutdown, so `messages` does not contain the later runs.
 A failure in `handle_session_start` does not fail the run.
+
+### Run ends
+
+The server calls `handle_run_end` one time for each run end that is in the store:
+
+- A run that completed, failed, reached a time limit, or was cancelled. A time limit has the outcome `'failed'`.
+- A run that waits for deferred answers has the outcome `'deferred'`. Its continuation is a run with its own end.
+- A run that a stopped process left open has the outcome `'lost'`. The server calls the hook when it closes that run on the next load.
+
+A run end that the store did not save calls no hook.
+The conversation accepts no other run before the hooks return or reach their time limit.
+A slow task must therefore run in the background.
+A cancellation or a time limit of the run does not stop the hooks.
+
+Some work must end before the user continues, for example a backup of the files that the run changed.
+Set `run_end_has_time_limit = False` on the hook class for such work.
+Then `handle_run_end` of this hook has no time limit, and the conversation stays busy until it returns.
+Make sure that the call always ends. The other methods of the hook and the other hooks keep the limit.
+
+```python
+from ovid_core.sessions import BaseSessionHook, RunEnd, SessionContext
+
+
+class RunCounter(BaseSessionHook):
+    def __init__(self) -> None:
+        self.failed = 0
+
+    async def handle_run_end(self, context: SessionContext, end: RunEnd) -> None:
+        self.failed += end.outcome == 'failed'
+```
 
 When the server closes, it first waits for the active runs and their partial commits.
 Then it calls `handle_session_shutdown` with `'server_close'` for each started session, in start order.

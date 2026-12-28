@@ -129,6 +129,23 @@ async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None
     assert 'provider-secret' not in str(error.value)
 
 
+async def test_a_model_that_the_provider_does_not_offer_is_named_in_the_error() -> None:
+    def refuse(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        raise ModelHTTPError(404, 'gpt-nope', {'error': {'message': 'private detail'}})
+
+    factory = create_agent_factory({'primary': FunctionModel(refuse, model_name='gpt-nope')})
+    agent = await factory.build(consumer.build_text_definition())
+
+    with pytest.raises(ProviderError) as error:
+        await agent.run('Go.', deps=AgentDependencies(prefix='unknown'))
+
+    assert str(error.value) == (
+        'Provider request failed (invalid_request, status 404). '
+        "Check that the provider offers the model 'gpt-nope' to this account"
+    )
+
+
 @pytest.mark.asyncio
 async def test_stream_cancellation_timeout_and_failure_cleanup_are_stable() -> None:
     wait_factory = create_agent_factory({'primary': TestModel(call_tools=['wait'])})

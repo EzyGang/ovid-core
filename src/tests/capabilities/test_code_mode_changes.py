@@ -197,9 +197,14 @@ async def test_changed_paths_reach_the_metadata_the_event_and_the_failure_text()
 
     calls = run.get_returns(1)['rc1'].metadata['ovid_code_calls']
     payloads = [event.payload for event in run.events if isinstance(event, CapabilityEvent)]
-    failed = run.get_returns(2)['rc2'].model_response_str(wrap_if_error=False)
-    over_limit = run.get_returns(3)['rc3'].model_response_str(wrap_if_error=False)
+    failed, over_limit = run.get_returns(2)['rc2'], run.get_returns(3)['rc3']
     assert [call['changed_paths'] for call in calls] == [['a.py'], [], []]
     assert [payload['changed_paths'] for payload in payloads[:4] if isinstance(payload, dict)] == [[], ['a.py'], [], []]
-    assert failed.endswith('Tool calls made before the failure:\n- write_note: succeeded (b.py)')
-    assert over_limit.endswith('Files changed before the failure:\n- write_note: succeeded (a.py)')
+    assert failed.metadata == {'changed_paths': ['b.py']}
+    assert over_limit.metadata == {'changed_paths': ['a.py']}
+    assert failed.model_response_str(wrap_if_error=False).endswith(
+        'Tool calls made before the failure:\n- write_note: succeeded (b.py)'
+    )
+    assert over_limit.model_response_str(wrap_if_error=False).endswith(
+        'Files changed before the failure:\n- write_note: succeeded (a.py)'
+    )

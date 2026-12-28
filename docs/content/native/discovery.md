@@ -62,6 +62,8 @@ The walk obeys the ignore rules of the repository, and it skips hidden folders a
 The request limits the depth, the number of results, and the run time.
 `result.completion` tells whether a limit stopped the walk.
 
+[Project rules and Git facts](project.md) shows a function that combines these steps for the instruction files of an agent.
+
 ## Find an installed program
 
 `find_program()` returns the absolute path of a program, and it never returns a program of the project folder:

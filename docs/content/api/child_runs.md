@@ -35,12 +35,13 @@ Add `RequestBudgetCapability` with the value of `limits.requests` to the profile
 | Field | Meaning |
 | --- | --- |
 | `profiles` | The child profiles. Give at least one profile. |
-| `store_for` | A function that returns the `ChildRunStore` of the children of one parent conversation |
+| `store_for` | A function that returns the `ChildRunStore` of the children of one parent conversation. `None` (the default) uses the store of `background`. |
 | `max_running` | The maximum number of running children of this capability, 4 by default |
 | `max_depth` | The maximum depth of the child tree, 1 by default |
 | `background` | A `BackgroundChildRuns` service, or `None` (the default) for no background children |
 
 A `ChildRunStore` is a `ConversationJournalStore` that is also a `DeferredToolRequestStore`.
+A capability without `store_for` and without `background` raises `ValueError`.
 
 The capability adds a static instruction that lists the profiles with their descriptions, so the list stays in the cached prompt prefix.
 A parallel `task` call waits for a free slot when `max_running` children run.
@@ -160,13 +161,13 @@ await old_workspace.aclose()
 ```
 
 The next example creates the service and gives it to the server.
-`store_for` returns the store of the child conversations of a parent conversation. One store can hold both:
+The children use `history_store` when it is a `ChildRunStore`.
+Give `store_for` only when the children need another store. It returns the store of the children of one parent conversation:
 
 ```python
 events = ServerEventHub()
 background = BackgroundChildRuns(
     history_store=store,
-    store_for=lambda parent_conversation_id: store,
     events=events,
     max_background=4,
     background_limits=AgentUsageLimits(requests=200),
@@ -181,15 +182,17 @@ server = create_stdio_server(
 | --- | --- |
 | `list_records(parent_conversation_id)` | The `BackgroundChildRecord` values of the conversation, in start order |
 | `collect(parent_conversation_id, child_conversation_id, wait_seconds=0)` | The `ChildRunResult` of an ended child, or `None` when the child does not end within `wait_seconds` |
-| `cancel(child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
+| `cancel(parent_conversation_id, child_conversation_id)` | Cancel a running or waiting child, wait for its partial commit, and return whether a child was cancelled |
 | `cancel_all(parent_conversation_id)` | Cancel every running or waiting child of the conversation, and return the count |
 | `cancel_for_profiles(profiles, reason=...)` | Cancel every running or waiting child of these `ChildProfile` objects in all conversations, and return the count. The report and the event of each child contain `reason`. |
 | `wait_for_profiles(profiles)` | Wait until every child of these `ChildProfile` objects ended, also a child that waits for an approval. A cancellation of the wait does not cancel a child. |
-| `answer(child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
+| `answer(parent_conversation_id, child_conversation_id, approved=...)` | Answer the whole batch of pending calls of a waiting child |
 | `aclose()` | Refuse new starts, cancel every child, and wait up to `shutdown_grace_seconds` for the partial commits. The hub stays open. |
 
-`answer` and `collect` raise `BackgroundChildError` for an unknown child.
-`answer` also raises it for a child that does not wait for an answer in this process.
+`answer`, `cancel` and `collect` raise `BackgroundChildError` for a child of another conversation.
+`answer` and `collect` also raise it for an unknown child, and `cancel` returns `False`.
+`answer` also raises it for a child that does not wait for an answer in this process, for example after a first answer.
+[`build_task_commands`](server.md#command-sets) gives a stdio client the list, the cancel and the answer.
 `cancel_for_profiles` and `wait_for_profiles` compare the identity of the profiles, because two agent builds can have equal profiles.
 
 The `AgentDefinition.redactor` of the parent agent also applies to the events, the reports, the records, and the results of its children.
