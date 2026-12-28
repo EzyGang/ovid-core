@@ -74,7 +74,7 @@ class FileArtifactStore:
     def _write_sync(path: Path, text: str) -> None:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
-            with os.fdopen(descriptor, 'w', encoding='utf-8', errors='replace') as target:
+            with os.fdopen(descriptor, 'w', encoding='utf-8', errors='replace', newline='') as target:
                 target.write(text)
         except OSError:
             path.unlink()
