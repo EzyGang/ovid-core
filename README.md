@@ -229,6 +229,7 @@ Read [Embed and expose agents](docs/content/guides/embed-agents.md) before addin
 Ovid Core does not discover configuration files, load application secrets, choose every tool, or create global services. The application passes one final configuration and selects each capability.
 
 Install [ovid-native](https://github.com/EzyGang/ovid-native) for Rust-backed workspace tools. Ovid Core does not depend on it.
+[Build a coding agent](docs/content/guides/build-a-coding-agent.md) uses both packages, from an empty folder to a complete agent.
 
 ## Development
 

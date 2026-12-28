@@ -30,9 +30,12 @@ Your application controls authentication, storage, dependency construction, depl
 | Select the optional parts that you need | [Components](components.md) |
 | Run a small agent | [Getting started](getting-started.md) |
 | Make a typed agent for an application | [Build an agent](guides/build-an-agent.md) |
+| Make a coding agent with files, commands, approvals, and undo | [Build a coding agent](guides/build-a-coding-agent.md) |
 | Add tools, hooks, Agent Skills, provider features, or MCP | [Extend an agent](guides/extend-an-agent.md) |
+| Decide which tool calls run, ask, or are denied | [Control permissions](guides/control-permissions.md) |
 | Connect orchestrators, subagents, or peers through Relay | [Use Relay between agents](guides/use-relay.md) |
 | Connect an agent to a worker, service, stdio, or AG-UI | [Embed and expose agents](guides/embed-agents.md) |
+| Start an agent as a child process of a desktop application or a terminal | [Serve a local application](guides/serve-a-local-application.md) |
 | Test an agent, a server, or a store without a provider | [Test an agent](guides/test-an-agent.md) |
 | Find exact types, fields, and signatures | [Public API](api/index.md) |
 

@@ -10,16 +10,15 @@ The domain has four parts:
 | `ovid_native.snapshots.models` | `SnapshotStore`, the protocol for a store, and `RunSnapshot`, the record of one snapshot |
 | `ovid_native.snapshots.git` | `GitSnapshotStore`, a store in a separate Git repository, and `DEFAULT_IGNORE_PATTERNS` |
 | `ovid_native.snapshots.hook` | `SnapshotHook`, which takes the snapshots of each run, and `can_change_files` |
-| `ovid_native.snapshots.undo` | `plan_undo`, which finds the paths to restore and the conflicts, and `UndoPlan` |
+| `ovid_native.snapshots.undo` | `undo_last_run`, which restores the files of the last run, `build_undo_command`, which makes a server command of it, and `plan_undo` for an undo of your own |
 
 Installation does not take snapshots.
-The application creates a store and adds the hook to an agent definition.
-The application also owns the records of the snapshots, the undo command, and its text.
+The application creates a store, keeps the records of the snapshots, and adds the hook to an agent definition.
 
 ## Undo the last run of an agent
 
 This example needs `git` on the `PATH`, a prepared `AgentFactory`, and an agent definition with file tools.
-It keeps the records in a list.
+It keeps the records in memory.
 A real application writes them to its session storage.
 
 ```python
@@ -31,17 +30,27 @@ from ovid_core.runtime import ConversationId, RunId
 from ovid_native.snapshots.git import GitSnapshotStore
 from ovid_native.snapshots.hook import SnapshotHook
 from ovid_native.snapshots.models import RunSnapshot
-from ovid_native.snapshots.undo import plan_undo
+from ovid_native.snapshots.undo import undo_last_run
+
+
+class MemoryRecords:
+    def __init__(self) -> None:
+        self._snapshots: list[RunSnapshot] = []
+
+    async def record_snapshot(self, snapshot: RunSnapshot) -> None:
+        self._snapshots.append(snapshot)
+
+    async def load_snapshots(self, conversation_id: ConversationId) -> list[RunSnapshot]:
+        return [snapshot for snapshot in self._snapshots if snapshot.conversation_id == conversation_id]
+
+    async def remove_snapshots(self, run_id: RunId) -> None:
+        self._snapshots = [snapshot for snapshot in self._snapshots if snapshot.run_id != run_id]
 
 
 async def run_and_undo(factory: AgentFactory, definition: AgentDefinition[None, str], root: Path) -> None:
-    records: list[RunSnapshot] = []
-
-    async def record(snapshot: RunSnapshot) -> None:
-        records.append(snapshot)
-
+    records = MemoryRecords()
     store = GitSnapshotStore(Path.home() / '.my-agent' / 'snapshots')
-    hook = SnapshotHook[None](store=store, root=root, record=record)
+    hook = SnapshotHook[None](store=store, root=root, record=records.record_snapshot)
     agent = await factory.build(replace(definition, hooks=(*definition.hooks, hook)))
 
     conversation_id, run_id = ConversationId.new(), RunId.new()
@@ -50,10 +59,21 @@ async def run_and_undo(factory: AgentFactory, definition: AgentDefinition[None, 
     finally:
         await hook.finish_run(conversation_id, run_id)
 
-    plan = await plan_undo(store, root=root, snapshots=records)
-    if plan.snapshot_id is not None and not plan.conflicts:
-        await store.restore(root, plan.snapshot_id, plan.paths)
+    undone = await undo_last_run(hook, records, conversation_id)
+    print(undone.paths, undone.conflicts)
 ```
+
+`undo_last_run(hook, records, conversation_id)` takes the last run that changed files, and restores these files:
+
+- It changes nothing when one of the files changed after the run. The result then has these files in `conflicts`.
+- It removes the records of the run, so the next call undoes the run before it.
+- An empty result tells that no run is left.
+- It raises `AgentRunError` while the `after` snapshot of the last run is not recorded.
+- It does not change the messages of the conversation, so the model still sees the changes in them.
+
+`records` is an implementation of the protocol `SnapshotRecords`, with the methods `load_snapshots` and `remove_snapshots`.
+For a stdio server, pass `build_undo_command(hook, records)` to `commands`.
+The command has the ID `undo`, and its argument is `conversation_id`.
 
 ## Take the snapshots of a run
 
@@ -91,6 +111,7 @@ Without an available store, the runs continue without snapshots.
 
 ## Plan an undo
 
+Use `plan_undo` when you need another behavior, for example an undo of several runs, or an undo that ignores conflicts.
 `plan_undo(store, root=..., snapshots=...)` changes no files.
 Give it the `RunSnapshot` records of the runs to undo, in the order in which the hook recorded them.
 First ask `hook.has_unfinished_run(conversation_id)`, and refuse the undo when it returns `True`.

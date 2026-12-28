@@ -165,13 +165,16 @@ Application code uses Ovid domain values. It does not require upstream runtime o
 | `messages`, `runtime` | Messages, events, identities, contexts, and results |
 | `usage`, `policy` | Usage data and execution policy |
 | `tools`, `hooks`, `capabilities` | Application extension interfaces and dynamic tool presentation |
+| `permissions` | Approval modes, rules, restricted folders, and grants |
+| `child_runs`, `compaction` | Agents that an agent starts, and summaries of a long conversation |
 | `services`, `plugins` | Named service bindings, capability requirements, plugin discovery, and explicit plugin service factories |
 | `mcp`, `skills` | MCP and Agent Skills capability configuration |
 | `relay` | Explicit agent-to-agent messaging contracts and the process-local in-memory implementation |
 | `todo` | Phased todo state, pure reduction, replaceable persistence, and the opt-in capability |
-| `codex` | ChatGPT Codex subscription authentication |
+| `authentication`, `codex`, `claude` | Provider sign-in, and subscription authentication |
 | `persistence` | Message codec and conversation store interface |
 | `server` | Registration, authorization, dependency, and transport data |
+| `testing` | Scripted model, stdio client, and store suites for the tests of an application |
 | `adapters` | Pydantic AI and Starlette implementations |
 
 Ovid Core does not use a dependency-injection container. It also does not use mutable global service state.
@@ -221,7 +224,7 @@ Thus, the application does not use a capability that is absent from a fallback m
 
 ## Extension setup
 
-An agent definition can contain capabilities, toolsets, and hooks.
+An agent definition can contain tools, toolsets, capabilities, and hooks.
 
 A capability can contribute:
 

@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Callable, Collection, Iterable
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import PositiveInt
 
@@ -69,6 +69,12 @@ class BackgroundChildRuns:
         self._recovered: dict[ConversationId, dict[ConversationId, RecoveredChild]] = {}
         self._relays = ParentRelays()
         self._closed = False
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.aclose()
 
     def bind_report(self, report: ReportSink) -> None:
         self._reports.report = report
@@ -156,11 +162,7 @@ class BackgroundChildRuns:
         )
 
     async def collect(
-        self,
-        parent_conversation_id: ConversationId,
-        child_conversation_id: ConversationId,
-        *,
-        wait_seconds: float = 0,
+        self, parent_conversation_id: ConversationId, child_conversation_id: ConversationId, *, wait_seconds: float = 0
     ) -> ChildRunResult | None:
         known = await self._list_known_children(parent_conversation_id)
         child = next((child for child in known if child.child_conversation_id == child_conversation_id), None)

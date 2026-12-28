@@ -35,7 +35,7 @@ class ChildProfile[Deps]:
     name: str
     description: str
     agent: OvidAgent[Deps, str]
-    limits: AgentUsageLimits
+    limits: AgentUsageLimits = AgentUsageLimits()
     timeout_seconds: float | None = 1_800
 
 

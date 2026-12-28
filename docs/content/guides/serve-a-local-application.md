@@ -34,7 +34,6 @@ from ovid_core.config import OvidConfig
 from ovid_core.credentials import EnvironmentCredentialResolver
 from ovid_core.mcp import MCPOAuthRecord, MCPServerConfig
 from ovid_core.oauth import MemoryTokenStore
-from ovid_core.policy import AgentUsageLimits
 from ovid_core.redaction import SecretRedactor
 from ovid_core.routing import ModelFactory, ModelProviderOption, ModelRef, SelectionOption
 from ovid_core.server import (
@@ -66,7 +65,7 @@ async def serve(config: OvidConfig, model_factory: ModelFactory, api_keys: Crede
     researcher = await factory.build(
         AgentDefinition(model=ModelRef(name='researcher'), deps_type=type(None), output_type=str, redactor=redactor)
     )
-    profile = ChildProfile(name='researcher', description='Finds facts.', agent=researcher, limits=AgentUsageLimits())
+    profile = ChildProfile(name='researcher', description='Finds facts.', agent=researcher)
     tasks = ChildRunCapability(profiles=(profile,), background=background)
     writer = await factory.build(
         AgentDefinition(
@@ -111,10 +110,8 @@ async def serve(config: OvidConfig, model_factory: ModelFactory, api_keys: Crede
         events=events,
         report_sources=(background,),
     )
-    try:
+    async with background:
         await server.run()
-    finally:
-        await background.aclose()
 ```
 
 Replace these parts in your application:

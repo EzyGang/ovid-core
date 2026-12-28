@@ -60,9 +60,10 @@ from ovid_native.workspace.service import NativeWorkspaceSession, create_workspa
 
 async def serve(factory: AgentFactory, root: Path) -> None:
     events = ServerEventHub()
-    workspace = NativeWorkspaceSession(root=root)
-    jobs = ShellJobs(workspace=workspace, publish=events.publish)
-    try:
+    async with (
+        NativeWorkspaceSession(root=root) as workspace,
+        ShellJobs(workspace=workspace, publish=events.publish) as jobs,
+    ):
         agent = await factory.build(
             AgentDefinition[None, str](
                 model=ModelRef(name='main'),
@@ -80,9 +81,6 @@ async def serve(factory: AgentFactory, root: Path) -> None:
             report_sources=(jobs,),
         )
         await server.run()
-    finally:
-        await jobs.aclose()
-        await workspace.close()
 ```
 
 An agent without a server uses the same capabilities. It gets no report when a background command ends.
@@ -187,7 +185,8 @@ Pass `None` for `jobs` in a server without background commands, so its client ca
 ### End of the server
 
 A background command never survives its server.
-Call `await jobs.aclose()` first, and then `await workspace.close()`.
+Open the session and the service in one `async with` statement, as the example above does. The service then closes first.
+Without such a block, call `await jobs.aclose()` first, and then `await workspace.close()`.
 `aclose` refuses new commands, stops all commands and sends no report.
 When the process ends without this call, [Reap orphaned processes](command.md#reap-orphaned-processes) describes how the next process stops the commands.
 

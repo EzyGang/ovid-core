@@ -144,7 +144,7 @@ async def test_child_at_max_depth_has_no_task_tool(max_depth: int, tools: list[s
         model=ModelRef(name='inner'), deps_type=AgentDependencies, output_type=str
     )
     inner = await create_agent_factory({'inner': ScriptedModel().build_model()}).build(definition)
-    profile = ChildProfile(name='inner', description='Inner.', agent=inner, limits=AgentUsageLimits())
+    profile = ChildProfile(name='inner', description='Inner.', agent=inner)
     nested = ChildRunCapability[AgentDependencies](profiles=(profile,), store_for=lambda _: store, max_depth=max_depth)
     agent = await build_child_agent(ScriptedModel(build_task_call()), child, store, child_capabilities=(nested,))
 

@@ -161,7 +161,7 @@ async def test_a_child_run_gets_only_task_and_plain_task_has_no_background_argum
         model=ModelRef(name='child'), deps_type=AgentDependencies, output_type=str
     )
     agent = await create_agent_factory({'child': ChildModel().build_model()}).build(definition)
-    profile = ChildProfile(name='explore', description='Read files.', agent=agent, limits=AgentUsageLimits())
+    profile = ChildProfile(name='explore', description='Read files.', agent=agent)
     background = ChildRunCapability[AgentDependencies](
         profiles=(profile,), max_depth=2, background=create_background_runs(store)
     )

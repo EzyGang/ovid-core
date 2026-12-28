@@ -137,8 +137,8 @@ async def test_a_start_above_max_background_or_after_close_gets_a_tool_failure(m
     agent = await build_child_agent(parent, child, store, background=service)
     conversation_id = ConversationId.new()
 
-    await run_parent(agent, store, conversation_id)
-    await service.aclose()
+    async with service:
+        await run_parent(agent, store, conversation_id)
     await run_parent(agent, store, ConversationId.new())
 
     started, closed = get_tool_results(parent.requests[1]), get_tool_results(parent.requests[-1])

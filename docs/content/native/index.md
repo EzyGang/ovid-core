@@ -112,7 +112,7 @@ FFF contributes `find_files`, `fff_grep`, and `multi_grep` after the model loads
 Use distinct binding names only for deliberate multi-workspace agents.
 
 Missing services or operations stop agent construction.
-Call `await workspace.close()` when the agent lifetime ends.
+Open the session with `async with`, or call `await workspace.close()` when the agent lifetime ends.
 Close is idempotent.
 It stops the lazily started FFF provider before it closes the shared native handle.
 
