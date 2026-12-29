@@ -1,14 +1,16 @@
 import re
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable, Iterable, MutableMapping
+from copy import copy
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
 from pydantic import JsonValue
 
 from ovid_core.agents import OvidAgent
 from ovid_core.models import BaseModel
+from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.services import AgentServices
 from ovid_core.sessions.hooks import BaseSessionHook
 
@@ -39,12 +41,14 @@ class RequestContext:
         headers: Iterable[tuple[str, str]] = (),
         client_host: str | None = None,
         request_id: str,
+        conversation_id: ConversationId | None = None,
     ) -> None:
         self._method = method
         self._path = path
         self._headers = MappingProxyType({name.casefold(): value for name, value in headers})
         self._client_host = client_host
         self._request_id = request_id
+        self._conversation_id = conversation_id
 
     @property
     def method(self) -> str:
@@ -61,6 +65,17 @@ class RequestContext:
     @property
     def request_id(self) -> str:
         return self._request_id
+
+    @property
+    def conversation_id(self) -> ConversationId | None:
+        """The conversation that the request uses, or `None` when it names a run or no conversation."""
+        return self._conversation_id
+
+    def with_conversation(self, conversation_id: ConversationId) -> Self:
+        context = copy(self)
+        context._conversation_id = conversation_id
+
+        return context
 
     def get_header(self, name: str) -> str | None:
         return self._headers.get(name.casefold())

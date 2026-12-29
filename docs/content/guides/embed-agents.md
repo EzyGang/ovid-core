@@ -81,10 +81,12 @@ async def authorize(
 ) -> AuthorizationResult:
     principal = await auth_service.authenticate(context.get_header('authorization'))
 
-    return AuthorizationResult(
-        allowed=principal is not None and await principal.can_run(resource_id),
-        principal=principal.id if principal is not None else None,
-    )
+    if principal is None or not await principal.can_run(resource_id):
+        return AuthorizationResult(allowed=False)
+
+    conversation_id = context.conversation_id
+    allowed = conversation_id is None or await owners.claim(conversation_id, principal.id)
+    return AuthorizationResult(allowed=allowed, principal=principal.id)
 
 
 async def dependencies(
@@ -116,6 +118,10 @@ app = create_agent_app(
     store=store,
 )
 ```
+
+`owners` is a service of your application, because the server does not store who owns a conversation.
+Without this check, a user who knows the ID of a conversation can continue it.
+[Authorization and dependencies](../api/server.md#authorization-and-dependencies) describes the rule for `claim`.
 
 Run it from an application entry point:
 
@@ -156,8 +162,8 @@ For every run, the shared runtime uses this sequence:
 
 1. The runtime validates the content type and body size.
 2. The runtime applies global and agent concurrency limits, and starts the smaller of the server run timeout and the agent timeout.
-3. The runtime authorizes the agent ID.
-4. The runtime creates or accepts the conversation ID.
+3. The runtime creates or accepts the conversation ID.
+4. The runtime authorizes the agent ID and the conversation ID.
 5. The runtime loads normalized history from the optional store.
 6. The runtime constructs typed dependencies after authorization.
 7. The runtime streams the registered agent.

@@ -178,8 +178,9 @@ class _AgentServerRuntime:
 
         async with self._global_limit, self._agent_limits[agent_id]:
             async with asyncio.timeout(self._get_run_timeout(registration)) as deadline:
-                _, authorization = await self.check_authorization(agent_id, context)
                 conversation_id = conversation_id or ConversationId.new()
+                context = context.with_conversation(conversation_id)
+                _, authorization = await self.check_authorization(agent_id, context)
                 if operation is not None:
                     operation.authorization = authorization
                     self._active_runs.admit(operation, conversation_id)

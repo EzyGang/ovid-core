@@ -85,7 +85,7 @@ class _ConversationTrees:
         self, agent_id: str, conversation_id: ConversationId, context: RequestContext
     ) -> ConversationTreeResponse:
         store = self._get_tree_store()
-        registration, _ = await self._authorized(agent_id, context)
+        registration, _ = await self._authorized(agent_id, context.with_conversation(conversation_id))
 
         tree = await store.load_tree(conversation_id)
         changing = None
@@ -108,7 +108,7 @@ class _ConversationTrees:
         self, agent_id: str, conversation_id: ConversationId, entry_id: EntryId, context: RequestContext
     ) -> ConversationBranchResponse:
         store = self._get_tree_store()
-        registration, _ = await self._authorized(agent_id, context)
+        registration, _ = await self._authorized(agent_id, context.with_conversation(conversation_id))
 
         with self._runs.hold(conversation_id):
             tree, tool_calls = await self._open_tree(registration, store, conversation_id)
@@ -139,7 +139,7 @@ class _ConversationTrees:
         self, agent_id: str, conversation_id: ConversationId, entry_id: EntryId, context: RequestContext
     ) -> ConversationForkResponse:
         store = self._get_tree_store()
-        registration, _ = await self._authorized(agent_id, context)
+        registration, _ = await self._authorized(agent_id, context.with_conversation(conversation_id))
 
         with self._runs.hold(conversation_id):
             tree, _ = await self._open_tree(registration, store, conversation_id)
@@ -149,6 +149,7 @@ class _ConversationTrees:
             )
 
             async def copy(_: ForkRequest) -> ConversationForkResponse:
+                await self._authorized(agent_id, context.with_conversation(response.conversation_id))
                 await store.fork(conversation_id, target.leaf_id, new_conversation_id=response.conversation_id)
                 return response
 

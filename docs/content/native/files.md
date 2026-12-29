@@ -359,6 +359,7 @@ A patch has a 4 MiB limit and a 256-operation limit.
 The engine checks every path, observation, and hunk before the first commit.
 It then commits in authored order.
 A later failure raises `WorkspacePartialCommitError` with landed and pending paths.
+The same error reports an update whose move fails, because the file then has its new content under the old path.
 Apply-patch does not claim multi-file atomicity.
 
 ### Hashline

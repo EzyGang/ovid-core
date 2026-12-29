@@ -8,7 +8,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from ovid_core._cancellation import run_to_completion
 from ovid_core.errors import CredentialError
 from ovid_core.runtime.events import AgentEvent
-from ovid_core.runtime.identifiers import RunId
+from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.active_runs import _ActiveRun, _ConnectionOwner
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, RequestContext
 from ovid_core.server.errors import (
@@ -214,6 +214,7 @@ class _StdioConnection:
         except KeyError as error:
             raise _UnknownCommandError from error
 
+        context = _bind_conversation(context, arguments)
         authorization = await self._authorize(context, f'command:{command_id}')
         if not authorization.allowed:
             raise _AuthorizationDeniedError
@@ -237,6 +238,16 @@ class _StdioConnection:
         payload = f'{response.model_dump_json()}\n'.encode()
         async with self._write_lock:
             await run_to_completion(self._writer(payload))
+
+
+def _bind_conversation(context: RequestContext, arguments: JsonValue) -> RequestContext:
+    """Tell the authorization which conversation a command names. The handler refuses an invalid ID."""
+    if not isinstance(arguments, dict):
+        return context
+    try:
+        return context.with_conversation(ConversationId.model_validate(arguments.get('conversation_id')))
+    except ValidationError:
+        return context
 
 
 def _build_request_context(request_id: str, path: str) -> RequestContext:
