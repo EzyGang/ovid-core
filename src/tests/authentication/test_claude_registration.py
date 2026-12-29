@@ -14,16 +14,13 @@ from ovid_core.authentication import (
 from ovid_core.claude import ClaudeAuth, MemoryClaudeTokenStore
 from ovid_core.codex import CodexAuth, MemoryCodexTokenStore
 from ovid_core.errors import ClaudeAuthError
-from ovid_core.routing import KnownModel, ModelProviderOption, SelectionOption, build_model_selection_options
+from ovid_core.routing import ModelProviderOption, SelectionOption
 from tests.support.claude_oauth import FakeClaudeServer, build_claude_config
 from tests.support.helpers import make_claude_tokens
 
 
 def _build_registry(mocker: MockerFixture, claude: ClaudeProviderParts | None, *excluded: str) -> ProviderRegistry:
-    mocker.patch(
-        'ovid_core.authentication.providers.get_available_api_key_model_options',
-        return_value=build_model_selection_options(models=(KnownModel(provider='openai', model='gpt'),)),
-    )
+    mocker.patch('ovid_core.adapters.pydantic_ai.models.known_model_names', return_value=('openai:gpt',))
     return create_default_provider_registry(
         api_key_store=lambda _provider: mocker.AsyncMock(),
         codex_auth=cast(CodexAuth, mocker.Mock()),

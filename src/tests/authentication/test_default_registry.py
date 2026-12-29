@@ -13,21 +13,15 @@ from ovid_core.authentication import (
     create_default_provider_registry,
 )
 from ovid_core.codex import CodexAuth, MemoryCodexTokenStore
-from ovid_core.routing import KnownModel, ModelProviderOption, SelectionOption, build_model_selection_options
+from ovid_core.routing import ModelProviderOption, SelectionOption
 
 
 def test_default_registry_derives_pydantic_providers_and_applies_overrides(
     mocker: MockerFixture,
 ) -> None:
-    options = build_model_selection_options(
-        models=(
-            KnownModel(provider='openai', model='gpt'),
-            KnownModel(provider='cerebras', model='model'),
-        )
-    )
     mocker.patch(
-        'ovid_core.authentication.providers.get_available_api_key_model_options',
-        return_value=options,
+        'ovid_core.adapters.pydantic_ai.models.known_model_names',
+        return_value=('openai:gpt', 'cerebras:model'),
     )
     stores: list[str] = []
 
