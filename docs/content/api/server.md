@@ -301,7 +301,8 @@ The models come from `ovid_core.server.models`:
 | `ConversationBranchResponse` | `leaf_id: EntryId \| None`, `draft: str \| None`, `moved: bool`, `abandoned_workspace_tools: tuple[str, ...] \| None` |
 | `ConversationForkResponse` | `conversation_id`, `leaf_id: EntryId \| None`, `pending_prompt: bool` |
 
-Each operation authorizes the caller for the agent, as a run does.
+Each operation authorizes the caller for the agent and the conversation, as a run does.
+A fork also authorizes the caller for the new conversation before it copies the path.
 A tree listing only reads the store.
 A branch or a fork holds the conversation until it ends:
 
@@ -345,10 +346,11 @@ RequestContext(
     headers: Iterable[tuple[str, str]] = (),
     client_host: str | None = None,
     request_id: str,
+    conversation_id: ConversationId | None = None,
 )
 ```
 
-Read-only properties: `method`, `path`, `client_host`, and `request_id`. `get_header(name)` performs a case-insensitive lookup. `repr` excludes headers so authorization material is not exposed.
+Read-only properties: `method`, `path`, `client_host`, `request_id`, and `conversation_id`. `get_header(name)` performs a case-insensitive lookup. `with_conversation(conversation_id)` returns a copy for that conversation. `repr` excludes headers so authorization material is not exposed.
 
 ### Authorization and dependencies
 
@@ -375,7 +377,26 @@ Both callbacks get their arguments by position, so you can select the names of t
 `AuthorizationResult(allowed, principal=None)` is immutable.
 
 Agent transports pass the agent ID as `resource_id`. Stdio commands pass `command:<id>`.
-The callback does not get the prompt of a run, the conversation ID, or the arguments of a command.
+The callback does not get the prompt of a run or the arguments of a command.
+
+`context.conversation_id` names the conversation that the request uses, before the server loads it:
+
+| Request | `conversation_id` |
+| --- | --- |
+| A run, an answer, or a resume, also over AG-UI | The conversation of the run. A new conversation already has its ID. |
+| A tree or a branch | The conversation of the request |
+| A fork | First the source, then in a second call the new conversation |
+| A stdio command | The valid `conversation_id` of its arguments, or `None` |
+| A cancellation or a steer request over HTTP | `None`, because the server compares the principal of the run |
+
+The server does not store owners. A server with several users needs this rule in its callback:
+
+1. Identify the user.
+2. Refuse the request when the conversation has another owner.
+3. Make the user the owner when the conversation has no owner and no messages. Do this in one atomic step.
+4. Refuse the request when the conversation has messages but no owner, for example the conversation of a background child run.
+
+The [document assistant](https://github.com/EzyGang/ovid-native/tree/main/examples/document_assistant) uses this rule.
 
 `allow_parent_process` is a ready-made `AuthorizationCallback` for the stdio server of one local user:
 
@@ -488,7 +509,7 @@ Requests require `Content-Type: application/json`. Body size must not exceed `ma
 
 The server applies `request_timeout_seconds` to the body and the authorization. It enables CORS only when `allowed_origins` is not empty.
 
-The runtime applies global and agent concurrency limits. It authorizes the agent before history access or dependency construction.
+The runtime applies global and agent concurrency limits. It authorizes the agent and the conversation before history access or dependency construction.
 
 The runtime creates a conversation ID when necessary. It loads history and appends new messages through the optional store.
 
@@ -648,8 +669,8 @@ server = create_stdio_server(
 ```
 
 These commands exist only on the stdio server. The native HTTP server and the AG-UI app have no commands.
-The authorization callback gets `command:<id>`, and not the arguments of the command.
-It cannot decide about one conversation, one provider or one MCP server, so use the command sets only for one local user.
+The authorization callback gets `command:<id>` and the conversation of the command, and not the other arguments.
+It cannot decide about one provider or one MCP server, so use the command sets only for one local user.
 [Serve a local application](../guides/serve-a-local-application.md) shows a complete server.
 
 `build_authentication_commands(service)` takes an [`AuthenticationService`](credentials.md#sign-in-sessions):
