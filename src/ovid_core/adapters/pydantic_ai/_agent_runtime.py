@@ -8,11 +8,10 @@ from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolRequests
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
-from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
+from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream, StreamInbox
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryRelay
 from ovid_core.adapters.pydantic_ai._run_input import RunInput
 from ovid_core.adapters.pydantic_ai._usage_tracking import build_usage_limits
-from ovid_core.adapters.pydantic_ai.results import convert_result_from_pydantic
 from ovid_core.agent_runtime import AgentRuntime, AgentStream, RunOptions, StreamOptions
 from ovid_core.compaction.models import CompactionResult
 from ovid_core.errors import CompactionUnavailableError, CredentialError
@@ -66,9 +65,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         usage_limits=build_usage_limits(self._policy),
                         capabilities=run.capabilities,
                     )
-                normalized = convert_result_from_pydantic(
-                    result, approvals=run.approvals.approvals, transcript=run.transcript, redactor=self._redactor
-                )
+                normalized = run.convert_result(result, redactor=self._redactor)
                 await run.recorder.record(normalized.usage)
             except Exception as error:
                 _raise_normalized(error)
@@ -88,7 +85,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         self, prompt: str | Sequence[UserContent] | None, **options: Unpack[StreamOptions[Deps]]
     ) -> AsyncGenerator[AgentStream[Output]]:
         run = RunInput[Deps].create(prompt, options)
-        retries = ProviderRetryRelay[Deps]()
+        inbox: StreamInbox = asyncio.Queue()
         stream: PydanticAIStream[Output] | None = None
         with capture_run_messages() as captured, _log_run(run.run_id, run.conversation_id):
             try:
@@ -103,17 +100,13 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         run_id=str(run.run_id),
                         conversation_id=str(run.conversation_id),
                         usage_limits=build_usage_limits(self._policy),
-                        capabilities=(*run.capabilities, retries),
+                        capabilities=(*run.capabilities, ProviderRetryRelay[Deps](inbox.put_nowait)),
                     ) as events,
                 ):
                     stream = PydanticAIStream(
                         events=events,
-                        run_id=run.run_id,
-                        conversation_id=run.conversation_id,
-                        approvals=run.approvals.approvals,
-                        transcript=run.transcript,
-                        steering=run.steering,
-                        retries=retries.events,
+                        run=run,
+                        inbox=inbox,
                         stream_thinking=self._stream_thinking,
                         redactor=self._redactor,
                     )
@@ -121,7 +114,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
             except (Exception, asyncio.CancelledError) as error:
                 normalized = error if isinstance(error, asyncio.CancelledError) else normalize_run_error(error)
                 if stream is not None:
-                    stream.record_failure(captured, normalized, run.recorder.usage)
+                    stream.record_failure(captured, normalized)
                 _raise_as(error, normalized)
 
         if stream is None or not stream.complete:

@@ -6,6 +6,8 @@ from typing import Self
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.messages import UserContent as PydanticUserContent
+from pydantic_ai.run import AgentRunResult
+from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolRequests
 from pydantic_ai.tools import DeferredToolResults
 
 from ovid_core.adapters.pydantic_ai._deferred_tools import (
@@ -19,12 +21,14 @@ from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
 from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability
 from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_to_pydantic
 from ovid_core.adapters.pydantic_ai.messages import convert_messages_to_pydantic
-from ovid_core.adapters.pydantic_ai.results import RunTranscript
+from ovid_core.adapters.pydantic_ai.results import RunTranscript, convert_result_from_pydantic
 from ovid_core.agent_runtime import StreamOptions
 from ovid_core.errors import AgentRunInputError
 from ovid_core.messages.content import UserContent
 from ovid_core.messages.models import AgentMessage
+from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.identifiers import ConversationId, RunId
+from ovid_core.runtime.results import DeferredRunResult, RunResult
 from ovid_core.tools.deferred import DeferredToolResume, InterruptedRunResume
 
 
@@ -74,6 +78,13 @@ class RunInput[Deps]:
             steering=steering,
             capabilities=(usage, approvals, steering, *journaling, *(() if replay is None else (replay,))),
             transcript=transcript,
+        )
+
+    def convert_result[Output](
+        self, value: AgentRunResult[Output | PydanticDeferredToolRequests], *, redactor: SecretRedactor
+    ) -> RunResult[Output] | DeferredRunResult:
+        return convert_result_from_pydantic(
+            value, approvals=self.approvals.approvals, transcript=self.transcript, redactor=redactor
         )
 
 

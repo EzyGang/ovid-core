@@ -1,4 +1,4 @@
-import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import NoReturn, cast
 
@@ -25,16 +25,16 @@ class ProviderRetryRelay[Deps](AbstractCapability[Deps]):
     waits and recovery cycles of one request can take minutes, and a run that stops during them loses the events.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, deliver: Callable[[OvidProviderRetry], None]) -> None:
         self.id = 'ovid_core.provider_retry_relay'
-        self.events: asyncio.Queue[OvidProviderRetry] = asyncio.Queue()
+        self._deliver = deliver
 
     def listens_to(self, event: AgentStreamEvent) -> bool:
         return isinstance(event, OvidProviderRetry)
 
     async def on_event(self, ctx: PydanticRunContext[Deps], *, event: AgentStreamEvent) -> None:
         del ctx
-        self.events.put_nowait(cast(OvidProviderRetry, event))
+        self._deliver(cast(OvidProviderRetry, event))
 
 
 def get_recovery_delay[Deps](

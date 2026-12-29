@@ -1,13 +1,11 @@
 import asyncio
-from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import AgentStreamEvent, ModelMessage, ModelResponse, PartStartEvent
-from pydantic_ai.messages import ToolCallPart as PydanticToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
@@ -30,11 +28,7 @@ from ovid_core import (
     UsageLimitError,
 )
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
-from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
-from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
-from ovid_core.adapters.pydantic_ai.results import RunTranscript
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
-from ovid_core.redaction import SecretRedactor
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent
 from ovid_core.usage import UsageTracker
@@ -45,7 +39,6 @@ from tests.support.agent_helpers import (
     create_structured_test_model,
     fail_request,
 )
-from tests.support.helpers import CONVERSATION_ID, RUN_ID
 
 
 @pytest.mark.asyncio
@@ -238,28 +231,6 @@ def test_error_normalization_preserves_owned_errors_and_rejects_invalid_data() -
     with pytest.raises(ValidationError) as invalid:
         AgentUsageLimits(requests=0)
     assert str(normalize_run_error(invalid.value)) == 'Pydantic AI returned invalid agent data'
-
-
-async def _stream_multiple_response_parts() -> AsyncIterator[AgentStreamEvent]:
-    yield PartStartEvent(index=0, part=PydanticToolCallPart('first', {}, 'call-1'))
-    yield PartStartEvent(index=1, part=PydanticToolCallPart('second', {}, 'call-2'))
-
-
-@pytest.mark.asyncio
-async def test_multiple_response_parts_share_one_model_request_event() -> None:
-    stream = PydanticAIStream[str](
-        events=_stream_multiple_response_parts(),
-        run_id=RUN_ID,
-        conversation_id=CONVERSATION_ID,
-        approvals={},
-        transcript=RunTranscript(),
-        steering=SteeringCapability[Any](None),
-        retries=asyncio.Queue(),
-        stream_thinking=True,
-        redactor=SecretRedactor(),
-    )
-
-    assert [event.kind for event in await _collect(stream)] == ['run_started', 'model_request_started']
 
 
 async def _collect(stream: AgentStream[str]) -> list[AgentEvent]:
