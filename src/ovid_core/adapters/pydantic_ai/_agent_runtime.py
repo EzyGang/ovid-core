@@ -1,8 +1,8 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
-from typing import Never
+from contextlib import asynccontextmanager, contextmanager
+from typing import Never, Unpack
 
 from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolRequests
@@ -10,21 +10,18 @@ from pydantic_ai.tools import DeferredToolRequests as PydanticDeferredToolReques
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_stream import PydanticAIStream
 from ovid_core.adapters.pydantic_ai._provider_retry import ProviderRetryRelay
-from ovid_core.adapters.pydantic_ai._run_input import RunInput, RunRequest
+from ovid_core.adapters.pydantic_ai._run_input import RunInput
 from ovid_core.adapters.pydantic_ai._usage_tracking import build_usage_limits
 from ovid_core.adapters.pydantic_ai.results import convert_result_from_pydantic
-from ovid_core.agent_runtime import AgentRuntime, AgentStream, PendingContent
+from ovid_core.agent_runtime import AgentRuntime, AgentStream, RunOptions, StreamOptions
 from ovid_core.compaction.models import CompactionResult
 from ovid_core.errors import CompactionUnavailableError, CredentialError
 from ovid_core.messages.content import UserContent
-from ovid_core.messages.models import AgentMessage, AppEntryPart
-from ovid_core.persistence import RunJournal
+from ovid_core.messages.models import AgentMessage
 from ovid_core.policy import AgentRunPolicy
 from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.runtime.results import DeferredRunResult, RunResult
-from ovid_core.tools.deferred import DeferredToolResume, InterruptedRunResume
-from ovid_core.usage.tracking import UsageTracker
 
 
 class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
@@ -52,34 +49,16 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         return self._policy
 
     async def run(
-        self,
-        prompt: str | Sequence[UserContent] | None,
-        *,
-        resume: DeferredToolResume | InterruptedRunResume | None,
-        deps: Deps,
-        messages: tuple[AgentMessage, ...],
-        run_id: RunId | None,
-        conversation_id: ConversationId | None,
-        usage_tracker: UsageTracker | None,
-        entries: tuple[AppEntryPart, ...],
+        self, prompt: str | Sequence[UserContent] | None, **options: Unpack[RunOptions[Deps]]
     ) -> RunResult[Output] | DeferredRunResult:
-        request = RunRequest(
-            prompt=prompt,
-            resume=resume,
-            messages=messages,
-            run_id=run_id,
-            conversation_id=conversation_id,
-            usage_tracker=usage_tracker,
-            entries=entries,
-        )
-        run = RunInput[Deps].create(request, journal=None)
+        run = RunInput[Deps].create(prompt, StreamOptions[Deps](**options, journal=None, pending=None))
         with _log_run(run.run_id, run.conversation_id):
             try:
                 async with asyncio.timeout(self._policy.timeout_seconds):
                     result = await self._agent.run(
                         run.prompt,
                         output_type=[self._agent.output_type, PydanticDeferredToolRequests],
-                        deps=deps,
+                        deps=options['deps'],
                         message_history=run.history,
                         deferred_tool_results=run.results,
                         run_id=str(run.run_id),
@@ -104,42 +83,11 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         except Exception as error:
             _raise_normalized(error)
 
-    def stream(
-        self,
-        prompt: str | Sequence[UserContent] | None,
-        *,
-        resume: DeferredToolResume | InterruptedRunResume | None,
-        deps: Deps,
-        messages: tuple[AgentMessage, ...],
-        run_id: RunId | None,
-        conversation_id: ConversationId | None,
-        usage_tracker: UsageTracker | None,
-        journal: RunJournal | None,
-        entries: tuple[AppEntryPart, ...],
-        pending: PendingContent | None,
-    ) -> AbstractAsyncContextManager[AgentStream[Output]]:
-        request = RunRequest(
-            prompt=prompt,
-            resume=resume,
-            messages=messages,
-            run_id=run_id,
-            conversation_id=conversation_id,
-            usage_tracker=usage_tracker,
-            entries=entries,
-            pending=pending,
-        )
-
-        return self._stream(request, deps=deps, journal=journal)
-
     @asynccontextmanager
-    async def _stream(
-        self,
-        request: RunRequest,
-        *,
-        deps: Deps,
-        journal: RunJournal | None,
+    async def stream(
+        self, prompt: str | Sequence[UserContent] | None, **options: Unpack[StreamOptions[Deps]]
     ) -> AsyncGenerator[AgentStream[Output]]:
-        run = RunInput[Deps].create(request, journal)
+        run = RunInput[Deps].create(prompt, options)
         retries = ProviderRetryRelay[Deps]()
         stream: PydanticAIStream[Output] | None = None
         with capture_run_messages() as captured, _log_run(run.run_id, run.conversation_id):
@@ -149,7 +97,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                     self._agent.run_stream_events(
                         run.prompt,
                         output_type=[self._agent.output_type, PydanticDeferredToolRequests],
-                        deps=deps,
+                        deps=options['deps'],
                         message_history=run.history,
                         deferred_tool_results=run.results,
                         run_id=str(run.run_id),

@@ -2,7 +2,7 @@ from abc import abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypedDict
 
 from ovid_core.agent_build import AgentConstructionDiagnostics
 from ovid_core.agent_definition import AgentDefinition, AgentModelSelector
@@ -52,6 +52,25 @@ class AgentStream[Output](AsyncIterator[AgentEvent], Protocol):
 
         Raise `RunNotActiveError` when the run has ended.
         """
+
+
+class RunOptions[Deps](TypedDict):
+    """The keywords of `AgentRuntime.run`, for a runtime that passes them on."""
+
+    resume: DeferredToolResume | InterruptedRunResume | None
+    deps: Deps
+    messages: tuple[AgentMessage, ...]
+    run_id: RunId | None
+    conversation_id: ConversationId | None
+    usage_tracker: UsageTracker | None
+    entries: tuple[AppEntryPart, ...]
+
+
+class StreamOptions[Deps](RunOptions[Deps]):
+    """The keywords of `AgentRuntime.stream`, for a runtime that passes them on."""
+
+    journal: RunJournal | None
+    pending: PendingContent | None
 
 
 class AgentRuntime[Deps, Output](Protocol):
@@ -140,7 +159,8 @@ class OvidAgent[Deps, Output]:
             entries=entries,
         )
 
-    def stream(
+    @asynccontextmanager
+    async def stream(
         self,
         prompt: str | Sequence[UserContent] | None = None,
         *,
@@ -154,36 +174,6 @@ class OvidAgent[Deps, Output]:
         journal: RunJournal | None = None,
         entries: tuple[AppEntryPart, ...] = (),
         pending: PendingContent | None = None,
-    ) -> AbstractAsyncContextManager[AgentStream[Output]]:
-        return self._stream(
-            prompt,
-            resume=resume,
-            deps=deps,
-            messages=messages,
-            run_id=run_id,
-            conversation_id=conversation_id,
-            usage_tracker=usage_tracker,
-            model=model,
-            journal=journal,
-            entries=entries,
-            pending=pending,
-        )
-
-    @asynccontextmanager
-    async def _stream(
-        self,
-        prompt: str | Sequence[UserContent] | None,
-        *,
-        resume: DeferredToolResume | InterruptedRunResume | None,
-        deps: Deps,
-        messages: tuple[AgentMessage, ...],
-        run_id: RunId | None,
-        conversation_id: ConversationId | None,
-        usage_tracker: UsageTracker | None,
-        model: AgentModelSelector | None,
-        journal: RunJournal | None,
-        entries: tuple[AppEntryPart, ...],
-        pending: PendingContent | None,
     ) -> AsyncGenerator[AgentStream[Output]]:
         runtime = await self._resolve_runtime(model)
 

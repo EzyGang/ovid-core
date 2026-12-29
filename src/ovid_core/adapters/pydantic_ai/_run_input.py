@@ -20,26 +20,12 @@ from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, Usa
 from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_to_pydantic
 from ovid_core.adapters.pydantic_ai.messages import convert_messages_to_pydantic
 from ovid_core.adapters.pydantic_ai.results import RunTranscript
-from ovid_core.agent_runtime import PendingContent
+from ovid_core.agent_runtime import StreamOptions
 from ovid_core.errors import AgentRunInputError
 from ovid_core.messages.content import UserContent
-from ovid_core.messages.models import AgentMessage, AppEntryPart
-from ovid_core.persistence import RunJournal
+from ovid_core.messages.models import AgentMessage
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.deferred import DeferredToolResume, InterruptedRunResume
-from ovid_core.usage.tracking import UsageTracker
-
-
-@dataclass(frozen=True, slots=True)
-class RunRequest:
-    prompt: str | Sequence[UserContent] | None
-    resume: DeferredToolResume | InterruptedRunResume | None
-    messages: tuple[AgentMessage, ...]
-    run_id: RunId | None
-    conversation_id: ConversationId | None
-    usage_tracker: UsageTracker | None
-    entries: tuple[AppEntryPart, ...]
-    pending: PendingContent | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,23 +42,24 @@ class RunInput[Deps]:
     transcript: RunTranscript
 
     @classmethod
-    def create(cls, request: RunRequest, journal: RunJournal | None) -> Self:
-        prompt, resume = request.prompt, request.resume
+    def create(cls, prompt: str | Sequence[UserContent] | None, options: StreamOptions[Deps]) -> Self:
+        resume, messages = options['resume'], options['messages']
         if resume is None if prompt is None else isinstance(resume, InterruptedRunResume):
             raise AgentRunInputError('Agent run requires a prompt or resume input, not both for an interrupted run')
 
-        run_id, conversation_id = _resolve_identities(request.messages, request.run_id, request.conversation_id)
-        replay = InterruptedRunReplay[Deps](request.messages) if isinstance(resume, InterruptedRunResume) else None
-        history, transcript = _build_transcript(request, replay, run_id, conversation_id)
-        recorder = RunUsageRecorder(tracker=request.usage_tracker)
+        run_id, conversation_id = _resolve_identities(messages, options['run_id'], options['conversation_id'])
+        replay = InterruptedRunReplay[Deps](messages) if isinstance(resume, InterruptedRunResume) else None
+        history, transcript = _build_transcript(options, replay, run_id, conversation_id)
+        recorder = RunUsageRecorder(tracker=options['usage_tracker'])
         approvals = StaticApprovalRecorder[Deps]()
-        steering = SteeringCapability[Deps](request.pending)
+        steering = SteeringCapability[Deps](options['pending'])
+        journal = options['journal']
         journaling = (
             ()
             if journal is None
             else (TranscriptJournalCapability[Deps](journal=journal, run_id=run_id, leading=transcript.leading),)
         )
-        usage = UsageTrackingCapability[Deps](tracker=request.usage_tracker, recorder=recorder)
+        usage = UsageTrackingCapability[Deps](tracker=options['usage_tracker'], recorder=recorder)
 
         return cls(
             prompt=prompt if prompt is None or isinstance(prompt, str) else convert_user_content_to_pydantic(prompt),
@@ -91,7 +78,7 @@ class RunInput[Deps]:
 
 
 def _build_transcript[Deps](
-    request: RunRequest,
+    options: StreamOptions[Deps],
     replay: InterruptedRunReplay[Deps] | None,
     run_id: RunId,
     conversation_id: ConversationId,
@@ -100,18 +87,19 @@ def _build_transcript[Deps](
 
     The closing request of interrupted calls and then the app entries start the run delta.
     """
-    closing = build_interrupted_closing(request.messages, conversation_id) if request.resume is None else None
-    base = request.messages if replay is None else replay.history
+    messages, parts = options['messages'], options['entries']
+    closing = build_interrupted_closing(messages, conversation_id) if options['resume'] is None else None
+    base = messages if replay is None else replay.history
     history = convert_messages_to_pydantic(base if closing is None else (*base, closing))
     entries = (
         AgentMessage(
             role='request',
-            parts=request.entries,
+            parts=parts,
             run_id=run_id,
             conversation_id=conversation_id,
             timestamp=datetime.now(UTC),
         )
-        if request.entries
+        if parts
         else None
     )
     leading = tuple(message for message in (closing, entries) if message is not None)
