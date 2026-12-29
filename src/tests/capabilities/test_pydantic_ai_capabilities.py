@@ -8,9 +8,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core.adapters.pydantic_ai import adapt_integration_capability, wrap_pydantic_ai_capability
-from ovid_core.agents import AgentDefinition
-from ovid_core.routing.models import ModelRef
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 @dataclass
@@ -64,12 +62,6 @@ async def test_pydantic_ai_capability_runs_with_full_lifecycle() -> None:
 
         return ModelResponse(parts=(TextPart('proxied'),))
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=(wrap_pydantic_ai_capability(source),),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond), capabilities=(wrap_pydantic_ai_capability(source),))
 
     assert (await agent.run('Use the capability.', deps=None)).output == 'proxied'

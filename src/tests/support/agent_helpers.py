@@ -6,11 +6,16 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo
 from pydantic_ai.models.test import TestModel
 
-from ovid_core import AgentFactory, DefaultAgentCompiler
+from ovid_core import AgentDefinition, AgentFactory, AgentRunPolicy, DefaultAgentCompiler, OvidAgent
+from ovid_core.capabilities import BaseCapability
+from ovid_core.capabilities.base import InstructionSource
 from ovid_core.config import ModelConfig, OvidConfig
+from ovid_core.hooks import BaseToolHook
 from ovid_core.mcp import MCPOAuthRecord, MCPServerConfig
 from ovid_core.oauth import TokenStore
-from ovid_core.routing import ModelCapabilities, ModelHandle, ModelRuntime
+from ovid_core.redaction import SecretRedactor
+from ovid_core.routing import ModelCapabilities, ModelHandle, ModelRef, ModelRuntime
+from ovid_core.tools import BaseToolset
 
 
 RETRY_SLEEP = 'pydantic_ai.capabilities.retry_on_model_errors._agent_graph_sleep'
@@ -73,6 +78,33 @@ def create_agent_factory(
         compiler=compiler or DefaultAgentCompiler(),
         mcp_token_stores=mcp_token_stores,
     )
+
+
+async def build_agent[Deps](
+    model: Model,
+    deps_type: type[Deps] = type(None),
+    *,
+    instructions: tuple[InstructionSource[Deps], ...] = (),
+    capabilities: tuple[BaseCapability[Deps], ...] = (),
+    toolsets: tuple[BaseToolset[Deps], ...] = (),
+    hooks: tuple[BaseToolHook[Deps], ...] = (),
+    policy: AgentRunPolicy = AgentRunPolicy(),
+    redactor: SecretRedactor | None = None,
+) -> OvidAgent[Deps, str]:
+    """Build an agent with a text output that runs on one model."""
+    definition = AgentDefinition[Deps, str](
+        model=ModelRef(name='primary'),
+        deps_type=deps_type,
+        output_type=str,
+        instructions=instructions,
+        capabilities=capabilities,
+        toolsets=toolsets,
+        hooks=hooks,
+        policy=policy,
+        redactor=redactor,
+    )
+
+    return await create_agent_factory({'primary': model}).build(definition)
 
 
 def create_structured_test_model() -> TestModel:

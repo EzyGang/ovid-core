@@ -14,7 +14,6 @@ from tests.support.agent_consumer import AgentDependencies, WaitTool
 from tests.support.agent_helpers import create_agent_factory
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('failure', 'expected_type', 'code'),
     [

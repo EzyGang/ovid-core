@@ -39,7 +39,7 @@ from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.events import AgentEvent, CapabilityEvent, RunFailedEvent
 from ovid_core.runtime.results import RunResult
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent, create_agent_factory
 
 
 _DEFINITION = AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
@@ -152,14 +152,12 @@ async def test_a_thinking_only_length_stop_gets_one_follow_up_at_a_lower_effort(
 
     mocker.patch.object(FunctionStreamedResponse, '_get_event_iterator', stop)
     model = FunctionModel(stream_function=respond, profile=ModelProfile(supports_thinking=True))
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+    agent = await build_agent(
+        model,
+        AgentDependencies,
         toolsets=(ConsumerToolset((AddTool(),)),),
         capabilities=(ProviderCapability(id='thinking', config=ThinkingCapabilityConfig(effort='high')), *capabilities),
     )
-    agent = await create_agent_factory({'primary': model}).build(definition)
     async with agent.stream('Add.', deps=AgentDependencies(prefix='prefix')) as stream:
         events = [event async for event in stream]
 

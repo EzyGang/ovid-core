@@ -32,7 +32,6 @@ from tests.support.agent_consumer import AgentDependencies, ConsumerToolset, Rec
 from tests.support.agent_helpers import UnsupportedRuntime, create_agent_factory, fail_request
 
 
-@pytest.mark.asyncio
 async def test_run_cancellation_timeout_limits_and_failures_are_stable() -> None:
     wait_tool = WaitTool()
     wait_factory = create_agent_factory({'primary': TestModel(call_tools=['wait'])})
@@ -118,7 +117,6 @@ async def test_a_model_that_the_provider_does_not_offer_is_named_in_the_error() 
     )
 
 
-@pytest.mark.asyncio
 async def test_construction_failures_extension_provenance_and_core_only_surface() -> None:
     unsupported_factory = create_agent_factory({'primary': UnsupportedRuntime()})
     with pytest.raises(AgentConstructionError, match='not compatible'):

@@ -12,15 +12,13 @@ from pytest_mock import MockerFixture
 
 from ovid_core.adapters.pydantic_ai.integrations import adapt_integration_capability
 from ovid_core.adapters.pydantic_ai.output_limits import ToolOutputLimitsAdapter
-from ovid_core.agents import AgentDefinition
 from ovid_core.artifacts import FileArtifactStore
 from ovid_core.capabilities import BaseCapability, CapabilityContributions, OutputLimitBand, ToolOutputLimitsCapability
 from ovid_core.messages import BinaryContent, ToolReturnPart
 from ovid_core.read import ReadCapability
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunResult
 from ovid_core.tools import ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.tool_result_consumer import FixedResultTool
 
 
@@ -67,17 +65,14 @@ async def test_a_spilled_result_names_its_artifact_and_read_returns_a_middle_win
             tools=(FixedResultTool(ToolResult(content=_FULL, metadata={'exit_code': 0}, files=(_IMAGE,))),),
         ),
     )
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(respond),
         capabilities=(
             report,
             _create_limits(FileArtifactStore(tmp_path, keep_for=timedelta(days=7))),
             ReadCapability(),
         ),
     )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     result = await agent.run('Report.', deps=None)
 

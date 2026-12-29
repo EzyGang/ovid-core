@@ -4,13 +4,12 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from ovid_core import AgentDefinition, AgentRunPolicy, AgentUsageLimits
+from ovid_core import AgentRunPolicy, AgentUsageLimits
 from ovid_core.capabilities import REQUEST_BUDGET_WRAP_UP_PROMPT, RequestBudgetCapability
-from ovid_core.routing import ModelRef
 from ovid_core.usage.models import Usage
 from ovid_core.usage.tracking import UsageTracker
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 WARNING = 'Configured run limits are approaching.'
@@ -31,15 +30,13 @@ async def test_request_budget_warns_near_limit_and_wraps_up_last_request(limited
 
         return ModelResponse(parts=(ToolCallPart('add', {'left': 1, 'right': 2}),))
 
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(respond),
+        AgentDependencies,
         toolsets=(ConsumerToolset((AddTool(),)),),
         capabilities=(RequestBudgetCapability[AgentDependencies](requests=3, warning_threshold=0.3),),
         policy=AgentRunPolicy(limits=AgentUsageLimits(requests=None if limited_by_tracker else 3)),
     )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     tracker = UsageTracker(limits=AgentUsageLimits(requests=5 if limited_by_tracker else None))
     # Another run already used two of the five requests of the tracker.
     await tracker.add(Usage(request_count=2))

@@ -72,7 +72,6 @@ def test_refused_login_inside_a_connection_error_does_not_select_a_fallback() ->
     assert not should_fallback(error)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('limits', 'usage'),
     (
@@ -95,7 +94,6 @@ async def test_tracker_rejects_each_aggregate_limit(
     assert tracker.usage == usage
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('limits', 'usage', 'check', 'message'),
     (
@@ -138,7 +136,6 @@ async def test_tracker_checks_boundaries_before_work(
         check(tracker)
 
 
-@pytest.mark.asyncio
 async def test_tracker_allows_work_below_optional_limits() -> None:
     tracker = UsageTracker(limits=AgentUsageLimits(tool_calls=2))
     await tracker.add(Usage(tool_calls=1))

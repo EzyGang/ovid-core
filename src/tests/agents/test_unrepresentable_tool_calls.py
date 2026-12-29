@@ -8,11 +8,9 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from pydantic_ai.toolsets import FunctionToolset
 
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
-from ovid_core.agents import AgentDefinition
 from ovid_core.messages import AgentMessage, OpaqueResponsePart, ToolCallPart
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import RunCompletedEvent, ToolCallEvent, ToolResultEvent
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 def _get_response_parts(messages: tuple[AgentMessage, ...]) -> list[tuple[type, str]]:
@@ -47,14 +45,10 @@ async def test_tool_call_without_a_name_does_not_fail_a_run_or_a_stream() -> Non
         else:
             yield 'Done.'
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(respond, stream_function=respond_stream),
         capabilities=(wrap_pydantic_ai_capability(Toolset(FunctionToolset([lookup]), id='lookups')),),
     )
-    model = FunctionModel(respond, stream_function=respond_stream)
-    agent = await create_agent_factory({'primary': model}).build(definition)
 
     result = await agent.run('Look.', deps=None)
     async with agent.stream('Look.', deps=None) as stream:

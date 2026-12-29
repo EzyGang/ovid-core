@@ -6,18 +6,17 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
-from ovid_core import AgentDefinition, AgentRunError, InMemoryConversationStore, OvidAgent
+from ovid_core import AgentRunError, InMemoryConversationStore, OvidAgent
 from ovid_core.capabilities import BaseCapability, HistoryProcessorCapability
 from ovid_core.compaction import CompactionCapability
 from ovid_core.messages import AgentMessage, UserPromptPart
 from ovid_core.messages import TextPart as OvidTextPart
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunContext
 from ovid_core.runtime.events import UsageUpdateEvent
 from ovid_core.usage import RequestUsage, Usage, UsageTracker
 from tests.child_runs.child_helpers import run_parent
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.deferred_consumer import SafeTool
 
 
@@ -90,16 +89,12 @@ async def _build_agent(
     *capabilities: BaseCapability[AgentDependencies], fails: bool = False
 ) -> OvidAgent[AgentDependencies, str]:
     model = _ToolModel(fails=fails)
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+
+    return await build_agent(
+        FunctionModel(model.respond, stream_function=model.stream),
+        AgentDependencies,
         toolsets=(ConsumerToolset((SafeTool(),)),),
         capabilities=capabilities,
-    )
-
-    return await create_agent_factory({'primary': FunctionModel(model.respond, stream_function=model.stream)}).build(
-        definition
     )
 
 

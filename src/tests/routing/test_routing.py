@@ -72,7 +72,6 @@ def _build_router() -> tuple[ModelRouter, RoutingFactory]:
     return router, factory
 
 
-@pytest.mark.asyncio
 async def test_exact_alias_candidates_and_routes_resolve_deterministically() -> None:
     router, factory = _build_router()
 
@@ -95,7 +94,6 @@ async def test_exact_alias_candidates_and_routes_resolve_deterministically() -> 
     assert factory.builds == 2
 
 
-@pytest.mark.asyncio
 async def test_missing_selectors_and_alias_collisions_fail() -> None:
     router, _ = _build_router()
 

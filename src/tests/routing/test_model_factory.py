@@ -20,7 +20,6 @@ from ovid_core.errors import CredentialError
 from ovid_core.routing import ModelRef, ModelRouter
 
 
-@pytest.mark.asyncio
 async def test_generic_pydantic_factory_applies_settings_concurrency_and_capabilities() -> None:
     config = OvidConfig.model_validate(
         {
@@ -48,7 +47,6 @@ async def test_generic_pydantic_factory_applies_settings_concurrency_and_capabil
     assert isinstance(plain._runtime, TestModel)
 
 
-@pytest.mark.asyncio
 async def test_default_factory_discovers_context_window_from_model_metadata(mocker: MockerFixture) -> None:
     model = OpenAIResponsesModel('gpt-5.4', provider=OpenAIProvider(api_key='test-key'))
     mocker.patch('ovid_core.adapters.pydantic_ai.models.infer_model', return_value=model)
@@ -62,7 +60,6 @@ async def test_default_factory_discovers_context_window_from_model_metadata(mock
     assert handle.context_window == 1_050_000
 
 
-@pytest.mark.asyncio
 async def test_anthropic_route_keeps_the_inferred_provider_settings_and_profile() -> None:
     async def resolve_provider_api_key(_model_id: str, _provider: str) -> SecretStr:
         return SecretStr('anthropic-key')
@@ -82,7 +79,6 @@ async def test_anthropic_route_keeps_the_inferred_provider_settings_and_profile(
         assert model.profile == inferred.profile
 
 
-@pytest.mark.asyncio
 async def test_context_discovery_falls_back_from_custom_url_to_provider(mocker: MockerFixture) -> None:
     provider = OpenAIProvider(base_url='https://models.example.test/v1', api_key='test-key')
     model = OpenAIResponsesModel('gpt-5.4', provider=provider)
@@ -97,7 +93,6 @@ async def test_context_discovery_falls_back_from_custom_url_to_provider(mocker: 
     assert handle.context_window == 1_050_000
 
 
-@pytest.mark.asyncio
 async def test_application_gateway_key_preserves_gateway_endpoint(mocker: MockerFixture) -> None:
     mocker.patch.dict('os.environ', {'PYDANTIC_AI_GATEWAY_BASE_URL': 'https://gateway.example.test/proxy'})
 
@@ -160,7 +155,6 @@ async def test_a_missing_provider_environment_variable_is_a_credential_failure(m
     assert handle.model_name == 'llama-3.3-70b-versatile'
 
 
-@pytest.mark.asyncio
 async def test_known_catalog_and_generic_construction_errors_are_safe() -> None:
     catalog = get_known_models()
     factory = DefaultModelFactory()

@@ -26,7 +26,6 @@ class PresentedAddTool(AddTool):
     presentation = ToolPresentation(wire_name='sum')
 
 
-@pytest.mark.asyncio
 async def test_factory_exposes_extension_context_before_compilation() -> None:
     model = TestModel(
         call_tools=['sum'],
@@ -106,7 +105,6 @@ def test_factory_rejects_api_key_resolver_with_custom_model_factory(mocker: Mock
         )
 
 
-@pytest.mark.asyncio
 async def test_factory_compiles_exact_inputs_fallback_diagnostics_and_continuation() -> None:
     failing = FunctionModel(fail_request, model_name='failing')
     working = create_structured_test_model()
@@ -160,7 +158,6 @@ async def test_factory_compiles_exact_inputs_fallback_diagnostics_and_continuati
     assert continued.run_id != result.run_id
 
 
-@pytest.mark.asyncio
 async def test_agent_overrides_model_for_one_run_and_stream() -> None:
     primary = TestModel(model_name='primary')
     alternate = TestModel(model_name='alternate')
@@ -183,7 +180,6 @@ async def test_agent_overrides_model_for_one_run_and_stream() -> None:
     assert primary.last_model_request_parameters is not None
 
 
-@pytest.mark.asyncio
 async def test_direct_agent_rejects_unavailable_model_override(mocker: MockerFixture) -> None:
     factory = create_agent_factory({'primary': create_structured_test_model()})
     built = await factory.build(consumer.build_text_definition())
@@ -197,7 +193,6 @@ async def test_direct_agent_rejects_unavailable_model_override(mocker: MockerFix
         )
 
 
-@pytest.mark.asyncio
 async def test_factory_applies_session_model_override_and_configured_mcp() -> None:
     mcp = MCPServerConfig(
         id='configured-mcp',
@@ -225,7 +220,6 @@ async def test_factory_applies_session_model_override_and_configured_mcp() -> No
     ]
 
 
-@pytest.mark.asyncio
 async def test_instrumentation_preserves_global_defaults_and_supports_per_agent_settings(
     mocker: MockerFixture,
 ) -> None:
@@ -243,7 +237,6 @@ async def test_instrumentation_preserves_global_defaults_and_supports_per_agent_
     assert settings.include_content is True
 
 
-@pytest.mark.asyncio
 async def test_stream_normalizes_ordered_lifecycle_tools_output_and_usage() -> None:
     factory = create_agent_factory({'working': create_structured_test_model()})
     agent = await factory.build(
@@ -281,7 +274,6 @@ async def test_stream_normalizes_ordered_lifecycle_tools_output_and_usage() -> N
     assert any(part.kind == 'tool_return' for message in result.messages for part in message.parts)
 
 
-@pytest.mark.asyncio
 async def test_unknown_tool_is_retried_under_default_policy_in_stream_and_history() -> None:
     async def call_unknown_tool_once(
         messages: list[ModelMessage],

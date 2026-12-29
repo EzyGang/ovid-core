@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelResponse
 from pydantic_ai.messages import TextPart as PydanticTextPart
 from pydantic_ai.models.function import DeltaThinkingPart, FunctionModel
 
-from ovid_core import AgentDefinition, AgentRetryPolicy, AgentRunPolicy
+from ovid_core import AgentRetryPolicy, AgentRunPolicy
 from ovid_core.artifacts import FileArtifactStore
 from ovid_core.capabilities import (
     CodeModeCapabilityConfig,
@@ -21,10 +21,9 @@ from ovid_core.errors import AgentRunError, ToolExecutionError
 from ovid_core.hooks import Deny
 from ovid_core.messages import TextPart
 from ovid_core.redaction import SecretRedactor
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import RunFailedEvent, RunResult, TextDeltaEvent, ToolCallEvent
 from ovid_core.runtime.events import ThinkingDeltaEvent
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.hook_consumer import DecisionHook
 from tests.support.leak_consumer import LABEL, SECRET, LeakRun, LeakyHook, build_upstream_tool
 
@@ -190,13 +189,7 @@ async def test_a_call_runs_with_the_exact_arguments_and_its_event_shows_the_labe
 
 async def test_a_run_without_a_stream_gives_the_redacted_output() -> None:
     model = FunctionModel(lambda messages, info: ModelResponse(parts=[PydanticTextPart(f'It is {SECRET}')]))
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        redactor=SecretRedactor((('key', SECRET),)),
-    )
-    agent = await create_agent_factory({'primary': model}).build(definition)
+    agent = await build_agent(model, redactor=SecretRedactor((('key', SECRET),)))
 
     result = await agent.run('Go.', deps=None)
 

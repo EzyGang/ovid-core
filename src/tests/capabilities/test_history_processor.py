@@ -1,14 +1,12 @@
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import HistoryProcessorCapability
 from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import RunContext
 from tests.child_runs.child_helpers import StepModel
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.deferred_consumer import SafeTool
 
 
@@ -26,13 +24,8 @@ async def test_history_processor_replaces_active_history_between_model_requests(
         del info
         return ModelResponse(parts=(TextPart(f'{len(messages)} messages'),))
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=(HistoryProcessorCapability(id='history', processor=compact),),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    processor = HistoryProcessorCapability(id='history', processor=compact)
+    agent = await build_agent(FunctionModel(respond), capabilities=(processor,))
     first = await agent.run('First.', deps=None)
     second = await agent.run('Second.', deps=None, messages=first.history)
 
@@ -54,13 +47,8 @@ async def test_history_processor_replacement_keeps_app_entries_after_the_replace
         del messages, info
         return ModelResponse(parts=(TextPart('Done.'),))
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=(HistoryProcessorCapability(id='history', processor=keep_last),),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    processor = HistoryProcessorCapability(id='history', processor=keep_last)
+    agent = await build_agent(FunctionModel(respond), capabilities=(processor,))
     entry = AppEntryPart(entry_type='bookmark')
     history = (
         AgentMessage(role='request', parts=(UserPromptPart(content='Old.'),)),
@@ -79,14 +67,12 @@ async def test_an_unchanged_history_keeps_the_original_messages() -> None:
         return messages
 
     model = StepModel((('safe', {'value': 1}, 'c1'),))
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+    agent = await build_agent(
+        model.build_model(),
+        AgentDependencies,
         toolsets=(ConsumerToolset((SafeTool(),)),),
         capabilities=(HistoryProcessorCapability(id='history', processor=keep),),
     )
-    agent = await create_agent_factory({'primary': model.build_model()}).build(definition)
 
     async with agent.stream('Go.', deps=AgentDependencies(prefix='p')) as stream:
         async for _ in stream:

@@ -14,7 +14,7 @@ from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunPolicy, ProviderError, ProviderRetryPolicy
 from ovid_core.routing import ModelRef, ModelRouteRef
-from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
+from tests.support.agent_helpers import RETRY_SLEEP, build_agent, create_agent_factory
 
 
 def _build_unavailable_response(
@@ -52,12 +52,9 @@ async def _route_run(first: FunctionModel, calls: list[str]) -> str:
 async def test_policy_sets_attempts_and_backoff(mocker: MockerFixture) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     calls: list[str] = []
-    policy = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=2, initial_delay_seconds=0.5))
-    factory = create_agent_factory(
-        {'primary': FunctionModel(_build_unavailable_response('primary', calls), model_name='primary')}
-    )
-    agent = await factory.build(
-        AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str, policy=policy)
+    agent = await build_agent(
+        FunctionModel(_build_unavailable_response('primary', calls), model_name='primary'),
+        policy=AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=2, initial_delay_seconds=0.5)),
     )
 
     with pytest.raises(ProviderError, match='status 503'):

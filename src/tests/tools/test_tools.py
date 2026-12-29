@@ -8,14 +8,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
-from ovid_core import AgentDefinition, AgentRetryPolicy, AgentRunPolicy, ExtensionCollisionError, ToolExecutionError
+from ovid_core import AgentRetryPolicy, AgentRunPolicy, ExtensionCollisionError, ToolExecutionError
 from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter
 from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
 from ovid_core.capabilities import BaseCapability, CapabilityContributions, CapabilityModelSettings
-from ovid_core.routing import ModelRef
 from ovid_core.tools import ToolApproval, ToolExecutionContext, ToolPresentation, ToolResult
 from tests.support.agent_consumer import AddArguments, AddTool, AgentDependencies, RecordingHook, TrackingToolset
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 class InspectedAddTool(AddTool):
@@ -172,13 +171,7 @@ async def test_capabilities_compile_contributions_and_execute_through_real_agent
 
         return ModelResponse(parts=(ToolCallPart('add', {'left': 2, 'right': 3}, 'call-1'),))
 
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        capabilities=(capability,),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond), AgentDependencies, capabilities=(capability,))
     deps = AgentDependencies(prefix='agent')
     result = await agent.run('Add values', deps=deps)
 
@@ -201,14 +194,12 @@ async def test_agent_retry_policy_reaches_capability_tools_through_the_compiler(
         del messages, info
         return ModelResponse(parts=(ToolCallPart('add', {'left': 1, 'right': 2}, 'call-1'),))
 
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(respond),
+        AgentDependencies,
         capabilities=(capability,),
         policy=AgentRunPolicy(retries=AgentRetryPolicy(tools=0, tool_failures='raise')),
     )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     with pytest.raises(ToolExecutionError, match='controlled failure'):
         await agent.run('Fail.', deps=AgentDependencies(prefix='raise'))

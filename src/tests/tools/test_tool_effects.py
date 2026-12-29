@@ -15,13 +15,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.tools import ToolDefinition
 
 import ovid_core
-from ovid_core import AgentDefinition
 from ovid_core.adapters.pydantic_ai import resolve_effect, wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
-from ovid_core.routing import ModelRef
 from ovid_core.tools import BaseTool, ToolEffect
 from tests.support.agent_consumer import AddTool, AgentDependencies
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 READ_SAFE = ToolEffect(kind='read', replay='safe')
@@ -74,13 +72,9 @@ async def test_capability_before_tool_execute_sees_ovid_effect() -> None:
 
         return ModelResponse(parts=(ToolCallPart('add', {'left': 2, 'right': 3}, 'call-1'),))
 
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        capabilities=(tools, wrap_pydantic_ai_capability(recorder)),
+    agent = await build_agent(
+        FunctionModel(respond), AgentDependencies, capabilities=(tools, wrap_pydantic_ai_capability(recorder))
     )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
     await agent.run('Add values', deps=AgentDependencies(prefix='agent'))
 
     [tool_def] = recorder.tool_defs

@@ -10,7 +10,7 @@ from pytest_mock import MockerFixture
 from ovid_core import AgentDefinition, AgentRunPolicy, OvidCoreError, ProviderRetryPolicy
 from ovid_core.routing import ModelRef, ModelRouteRef
 from ovid_core.runtime.events import AgentEvent, ProviderRetryEvent
-from tests.support.agent_helpers import FALLBACK_SLEEP, RETRY_SLEEP, create_agent_factory
+from tests.support.agent_helpers import FALLBACK_SLEEP, RETRY_SLEEP, build_agent, create_agent_factory
 
 
 _DELAYS = (15.0, 30.0, 60.0, 60.0, 60.0)
@@ -134,13 +134,9 @@ async def test_final_failures_start_no_cycle(
         calls.append('primary')
         return respond(messages, info)
 
-    agent = await create_agent_factory({'primary': FunctionModel(record, model_name='primary')}).build(
-        AgentDefinition(
-            model=ModelRef(name='primary'),
-            deps_type=type(None),
-            output_type=str,
-            policy=AgentRunPolicy(provider_retry=ProviderRetryPolicy(recovery_delays_seconds=_DELAYS)),
-        )
+    agent = await build_agent(
+        FunctionModel(record, model_name='primary'),
+        policy=AgentRunPolicy(provider_retry=ProviderRetryPolicy(recovery_delays_seconds=_DELAYS)),
     )
     with pytest.raises(OvidCoreError):
         await agent.run('Hello.', deps=None)
