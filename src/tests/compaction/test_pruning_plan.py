@@ -194,6 +194,7 @@ def test_a_later_successful_change_of_the_same_file_supersedes_a_file_read_on_a_
     assert plan_after({'path': 'b.py', 'destination': 'a.py'}) == pruned
     assert plan_after({'path': 'a.py'}, outcome='failed') == [None]
     assert plan_after({'path': 'b.py', 'destination': None}) == [None]
+    assert plan_after('a.py') == [None]
 
 
 def test_manual_prune_ignores_the_trigger_and_keeps_the_tail_and_the_newest_request() -> None:
