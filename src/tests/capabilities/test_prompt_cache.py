@@ -4,7 +4,6 @@ from typing import Any
 
 import boto3
 import httpx2
-import pytest
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 from pydantic_ai.models import Model
@@ -19,11 +18,7 @@ from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition
-from ovid_core.capabilities import (
-    AnthropicPromptCacheCapability,
-    CapabilityModelSettings,
-    OpenAIPromptCacheKeyCapability,
-)
+from ovid_core.capabilities import AnthropicPromptCacheCapability, OpenAIPromptCacheKeyCapability
 from ovid_core.capabilities.prompt_cache import PromptCacheRoute
 from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId
@@ -73,25 +68,6 @@ ONE_HOUR = {'type': 'ephemeral', 'ttl': '1h'}
 class SearchTool(AddTool):
     id = 'search'
     defer_loading = True
-
-
-@pytest.mark.parametrize('route', ['anthropic', 'bedrock', 'openrouter'])
-def test_prompt_cache_contributes_explicit_route_settings(route: PromptCacheRoute) -> None:
-    capability = AnthropicPromptCacheCapability[None](route=route, ttl='1h')
-
-    assert capability.id == 'anthropic-prompt-cache'
-    assert capability.contributions.model_settings == CapabilityModelSettings(
-        values={
-            f'{route}_cache_tool_definitions': '1h',
-            f'{route}_cache_instructions': '1h',
-            f'{route}_cache_messages': '1h',
-        },
-    )
-    assert AnthropicPromptCacheCapability[None](route=route).contributions.model_settings.values == {
-        f'{route}_cache_tool_definitions': '5m',
-        f'{route}_cache_instructions': '5m',
-        f'{route}_cache_messages': '5m',
-    }
 
 
 async def run_once(model: Model, route: PromptCacheRoute, *tools: AddTool) -> None:

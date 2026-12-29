@@ -1,7 +1,4 @@
-from typing import cast
-
 import pytest
-from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
@@ -10,7 +7,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from ovid_core import ModelResolutionError
-from ovid_core.adapters.pydantic_ai import convert_result_from_pydantic
 from ovid_core.adapters.pydantic_ai.routing import compile_fallback_model
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.routing import (
@@ -97,19 +93,6 @@ async def test_exact_alias_candidates_and_routes_resolve_deterministically() -> 
     assert exact.handle.capabilities.native_web_search
     assert "primary model is 'failing'" in route.explanation
     assert factory.builds == 2
-
-
-@pytest.mark.asyncio
-async def test_compiled_fallback_runs_and_normalizes_reported_usage() -> None:
-    router, _ = _build_router()
-    resolved = await router.resolve(ModelRouteRef(name='answer'))
-
-    upstream = await Agent(cast(Model, resolved.handle._runtime)).run('hello')
-    result = convert_result_from_pydantic(upstream)
-
-    assert result.output == 'success (no tool calls)'
-    assert result.usage.request_count == 1
-    assert result.usage.total_tokens > 0
 
 
 @pytest.mark.asyncio

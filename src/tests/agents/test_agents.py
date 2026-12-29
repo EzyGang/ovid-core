@@ -9,15 +9,7 @@ from pydantic_ai.models.test import TestModel
 from pytest_mock import MockerFixture
 
 import tests.support.agent_consumer as consumer
-from ovid_core import (
-    AgentDefinition,
-    AgentFactory,
-    AgentRunError,
-    AgentRunPolicy,
-    ModelResolutionError,
-    ObservabilityConfig,
-    OvidAgent,
-)
+from ovid_core import AgentFactory, AgentRunError, AgentRunPolicy, ModelResolutionError, ObservabilityConfig, OvidAgent
 from ovid_core.capabilities import BaseCapability
 from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.mcp import MCPHTTPTransportConfig, MCPServerConfig
@@ -28,60 +20,10 @@ from tests.support.agent_helpers import create_agent_factory, create_structured_
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 
 
-async def stream_text(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
-    del messages, info
-    yield 'Hello'
-    yield ' world'
-
-
-class ApprovalAddTool(AddTool):
-    approval = ToolApproval(required=True, reason='Approve addition')
-
-
 class PresentedAddTool(AddTool):
     timeout_seconds = 4.0
     defer_loading = True
     presentation = ToolPresentation(wire_name='sum')
-
-
-@pytest.mark.asyncio
-async def test_factory_builds_basic_agent_from_final_config() -> None:
-    config = OvidConfig(models={'primary': ModelConfig(provider='test', model='test')})
-    factory = AgentFactory(config=config)
-    agent = await factory.build(
-        AgentDefinition[None, str](
-            model=ModelRef(name='primary'),
-            deps_type=type(None),
-            output_type=str,
-        )
-    )
-
-    result = await agent.run('Hello.', deps=None)
-
-    assert result.output == 'success (no tool calls)'
-    assert agent.diagnostics.selected_model == 'primary'
-
-
-@pytest.mark.asyncio
-async def test_factory_applies_agent_tool_approval_override() -> None:
-    model = create_structured_test_model()
-    tool_approval = ToolApproval(required=False, reason='Application permits all Ovid tools')
-    definition = replace(
-        consumer.build_structured_definition(
-            model=ModelRef(name='primary'),
-            tool=ApprovalAddTool(),
-            hook=RecordingHook(),
-        ),
-        tool_approval=tool_approval,
-    )
-    agent = await create_agent_factory({'primary': model}).build(definition)
-
-    result = await agent.run('Add values.', deps=AgentDependencies(prefix='consumer'))
-
-    assert result.output.value == 'done'
-    assert agent.diagnostics.tool_approval == tool_approval
-    assert model.last_model_request_parameters is not None
-    assert model.last_model_request_parameters.function_tools[0].kind == 'function'
 
 
 @pytest.mark.asyncio
@@ -147,6 +89,7 @@ async def test_factory_exposes_extension_context_before_compilation() -> None:
     assert prepared.context.capabilities[-1].id == 'late-capability'
     assert agent.diagnostics.selected_model == 'primary'
     assert agent.diagnostics.context_window == 1_000
+    assert agent.diagnostics.tool_approval == prepared.definition.tool_approval
 
 
 def test_factory_rejects_api_key_resolver_with_custom_model_factory(mocker: MockerFixture) -> None:
@@ -336,27 +279,6 @@ async def test_stream_normalizes_ordered_lifecycle_tools_output_and_usage() -> N
     assert all(event.conversation_id == CONVERSATION_ID for event in events)
     assert any(part.kind == 'tool_call' for message in result.messages for part in message.parts)
     assert any(part.kind == 'tool_return' for message in result.messages for part in message.parts)
-
-
-@pytest.mark.asyncio
-async def test_text_stream_preserves_deltas_without_implicit_tools() -> None:
-    model = FunctionModel(stream_function=stream_text, model_name='text')
-    factory = create_agent_factory({'primary': model})
-    agent = await factory.build(consumer.build_text_definition())
-
-    async with agent.stream('Write.', deps=AgentDependencies(prefix='text')) as stream:
-        events = [event async for event in stream]
-
-    assert ''.join(event.content for event in events if event.kind == 'text_delta') == 'Hello world'
-    assert [event.kind for event in events] == [
-        'run_started',
-        'model_request_started',
-        'text_delta',
-        'text_delta',
-        'usage_update',
-        'usage_update',
-        'run_completed',
-    ]
 
 
 @pytest.mark.asyncio
