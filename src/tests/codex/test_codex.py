@@ -12,7 +12,7 @@ from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory
 from ovid_core.authentication import create_codex_subscription_provider_definition
 from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
-from tests.support.helpers import MemoryTokenStore, create_oauth_client, make_codex_tokens, parse_json_body
+from tests.support.helpers import create_codex_store, create_oauth_client, make_codex_tokens, parse_json_body
 
 
 @pytest.mark.asyncio
@@ -77,7 +77,7 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
 
         return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
 
-    store = MemoryTokenStore(make_codex_tokens())
+    store = await create_codex_store(make_codex_tokens())
     async with create_oauth_client(handle_oauth_request) as oauth_http_client:
         async with CodexAuth(store=store, http_client=oauth_http_client) as auth:
             factory = CodexSubscriptionModelFactory(
@@ -134,7 +134,7 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
 
 @pytest.mark.asyncio
 async def test_factory_delegates_non_subscription_models_and_rejects_stateful_settings() -> None:
-    store = MemoryTokenStore(make_codex_tokens())
+    store = await create_codex_store(make_codex_tokens())
     async with create_oauth_client(lambda request: httpx2.Response(500)) as client:
         async with CodexAuth(store=store, http_client=client) as auth:
             factory = CodexSubscriptionModelFactory(auth=auth)
@@ -155,7 +155,7 @@ async def test_factory_delegates_non_subscription_models_and_rejects_stateful_se
 
 @pytest.mark.asyncio
 async def test_subscription_provider_options_reject_empty_catalog() -> None:
-    store = MemoryTokenStore(make_codex_tokens())
+    store = await create_codex_store(make_codex_tokens())
     async with create_oauth_client(lambda _request: httpx2.Response(500)) as client:
         async with CodexAuth(store=store, http_client=client) as auth:
             factory = CodexSubscriptionModelFactory(

@@ -8,11 +8,11 @@ from pydantic_ai.messages import ModelRequest
 from pydantic_ai.models import Model, ModelRequestParameters
 from pytest_mock import MockerFixture
 
-from ovid_core.claude import ClaudeAuth, MemoryClaudeTokenStore
+from ovid_core.claude import MemoryClaudeTokenStore
 from ovid_core.config import ModelConfig
 from ovid_core.errors import ClaudeAuthError
 from tests.support.claude_api import build_message_stream_response, build_text_block, open_claude_factory
-from tests.support.claude_oauth import FakeClaudeServer, build_claude_config
+from tests.support.claude_oauth import FakeClaudeServer, open_claude_auth
 from tests.support.helpers import fail_to_connect, make_claude_tokens
 
 
@@ -56,10 +56,7 @@ async def test_forced_refresh_after_a_failed_early_refresh_raises() -> None:
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(503))
     store = MemoryClaudeTokenStore()
     await store.save(make_claude_tokens(expired=True))
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         await auth._request_tokens()
         with pytest.raises(ClaudeAuthError, match='status 503'):
             await auth._request_tokens(force_refresh=True)

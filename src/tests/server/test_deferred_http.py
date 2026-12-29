@@ -3,7 +3,6 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
-import httpx2
 import pytest
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
@@ -15,24 +14,15 @@ from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import AgentRegistration, AgentRunRequest, AgentRunResponse, create_ag_ui_app, create_agent_app
 from ovid_core.tools import ToolCallApproved
 from ovid_core.usage import Usage
-from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.server.server_helpers import (
+    ALLOWED,
+    allow,
+    build_ag_ui_body,
+    build_registration,
+    open_server_client,
+    post_run,
+)
 from tests.support.deferred_consumer import DangerTool, ScriptedModel, build_deferred_registration
-
-
-_HEADERS = {'Authorization': 'Bearer allowed'}
-
-
-def _parse_sse(response: httpx2.Response) -> list[dict[str, Any]]:
-    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
-
-
-async def _post(client: httpx2.AsyncClient, request: AgentRunRequest) -> list[dict[str, Any]]:
-    response = await client.post(
-        '/agents/writer/events',
-        headers={**_HEADERS, 'Content-Type': 'application/json'},
-        content=request.model_dump_json(exclude_none=True),
-    )
-    return _parse_sse(response)
 
 
 async def test_native_http_resumes_deferred_run() -> None:
@@ -43,8 +33,8 @@ async def test_native_http_resumes_deferred_run() -> None:
     conversation_id = ConversationId.new()
 
     async with open_server_client(app) as client:
-        deferred = await _post(client, AgentRunRequest(prompt='Delete.', conversation_id=conversation_id))
-        completed = await _post(
+        deferred = await post_run(client, AgentRunRequest(prompt='Delete.', conversation_id=conversation_id))
+        completed = await post_run(
             client,
             AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=conversation_id),
         )
@@ -78,14 +68,14 @@ async def test_conversation_admits_one_active_run() -> None:
     busy_id = ConversationId.new()
 
     async with open_server_client(app) as client:
-        first = asyncio.create_task(_post(client, AgentRunRequest(prompt='Wait.', conversation_id=busy_id)))
+        first = asyncio.create_task(post_run(client, AgentRunRequest(prompt='Wait.', conversation_id=busy_id)))
         await entered.wait()
-        busy_prompt = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=busy_id))
-        busy_resume = await _post(
+        busy_prompt = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=busy_id))
+        busy_resume = await post_run(
             client,
             AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=busy_id),
         )
-        other = await _post(client, AgentRunRequest(prompt='Go.', conversation_id=ConversationId.new()))
+        other = await post_run(client, AgentRunRequest(prompt='Go.', conversation_id=ConversationId.new()))
         release.set()
         completed = await first
 
@@ -106,18 +96,10 @@ async def test_ag_ui_deferral_fails_with_typed_error() -> None:
     danger = DangerTool()
     registration: AgentRegistration[Any, str] = await build_deferred_registration(model, (danger,))
     app = cast(Starlette, create_ag_ui_app(agents=(registration,), authorize=allow))
-    body = {
-        'threadId': 'thread-1',
-        'runId': 'client-run',
-        'state': {},
-        'messages': [{'id': 'user', 'role': 'user', 'content': 'Delete.'}],
-        'tools': [],
-        'context': [],
-        'forwardedProps': {},
-    }
+    body = build_ag_ui_body(messages=[{'id': 'user', 'role': 'user', 'content': 'Delete.'}])
 
     async with open_server_client(app) as client:
-        response = await client.post('/agents/writer', headers=_HEADERS, json=body)
+        response = await client.post('/agents/writer', headers=ALLOWED, json=body)
 
     assert '"type":"RUN_ERROR"' in response.text
     assert 'The AG-UI bridge does not support deferred tool calls' in response.text

@@ -1,5 +1,3 @@
-from collections.abc import Awaitable, Callable
-
 import pytest
 from pydantic import SecretStr, TypeAdapter
 
@@ -21,7 +19,7 @@ from ovid_core.authentication import (
     create_api_key_provider_definition,
 )
 from ovid_core.errors import AuthenticationError, ModelResolutionError
-from ovid_core.routing import ModelProviderOption, SelectionOption
+from tests.support.credentials import MemoryStore, build_provider_loader, build_provider_option
 
 
 async def test_api_key_flow_persists_through_generic_binding() -> None:
@@ -151,32 +149,3 @@ async def test_authentication_interactions_and_identifiers_serialize() -> None:
         value = AuthenticationSessionStarted(session_id=session_id, interaction=interaction)
         assert adapter.validate_json(value.model_dump_json()) == value
     assert str(session_id) == str(session_id.root)
-
-
-class MemoryStore[Credential]:
-    def __init__(self) -> None:
-        self.value: Credential | None = None
-
-    async def load(self) -> Credential | None:
-        return self.value
-
-    async def save(self, credential: Credential, /) -> None:
-        self.value = credential
-
-    async def delete(self) -> None:
-        self.value = None
-
-
-def build_provider_option(provider: str) -> ModelProviderOption:
-    return ModelProviderOption(
-        value=provider,
-        label=provider,
-        models=(SelectionOption(value='model', label='model'),),
-    )
-
-
-def build_provider_loader(option: ModelProviderOption) -> Callable[[], Awaitable[ModelProviderOption]]:
-    async def load() -> ModelProviderOption:
-        return option
-
-    return load

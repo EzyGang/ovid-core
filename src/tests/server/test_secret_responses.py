@@ -1,22 +1,18 @@
 import json
 from collections.abc import AsyncIterator
-from typing import cast
 
-from ag_ui.core.types import RunAgentInput
 from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
-from starlette.applications import Starlette
 
 from ovid_core import InMemoryConversationStore
 from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRegistration, create_ag_ui_app, create_agent_app
-from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.server.server_helpers import ALLOWED, allow, build_ag_ui_body, build_registration, open_server_client
 from tests.support.agent_consumer import AgentDependencies
 
 
 _SECRET = 'sk-live-0123456789'
-_HEADERS = {'Authorization': 'Bearer allowed'}
 
 
 async def _call_then_tell(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
@@ -43,8 +39,8 @@ async def test_a_run_response_and_a_tree_preview_show_no_secret_and_the_store_ke
 
     async with open_server_client(app) as client:
         body = {'prompt': f'Use {_SECRET}.', 'conversation_id': str(conversation_id)}
-        streamed = await client.post('/agents/writer/events', headers=_HEADERS, json=body)
-        tree = await client.get(f'/agents/writer/conversations/{conversation_id}/tree', headers=_HEADERS)
+        streamed = await client.post('/agents/writer/events', headers=ALLOWED, json=body)
+        tree = await client.get(f'/agents/writer/conversations/{conversation_id}/tree', headers=ALLOWED)
 
     stored = str(await store.load(conversation_id))
     assert 'The key is [secret: key]. End sk-' in streamed.text
@@ -58,23 +54,10 @@ async def test_a_run_response_and_a_tree_preview_show_no_secret_and_the_store_ke
 
 
 async def test_the_ag_ui_events_show_no_secret() -> None:
-    app = cast(Starlette, create_ag_ui_app(agents=(await _build_registration(),), authorize=allow))
-    request = RunAgentInput.model_validate(
-        {
-            'threadId': 'thread-1',
-            'runId': 'client-run',
-            'state': {},
-            'messages': [{'id': 'user', 'role': 'user', 'content': 'Write.'}],
-            'tools': [],
-            'context': [],
-            'forwardedProps': {},
-        }
-    )
+    app = create_ag_ui_app(agents=(await _build_registration(),), authorize=allow)
 
     async with open_server_client(app) as client:
-        response = await client.post(
-            '/agents/writer', headers=_HEADERS, json=request.model_dump(mode='json', by_alias=True)
-        )
+        response = await client.post('/agents/writer', headers=ALLOWED, json=build_ag_ui_body())
 
     events = [json.loads(line.removeprefix('data: ')) for line in response.text.splitlines() if line]
     texts = [event['delta'] for event in events if event['type'] == 'TEXT_MESSAGE_CONTENT']

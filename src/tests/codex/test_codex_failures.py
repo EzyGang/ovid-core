@@ -6,10 +6,10 @@ from pydantic import SecretStr
 
 from ovid_core import CodexAuthError, ModelResolutionError
 from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory
-from ovid_core.adapters.pydantic_ai._codex_http import _prepare_request, _RedactingTransport
+from ovid_core.adapters.pydantic_ai._codex_http import _prepare_request
 from ovid_core.codex import CodexAuth, CodexOAuthConfig, CodexTokens, get_codex_account_id
 from ovid_core.config import ModelConfig
-from tests.support.helpers import MemoryTokenStore, create_oauth_client, make_codex_tokens, make_jwt
+from tests.support.helpers import create_codex_store, create_oauth_client, make_codex_tokens, make_jwt
 
 
 def build_device_start_response() -> httpx2.Response:
@@ -72,23 +72,6 @@ async def test_device_poll_failures_are_safe(poll_response: httpx2.Response) -> 
 
 
 @pytest.mark.asyncio
-async def test_device_poll_timeout_is_explicit() -> None:
-    def handle_request(request: httpx2.Request) -> httpx2.Response:
-        return (
-            build_device_start_response() if request.url.path.endswith('/deviceauth/usercode') else httpx2.Response(403)
-        )
-
-    config = CodexOAuthConfig(login_timeout_seconds=0.001)
-    async with (
-        create_oauth_client(handle_request) as client,
-        CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
-    ):
-        login = await auth.start_device_login()
-        with pytest.raises(CodexAuthError, match='timed out'):
-            await login.wait()
-
-
-@pytest.mark.asyncio
 async def test_device_login_timeout_bounds_stalled_requests() -> None:
     async def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):
@@ -123,32 +106,10 @@ async def test_device_start_timeout_is_explicit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_auth_rejects_missing_malformed_and_failed_refreshes() -> None:
-    config = CodexOAuthConfig()
-    async with create_oauth_client(lambda request: httpx2.Response(500, text='refresh-secret')) as client:
-        async with CodexAuth(store=MemoryTokenStore(), http_client=client, config=config) as missing:
-            with pytest.raises(CodexAuthError, match='required'):
-                await missing._request_tokens()
-
-        store = MemoryTokenStore(make_codex_tokens(expired=True))
-        async with CodexAuth(store=store, http_client=client, config=config) as failed:
-            with pytest.raises(CodexAuthError, match='status 500') as captured:
-                await failed._request_tokens()
-            assert 'refresh-secret' not in repr(captured.value)
-            assert await store.load() is not None
-
-    async with create_oauth_client(lambda request: httpx2.Response(200, content=b'invalid')) as client:
-        store = MemoryTokenStore(make_codex_tokens(expired=True))
-        async with CodexAuth(store=store, http_client=client, config=config) as invalid:
-            with pytest.raises(CodexAuthError, match='refresh failed'):
-                await invalid._request_tokens()
-
-
-@pytest.mark.asyncio
 async def test_partial_refresh_preserves_omitted_rotating_tokens() -> None:
     original = make_codex_tokens(expired=True)
     new_access = make_codex_tokens(suffix='new').access_token
-    store = MemoryTokenStore(original)
+    store = await create_codex_store(original)
 
     async with create_oauth_client(
         lambda request: httpx2.Response(200, json={'access_token': new_access.get_secret_value()})
@@ -192,7 +153,7 @@ async def test_access_token_validation_is_safe(access_token: str) -> None:
         access_token=SecretStr(access_token),
         refresh_token=SecretStr('secret'),
     )
-    store = MemoryTokenStore(tokens)
+    store = await create_codex_store(tokens)
     async with (
         create_oauth_client(lambda request: httpx2.Response(500)) as client,
         CodexAuth(store=store, http_client=client) as auth,
@@ -221,18 +182,6 @@ def test_codex_request_authentication_preserves_responses_payloads() -> None:
 
 
 @pytest.mark.asyncio
-async def test_backend_transport_redacts_network_failures() -> None:
-    def fail(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError('signed-url-secret', request=request)
-
-    transport = _RedactingTransport(httpx2.MockTransport(fail))
-    with pytest.raises(httpx2.TransportError) as captured:
-        await transport.handle_async_request(httpx2.Request('POST', 'https://chatgpt.example/responses'))
-    await transport.aclose()
-    assert 'signed-url-secret' not in repr(captured.value)
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('status_code', 'content'),
     [
@@ -242,7 +191,7 @@ async def test_backend_transport_redacts_network_failures() -> None:
     ],
 )
 async def test_subscription_factory_rejects_invalid_model_catalogs(status_code: int, content: bytes) -> None:
-    store = MemoryTokenStore(make_codex_tokens())
+    store = await create_codex_store(make_codex_tokens())
     backend = httpx2.MockTransport(lambda request: httpx2.Response(status_code, content=content))
     async with (
         create_oauth_client(lambda request: httpx2.Response(500)) as client,

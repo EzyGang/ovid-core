@@ -14,7 +14,7 @@ from ovid_core.authentication.models import AuthenticationResult
 from ovid_core.errors import AuthenticationError
 from ovid_core.server import allow_parent_process, build_authentication_commands, create_stdio_server
 from ovid_core.testing import StdioRequestError, open_stdio_client
-from tests.authentication.test_authentication import MemoryStore, build_provider_option
+from tests.support.credentials import MemoryStore, build_provider_option
 
 
 async def test_authentication_commands_sign_in_and_out_of_a_provider() -> None:

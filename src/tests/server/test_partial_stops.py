@@ -1,10 +1,7 @@
 import asyncio
-import json
 import threading
 from collections.abc import AsyncIterator
-from typing import Any
 
-import httpx2
 import pytest
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage
@@ -14,7 +11,7 @@ from ovid_core import InMemoryConversationStore
 from ovid_core.messages import AgentMessage
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, ServerConfig, StdioCancelRequest, StdioRunRequest, create_agent_app
-from tests.server.server_helpers import allow, open_server_client
+from tests.server.server_helpers import allow, open_server_client, post_run
 from tests.support.partial_consumer import (
     StdioStep,
     WaitingTool,
@@ -97,11 +94,11 @@ async def test_commit_past_grace_keeps_conversation_busy_until_thread_write_ends
     conversation_id = ConversationId.new()
 
     async with open_server_client(app) as client:
-        failed = await _post(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id))
-        busy = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
+        failed = await post_run(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id))
+        busy = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
         store.release.set()
         await asyncio.wait_for(store.committed.wait(), 5)
-        following = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
+        following = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
 
     assert [(event['kind'], event.get('persisted')) for event in failed][-2:] == [
         ('run_failed', False),
@@ -110,13 +107,3 @@ async def test_commit_past_grace_keeps_conversation_busy_until_thread_write_ends
     assert busy[-1]['code'] == 'conversation_busy'
     assert following[-1]['output'] == 'done'
     assert '[Run ended: failed: Provider request failed (unavailable)]' in str(requests[-1])
-
-
-async def _post(client: httpx2.AsyncClient, request: AgentRunRequest) -> list[dict[str, Any]]:
-    response = await client.post(
-        '/agents/writer/events',
-        headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},
-        content=request.model_dump_json(exclude_none=True),
-    )
-
-    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]

@@ -5,7 +5,7 @@ import pytest
 
 from ovid_core.claude import ClaudeAuth, MemoryClaudeTokenStore
 from ovid_core.errors import ClaudeAuthError, ClaudeLoginRejectedError
-from tests.support.claude_oauth import TOKEN_URL, FakeClaudeServer, build_claude_config
+from tests.support.claude_oauth import TOKEN_URL, FakeClaudeServer, build_claude_config, open_claude_auth
 
 
 def _get_state(url: str) -> str:
@@ -24,10 +24,7 @@ def _get_state(url: str) -> str:
 async def test_code_login_accepts_every_pasted_form(pasted: str) -> None:
     server = FakeClaudeServer()
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_code_login()
         state = _get_state(login.authorization_url)
         waiting = asyncio.create_task(login.wait())
@@ -47,10 +44,7 @@ async def test_code_login_accepts_every_pasted_form(pasted: str) -> None:
 async def test_code_login_with_a_different_state_is_rejected(pasted: str) -> None:
     server = FakeClaudeServer()
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_code_login()
         waiting = asyncio.create_task(login.wait())
         await login.submit(pasted)

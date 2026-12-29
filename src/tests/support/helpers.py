@@ -2,13 +2,14 @@ import base64
 import json
 import time
 from collections.abc import Callable
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx2
 from pydantic import JsonValue, SecretStr, TypeAdapter
 
 from ovid_core.claude import ClaudeTokens
-from ovid_core.codex import CodexTokens, CodexTokenSnapshot
+from ovid_core.codex import CodexTokens, MemoryCodexTokenStore
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.usage import RequestUsage
 
@@ -20,30 +21,10 @@ CONVERSATION_ID = ConversationId(UUID('00000000-0000-0000-0000-000000000002'))
 _JSON_OBJECT_ADAPTER = TypeAdapter(dict[str, JsonValue])
 
 
-class MemoryTokenStore:
-    def __init__(self, tokens: CodexTokens | None = None) -> None:
-        self.value = tokens
-        self._revision = 0
-
-    async def load(self) -> CodexTokens | None:
-        return self.value
-
-    async def save(self, tokens: CodexTokens) -> None:
-        self.value = tokens
-        self._revision += 1
-
-    async def delete(self) -> None:
-        self.value = None
-        self._revision += 1
-
-    async def load_snapshot(self) -> CodexTokenSnapshot:
-        return CodexTokenSnapshot(revision=self._revision, tokens=self.value)
-
-    async def compare_and_swap(self, expected_revision: int, tokens: CodexTokens) -> bool:
-        if self._revision != expected_revision:
-            return False
-        await self.save(tokens)
-        return True
+async def create_codex_store(tokens: CodexTokens) -> MemoryCodexTokenStore:
+    store = MemoryCodexTokenStore()
+    await store.save(tokens)
+    return store
 
 
 def make_jwt(payload: dict[str, JsonValue]) -> str:
@@ -96,6 +77,13 @@ def parse_json_body(request: httpx2.Request) -> dict[str, JsonValue]:
 
 def create_oauth_client(handler: Callable[[httpx2.Request], httpx2.Response]) -> httpx2.AsyncClient:
     return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+
+async def send_callback(redirect_uri: str, **params: str) -> httpx2.Response:
+    """Call the local callback server of a browser login, as the browser does."""
+    redirect = urlsplit(redirect_uri)
+    async with httpx2.AsyncClient(trust_env=False) as client:
+        return await client.get(redirect._replace(netloc=f'127.0.0.1:{redirect.port}').geturl(), params=params)
 
 
 def fail_to_connect(request: httpx2.Request) -> httpx2.Response:

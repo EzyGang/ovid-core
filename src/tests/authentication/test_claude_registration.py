@@ -15,7 +15,7 @@ from ovid_core.claude import ClaudeAuth, MemoryClaudeTokenStore
 from ovid_core.codex import CodexAuth, MemoryCodexTokenStore
 from ovid_core.errors import ClaudeAuthError
 from ovid_core.routing import ModelProviderOption, SelectionOption
-from tests.support.claude_oauth import FakeClaudeServer, build_claude_config
+from tests.support.claude_oauth import FakeClaudeServer, open_claude_auth
 from tests.support.helpers import make_claude_tokens
 
 
@@ -75,10 +75,7 @@ async def test_ended_login_makes_the_provider_disconnected(mocker: MockerFixture
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(400, json={'error': 'invalid_grant'}))
     store = MemoryClaudeTokenStore()
     await store.save(make_claude_tokens(expired=True))
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         registry = _build_registry(mocker, _build_parts(mocker, auth, store))
         assert (await registry.get_status()).providers[1].state == 'connected'
         with pytest.raises(ClaudeAuthError, match='Log in again'):
