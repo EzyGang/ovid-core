@@ -1,11 +1,9 @@
-import asyncio
 from abc import abstractmethod
 from typing import Protocol
-from uuid import uuid4
 
 from pydantic import ValidationError
 
-from ovid_core.conversation_state import ConversationStateStore
+from ovid_core.conversation_state import ConversationStateStore, InMemoryConversationStateStore
 from ovid_core.errors import PersistenceConflictError, PersistenceError
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.todo.errors import TodoConflictError, TodoStoreError
@@ -24,34 +22,6 @@ class TodoStore(Protocol):
         *,
         expected_revision: str | None,
     ) -> TodoState: ...
-
-
-class InMemoryTodoStore:
-    def __init__(self) -> None:
-        self._states: dict[ConversationId, TodoState] = {}
-        self._lock = asyncio.Lock()
-
-    async def load(self, conversation_id: ConversationId) -> TodoState | None:
-        async with self._lock:
-            return self._states.get(conversation_id)
-
-    async def save(
-        self,
-        conversation_id: ConversationId,
-        phases: tuple[TodoPhase, ...],
-        *,
-        expected_revision: str | None,
-    ) -> TodoState:
-        async with self._lock:
-            current = self._states.get(conversation_id)
-            current_revision = None if current is None else current.revision
-
-            if current_revision != expected_revision:
-                raise TodoConflictError('todo state changed before it could be saved')
-
-            state = TodoState(phases=phases, revision=str(uuid4()))
-            self._states[conversation_id] = state
-            return state
 
 
 class StateBackedTodoStore:
@@ -92,3 +62,8 @@ class StateBackedTodoStore:
             raise TodoStoreError('todo state could not be saved') from error
 
         return state.model_copy(update={'revision': revision})
+
+
+class InMemoryTodoStore(StateBackedTodoStore):
+    def __init__(self) -> None:
+        super().__init__(InMemoryConversationStateStore())

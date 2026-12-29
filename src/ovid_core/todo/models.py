@@ -204,5 +204,3 @@ def _validate_operation_payload(arguments: TodoArgs) -> None:
                 raise ValueError('append requires phase with non-empty items')
         case TodoOperation.DONE | TodoOperation.DROP | TodoOperation.REMOVE | TodoOperation.VIEW:
             pass
-        case _:
-            raise ValueError('unsupported todo operation')
