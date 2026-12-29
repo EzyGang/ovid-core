@@ -68,11 +68,14 @@ class ConversationTree(BaseModel):
 
     def get_history(self, entry_id: EntryId | None) -> tuple[AgentMessage, ...]:
         """Return the history of the last context entry on the path, then the later messages."""
-        history: tuple[AgentMessage, ...] = ()
+        history: list[AgentMessage] = []
         for entry in self.get_path(entry_id):
-            history = entry.history if isinstance(entry, ContextEntry) else (*history, entry.message)
+            if isinstance(entry, ContextEntry):
+                history = list(entry.history)
+            else:
+                history.append(entry.message)
 
-        return history
+        return tuple(history)
 
     def find_abandoned(self, leaf_id: EntryId | None) -> tuple[ConversationEntry, ...]:
         """Return the entries of the active path after its common ancestor with the path to `leaf_id`."""
@@ -141,16 +144,8 @@ def build_linear_tree(
 def get_workspace_tool_names(
     entries: Sequence[ConversationEntry], tool_calls: Sequence[JournalToolCall]
 ) -> tuple[str, ...]:
-    """Return the names of the tool calls in `entries` that changed the workspace.
-
-    A call changes the workspace when its intent has an effect other than `read` with an `unsafe` replay.
-    A deferred call never ran, so it does not count.
-    """
-    changing = {
-        call.tool_call_id
-        for call in tool_calls
-        if call.effect.kind != 'read' and call.effect.replay == 'unsafe' and call.status != 'deferred'
-    }
+    """Return the names of the tool calls in `entries` that changed the workspace."""
+    changing = find_workspace_changes(tool_calls)
 
     return tuple(
         part.tool_name
@@ -158,6 +153,19 @@ def get_workspace_tool_names(
         if isinstance(entry, MessageEntry)
         for part in entry.message.parts
         if isinstance(part, ToolCallPart) and part.tool_call_id in changing
+    )
+
+
+def find_workspace_changes(tool_calls: Sequence[JournalToolCall]) -> frozenset[str]:
+    """Return the IDs of the calls that changed the workspace.
+
+    A call changes the workspace when its intent has an effect other than `read` with an `unsafe` replay.
+    A deferred call never ran, so it does not count.
+    """
+    return frozenset(
+        call.tool_call_id
+        for call in tool_calls
+        if call.effect.kind != 'read' and call.effect.replay == 'unsafe' and call.status != 'deferred'
     )
 
 
