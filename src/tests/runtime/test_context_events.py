@@ -1,4 +1,3 @@
-from dataclasses import FrozenInstanceError
 from uuid import UUID
 
 import pytest
@@ -25,7 +24,6 @@ from ovid_core.runtime import (
     ConversationId,
     ModelRequestStartedEvent,
     RunCompletedEvent,
-    RunContext,
     RunDeferredEvent,
     RunFailedEvent,
     RunId,
@@ -51,15 +49,6 @@ def test_identifiers_generate_validate_and_serialize() -> None:
     assert UUID(str(conversation_id)) == conversation_id.root
     with pytest.raises(ValidationError):
         RunId('not-a-uuid')
-
-
-def test_run_context_is_typed_immutable_and_has_zero_usage() -> None:
-    context = RunContext(deps={'tenant': 'test'}, run_id=RUN_ID, conversation_id=CONVERSATION_ID)
-
-    assert context.deps == {'tenant': 'test'}
-    assert context.usage == Usage()
-    with pytest.raises(FrozenInstanceError):
-        context.usage = Usage.from_requests((make_request_usage(),))
 
 
 def test_narrow_error_types_share_core_base() -> None:

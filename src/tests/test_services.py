@@ -22,8 +22,8 @@ from ovid_core.services import (
     AgentServiceRequirement,
     AgentServices,
 )
+from tests.support.agent_consumer import TrackingToolset
 from tests.support.agent_helpers import create_agent_factory, fail_request
-from tests.tools.tool_consumer import TrackingToolset
 
 
 @dataclass(slots=True)

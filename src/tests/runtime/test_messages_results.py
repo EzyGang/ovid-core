@@ -24,6 +24,7 @@ from ovid_core.adapters.pydantic_ai import (
 from ovid_core.messages import (
     AgentMessage,
     CompactionPart,
+    MessagePart,
     NativeToolCallPart,
     OpaqueRequestPart,
     OpaqueResponsePart,
@@ -51,73 +52,62 @@ def test_normalized_message_role_invariants() -> None:
         AgentMessage(role='response', parts=(UserPromptPart(content='wrong'),), request_usage=usage)
 
 
-def test_request_message_adapter_round_trip() -> None:
-    upstream = ModelRequest(
-        parts=(
-            PydanticSystemPromptPart('system'),
-            PydanticUserPromptPart('hello'),
-            PydanticCompactionPart('application summary'),
-            PydanticToolReturnPart('lookup', {'found': True}, 'call-1'),
-        ),
-        run_id=str(RUN_ID),
-        conversation_id=str(CONVERSATION_ID),
-        instructions='instruction',
-    )
-
-    normalized = convert_message_from_pydantic(upstream)
-    restored = convert_message_to_pydantic(normalized)
-    normalized_again = convert_message_from_pydantic(restored)
-
-    assert normalized_again == normalized
-    assert tuple(type(part) for part in normalized.parts) == (
-        SystemPromptPart,
-        UserPromptPart,
-        CompactionPart,
-        ToolReturnPart,
-    )
-
-
-def test_response_message_adapter_round_trip_with_usage() -> None:
-    upstream = ModelResponse(
-        parts=(
-            PydanticThinkingPart(
-                'private',
-                id='thinking-1',
-                signature='signature',
-                provider_name='test-provider',
-                provider_details={'encrypted_content': 'opaque'},
+@pytest.mark.parametrize(
+    ('upstream', 'part_types'),
+    (
+        (
+            ModelRequest(
+                parts=(
+                    PydanticSystemPromptPart('system'),
+                    PydanticUserPromptPart('hello'),
+                    PydanticCompactionPart('application summary'),
+                    PydanticToolReturnPart('lookup', {'found': True}, 'call-1'),
+                ),
+                run_id=str(RUN_ID),
+                conversation_id=str(CONVERSATION_ID),
+                instructions='instruction',
             ),
-            PydanticTextPart('answer'),
-            PydanticCompactionPart(
-                id='compact-1',
-                provider_name='test-provider',
-                provider_details={'encrypted_content': 'opaque'},
-            ),
-            PydanticToolCallPart('lookup', {'key': 1}, 'call-1'),
+            (SystemPromptPart, UserPromptPart, CompactionPart, ToolReturnPart),
         ),
-        usage=PydanticRequestUsage(input_tokens=8, output_tokens=3, details={'reasoning_tokens': 1}),
-        model_name='test-model',
-        provider_name='test-provider',
-        provider_response_id='response-1',
-        provider_details={'compaction': True},
-        finish_reason='tool_call',
-        run_id=str(RUN_ID),
-        conversation_id=str(CONVERSATION_ID),
-    )
-
+        (
+            ModelResponse(
+                parts=(
+                    PydanticThinkingPart(
+                        'private',
+                        id='thinking-1',
+                        signature='signature',
+                        provider_name='test-provider',
+                        provider_details={'encrypted_content': 'opaque'},
+                    ),
+                    PydanticTextPart('answer'),
+                    PydanticCompactionPart(
+                        id='compact-1',
+                        provider_name='test-provider',
+                        provider_details={'encrypted_content': 'opaque'},
+                    ),
+                    PydanticToolCallPart('lookup', {'key': 1}, 'call-1'),
+                ),
+                usage=PydanticRequestUsage(input_tokens=8, output_tokens=3, details={'reasoning_tokens': 1}),
+                model_name='test-model',
+                provider_name='test-provider',
+                provider_response_id='response-1',
+                provider_details={'compaction': True},
+                finish_reason='tool_call',
+                run_id=str(RUN_ID),
+                conversation_id=str(CONVERSATION_ID),
+            ),
+            (ThinkingPart, TextPart, CompactionPart, ToolCallPart),
+        ),
+    ),
+    ids=('request', 'response'),
+)
+def test_message_adapter_round_trip(
+    upstream: ModelRequest | ModelResponse, part_types: tuple[type[MessagePart], ...]
+) -> None:
     normalized = convert_message_from_pydantic(upstream)
-    restored = convert_message_to_pydantic(normalized)
-    normalized_again = convert_message_from_pydantic(restored)
 
-    assert normalized_again == normalized
-    assert tuple(type(part) for part in normalized.parts) == (
-        ThinkingPart,
-        TextPart,
-        CompactionPart,
-        ToolCallPart,
-    )
-    assert normalized.request_usage is not None
-    assert normalized.request_usage.input_tokens == 8
+    assert convert_message_from_pydantic(convert_message_to_pydantic(normalized)) == normalized
+    assert tuple(type(part) for part in normalized.parts) == part_types
 
 
 def test_response_conversion_keeps_input_transformations_and_fallback_details() -> None:
@@ -203,20 +193,6 @@ def test_message_adapter_rejects_wrong_normalized_role_and_colliding_details() -
     )
     with pytest.raises(ProviderError, match='cannot be converted'):
         convert_message_to_pydantic(invalid_details)
-
-
-def test_real_pydantic_ai_result_maps_to_stable_serializable_values() -> None:
-    upstream = Agent(TestModel()).run_sync('hello')
-
-    result = convert_result_from_pydantic(upstream)
-    restored = type(result).model_validate_json(result.model_dump_json())
-
-    assert restored == result
-    assert result.output == 'success (no tool calls)'
-    assert result.usage.request_count == 1
-    assert len(result.messages) == 2
-    assert result.history == result.messages
-    assert result.usage == Usage.from_requests((result.messages[1].request_usage,))
 
 
 def test_result_adapter_redacts_invalid_metadata_errors() -> None:

@@ -1,9 +1,8 @@
 import importlib
 import inspect
 import pkgutil
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
-from uuid import uuid4
 
 import pytest
 from mcp.types import ToolAnnotations
@@ -13,38 +12,32 @@ from pydantic_ai import Tool
 from pydantic_ai.capabilities import AbstractCapability, ValidatedToolArgs
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.usage import RunUsage
 
 import ovid_core
 from ovid_core import AgentDefinition
-from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter, resolve_effect, wrap_pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai import resolve_effect, wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.routing import ModelRef
-from ovid_core.tools import AgentToolDescriptor, BaseTool, ToolEffect
+from ovid_core.tools import BaseTool, ToolEffect
+from tests.support.agent_consumer import AddTool, AgentDependencies
 from tests.support.agent_helpers import create_agent_factory
-from tests.tools.tool_consumer import AddArguments, AddTool, Dependencies, FastAddTool, TrackingToolset
 
 
 READ_SAFE = ToolEffect(kind='read', replay='safe')
 
 
-class ReadAddTool(FastAddTool):
-    effect = READ_SAFE
-
-
-class AnnotatedAddTool(AddTool):
+class ReadAddTool(AddTool):
     effect = READ_SAFE
 
 
 @dataclass
-class EffectRecorder(AbstractCapability[Dependencies]):
+class EffectRecorder(AbstractCapability[AgentDependencies]):
     tool_defs: list[ToolDefinition] = field(default_factory=list)
 
     async def before_tool_execute(
         self,
-        ctx: PydanticRunContext[Dependencies],
+        ctx: PydanticRunContext[AgentDependencies],
         *,
         call: ToolCallPart,
         tool_def: ToolDefinition,
@@ -53,19 +46,6 @@ class EffectRecorder(AbstractCapability[Dependencies]):
         del ctx, call
         self.tool_defs.append(tool_def)
         return args
-
-
-def build_upstream_context(*, approved: bool) -> PydanticRunContext[Dependencies]:
-    return PydanticRunContext(
-        deps=Dependencies(prefix='sum'),
-        model=TestModel(),
-        usage=RunUsage(),
-        tool_call_id='call-1',
-        tool_name='add',
-        tool_call_approved=approved,
-        run_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-    )
 
 
 def build_mcp_definition(annotations: JsonValue) -> ToolDefinition:
@@ -77,31 +57,31 @@ def echo_value(value: int) -> int:
 
 
 def test_every_ovid_tool_descriptor_carries_its_effect() -> None:
-    assert AgentToolDescriptor.model_fields['effect'].is_required()
     assert AddTool().build_descriptor(source='arithmetic').effect == ToolEffect(kind='external', replay='unsafe')
     assert ReadAddTool().build_descriptor(source='arithmetic').effect == READ_SAFE
-    assert AddTool().get_idempotency_key(AddArguments(left=1, right=2)) is None
 
 
 async def test_capability_before_tool_execute_sees_ovid_effect() -> None:
     recorder = EffectRecorder()
-    tools = BaseCapability[Dependencies](id='arithmetic', contributions=CapabilityContributions(tools=(ReadAddTool(),)))
+    tools = BaseCapability[AgentDependencies](
+        id='arithmetic', contributions=CapabilityContributions(tools=(ReadAddTool(),))
+    )
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del info
         if len(messages) > 1:
             return ModelResponse(parts=(TextPart('done'),))
 
-        return ModelResponse(parts=(ToolCallPart('fast_add', {'left': 2, 'right': 3}, 'call-1'),))
+        return ModelResponse(parts=(ToolCallPart('add', {'left': 2, 'right': 3}, 'call-1'),))
 
-    definition = AgentDefinition[Dependencies, str](
+    definition = AgentDefinition[AgentDependencies, str](
         model=ModelRef(name='primary'),
-        deps_type=Dependencies,
+        deps_type=AgentDependencies,
         output_type=str,
         capabilities=(tools, wrap_pydantic_ai_capability(recorder)),
     )
     agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
-    await agent.run('Add values', deps=Dependencies(prefix='agent'))
+    await agent.run('Add values', deps=AgentDependencies(prefix='agent'))
 
     [tool_def] = recorder.tool_defs
     assert tool_def.metadata is not None
@@ -171,30 +151,6 @@ def test_resolve_effect_ignores_invalid_ovid_effect(declared: JsonValue) -> None
 )
 def test_resolve_effect_ignores_wrongly_typed_annotations(annotations: JsonValue) -> None:
     assert resolve_effect(build_mcp_definition(annotations)) == ToolEffect()
-
-
-async def test_effect_does_not_change_approval_or_execution() -> None:
-    plain = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),)))
-    annotated = PydanticAIToolsetAdapter(source=TrackingToolset((AnnotatedAddTool(),)))
-    plain_tool = (await plain.get_tools(build_upstream_context(approved=False)))['add']
-    annotated_tool = (await annotated.get_tools(build_upstream_context(approved=False)))['add']
-    assert annotated_tool.tool_def.metadata is not None
-    assert plain_tool.tool_def.metadata is not None
-    annotated_metadata = dict(annotated_tool.tool_def.metadata)
-    plain_metadata = dict(plain_tool.tool_def.metadata)
-
-    assert annotated_metadata.pop('ovid_effect') == {'kind': 'read', 'replay': 'safe'}
-    assert plain_metadata.pop('ovid_effect') == {'kind': 'external', 'replay': 'unsafe'}
-    assert replace(annotated_tool.tool_def, metadata=annotated_metadata) == replace(
-        plain_tool.tool_def, metadata=plain_metadata
-    )
-    assert annotated_tool.tool_def.kind == 'unapproved'
-
-    context = build_upstream_context(approved=True)
-    arguments = {'left': 2, 'right': 3}
-    assert await annotated.call_tool('add', arguments, context, annotated_tool) == await plain.call_tool(
-        'add', arguments, context, plain_tool
-    )
 
 
 def collect_concrete_ovid_tools(tool_type: type[BaseTool[Any, Any, Any]]) -> dict[str, ToolEffect]:

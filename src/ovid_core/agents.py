@@ -17,7 +17,7 @@ from ovid_core.capabilities.specs import CapabilityTypeRegistry
 from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.config.models import OvidConfig
 from ovid_core.credentials.resolvers import CredentialResolver, ProviderAPIKeyResolver
-from ovid_core.mcp.capability import MCPServerCapability, create_mcp_capability
+from ovid_core.mcp.capability import create_mcp_capability
 from ovid_core.mcp.models import MCPHTTPTransportConfig, MCPServerConfig
 from ovid_core.mcp.oauth import MCPOAuthRecord
 from ovid_core.mcp.resources import MCPResourcesCapability
@@ -27,7 +27,7 @@ from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.read.models import ResourceLimits
 from ovid_core.read.router import ResourceRouter
 from ovid_core.routing.factory import ModelFactory
-from ovid_core.routing.models import ModelRef
+from ovid_core.routing.models import ModelRef, ResolvedModel
 from ovid_core.routing.router import ModelRouter
 
 
@@ -92,17 +92,10 @@ class AgentFactory:
             model=definition.model if model is None else model,
             capabilities=(*configured_capabilities, *caller_capabilities),
         )
-        effective_definition = self._route_definition(_bind_definition(unbound_definition))
-        resolved = await self._router.resolve(effective_definition.model)
-        context = build_agent_context(
-            effective_definition,
-            resolved=resolved,
-            sources=sources,
-            app_schemes=self._resource_schemes,
-            app_formats=self._content_formats,
-        )
+        bound = self._bind_definition(unbound_definition)
+        resolved = await self._router.resolve(bound.model)
 
-        return PreparedAgentDefinition(definition=effective_definition, context=context, _resolved=resolved)
+        return self._complete_preparation(bound, resolved=resolved, sources=sources)
 
     def extend_prepared[Deps, Output](
         self,
@@ -112,21 +105,15 @@ class AgentFactory:
         if not capabilities:
             return prepared
 
-        extended = replace(prepared.definition, capabilities=(*prepared.definition.capabilities, *capabilities))
-        definition = self._route_definition(_bind_definition(extended))
+        bound = self._bind_definition(
+            replace(prepared.definition, capabilities=(*prepared.definition.capabilities, *capabilities))
+        )
         sources: tuple[AgentExtensionSource, ...] = (
             *(descriptor.source for descriptor in prepared.context.capabilities),
             *('caller' for _ in capabilities),
         )
-        context = build_agent_context(
-            definition,
-            resolved=prepared._resolved,
-            sources=sources,
-            app_schemes=self._resource_schemes,
-            app_formats=self._content_formats,
-        )
 
-        return PreparedAgentDefinition(definition=definition, context=context, _resolved=prepared._resolved)
+        return self._complete_preparation(bound, resolved=prepared._resolved, sources=sources)
 
     def mount_read_tool[Deps, Output](
         self,
@@ -181,22 +168,40 @@ class AgentFactory:
 
         return self._compiler.compile(effective_definition, resolved)
 
-    def _route_definition[Deps, Output](
+    def _bind_definition[Deps, Output](
         self, definition: AgentDefinition[Deps, Output]
     ) -> AgentDefinition[Deps, Output]:
-        """Build the resource router of one agent, and give it to each `ReadCapability`."""
+        """Give each capability the services, and each `ReadCapability` the resource router of the agent."""
+        bound = tuple(capability.bind(definition.services) for capability in definition.capabilities)
         router = ResourceRouter(
             schemes=(*self._resource_schemes, *definition.resource_schemes),
             formats=(*self._content_formats, *definition.content_formats),
-            capabilities=definition.capabilities,
+            capabilities=bound,
             prefer=definition.resource_prefer,
         )
         capabilities = tuple(
             replace(capability, _router=router) if isinstance(capability, ReadCapability) else capability
-            for capability in definition.capabilities
+            for capability in bound
         )
 
         return replace(definition, capabilities=capabilities)
+
+    def _complete_preparation[Deps, Output](
+        self,
+        definition: AgentDefinition[Deps, Output],
+        *,
+        resolved: ResolvedModel,
+        sources: tuple[AgentExtensionSource, ...],
+    ) -> PreparedAgentDefinition[Deps, Output]:
+        context = build_agent_context(
+            definition,
+            resolved=resolved,
+            sources=sources,
+            app_schemes=self._resource_schemes,
+            app_formats=self._content_formats,
+        )
+
+        return PreparedAgentDefinition(definition=definition, context=context, _resolved=resolved)
 
     async def _build_configured_capabilities[Deps](self) -> tuple[BaseCapability[Deps], ...]:
         async with self._configured_lock:
@@ -213,11 +218,10 @@ class AgentFactory:
                     )
                     for spec in self._capability_specs
                 )
-                built = await asyncio.gather(*mcp, *specs)
-                servers = cast(tuple[MCPServerCapability[Any], ...], tuple(built[: len(self._mcp_configs)]))
+                servers, capabilities = await asyncio.gather(asyncio.gather(*mcp), asyncio.gather(*specs))
                 visible = tuple(server for server in servers if server.config.exposure != 'hidden')
                 resources = (MCPResourcesCapability[Any](servers=visible),) if visible else ()
-                self._configured = (*servers, *resources, *built[len(self._mcp_configs) :])
+                self._configured = (*servers, *resources, *capabilities)
 
         return cast(tuple[BaseCapability[Deps], ...], self._configured)
 
@@ -227,8 +231,3 @@ class AgentFactory:
             return None
 
         return self._mcp_token_stores(config) if transport.uses_oauth else None
-
-
-def _bind_definition[Deps, Output](definition: AgentDefinition[Deps, Output]) -> AgentDefinition[Deps, Output]:
-    capabilities = tuple(capability.bind(definition.services) for capability in definition.capabilities)
-    return replace(definition, capabilities=capabilities)

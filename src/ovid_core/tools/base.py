@@ -1,10 +1,12 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from types import TracebackType
 from typing import Any, ClassVar, Literal, Protocol, Self, cast
 
 from pydantic import JsonValue
+from pydantic.json_schema import JsonSchemaMode
 
 from ovid_core.messages.content import UserContent
 from ovid_core.models import BaseModel
@@ -66,6 +68,12 @@ class ToolExecutionContext[Deps]:
         return self.events.enqueue(content, priority=priority)
 
 
+@lru_cache(maxsize=256)
+def build_json_schema(model: type[BaseModel], mode: JsonSchemaMode = 'validation') -> dict[str, JsonValue]:
+    """Return the shared schema of a tool type. Each model request needs it, so copy it before a change."""
+    return cast(dict[str, JsonValue], model.model_json_schema(mode=mode))
+
+
 class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
     id: str
     description: str
@@ -93,7 +101,7 @@ class BaseTool[Deps, Args: BaseModel, Result: ToolResult](ABC):
             id=self.id,
             name=presentation.wire_name or self.id,
             description=self.description,
-            parameters_json_schema=cast(dict[str, JsonValue], self.args_type.model_json_schema()),
+            parameters_json_schema=build_json_schema(self.args_type),
             approval=approval if approval is not None else self.approval,
             effect=self.effect,
             timeout_seconds=self.timeout_seconds,

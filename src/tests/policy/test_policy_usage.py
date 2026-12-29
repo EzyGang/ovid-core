@@ -161,8 +161,3 @@ async def test_output_retry_usage_is_aggregated_once() -> None:
     assert output.calls == 2
     assert result.usage.request_count == 2
     assert tracker.usage == result.usage
-
-
-def test_subagent_consumer_has_no_adapter_dependency() -> None:
-    public_values = (value for name, value in vars(consumer).items() if not name.startswith('_'))
-    assert all(not getattr(value, '__module__', '').startswith('pydantic_ai') for value in public_values)

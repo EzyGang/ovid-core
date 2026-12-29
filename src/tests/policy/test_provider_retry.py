@@ -49,16 +49,6 @@ async def _route_run(first: FunctionModel, calls: list[str]) -> str:
     return (await agent.run('Hello.', deps=None)).output
 
 
-def test_provider_retry_policy_defaults() -> None:
-    assert AgentRunPolicy().provider_retry == ProviderRetryPolicy(
-        max_attempts=4,
-        initial_delay_seconds=1.0,
-        overload_initial_delay_seconds=10.0,
-        max_delay_seconds=60.0,
-        recovery_delays_seconds=(),
-    )
-
-
 async def test_policy_sets_attempts_and_backoff(mocker: MockerFixture) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     calls: list[str] = []

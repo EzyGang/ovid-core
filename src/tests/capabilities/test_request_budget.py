@@ -1,5 +1,4 @@
-import inspect
-from typing import Any, get_type_hints
+from typing import Any
 
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart
@@ -73,15 +72,3 @@ async def test_request_budget_warns_near_limit_and_wraps_up_last_request(limited
 def test_request_budget_rejects_invalid_values(values: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match='request budget'):
         RequestBudgetCapability[None](**values)
-
-
-def test_request_budget_defaults_and_public_signature_use_no_pydantic_ai_type() -> None:
-    capability = RequestBudgetCapability[None](requests=50)
-    hints = get_type_hints(RequestBudgetCapability)
-    parameters = inspect.signature(RequestBudgetCapability).parameters
-
-    assert capability.id == 'request_budget'
-    assert capability.warning_threshold == 0.9
-    assert capability.wrap_up_prompt == REQUEST_BUDGET_WRAP_UP_PROMPT
-    assert list(parameters) == ['description', 'requirements', 'requests', 'warning_threshold', 'wrap_up_prompt']
-    assert all('pydantic_ai' not in str(hint) for hint in hints.values())

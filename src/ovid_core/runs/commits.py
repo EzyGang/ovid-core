@@ -61,12 +61,13 @@ async def _persist_stopped_run(
 ) -> None:
     """Commit the partial result, then report the end of the run. Both continue when the grace time is over.
 
-    `record` receives the future of the whole work, and whether the commit ended in time.
+    The pending deferred requests stay unchanged. `record` receives the future of the whole work, and whether the
+    commit ended in time.
     """
-    commit = _start_commit(store, partial, journal=journal)
-    if commit is None or partial is None:
+    if store is None or partial is None:
         return
 
+    commit = asyncio.ensure_future(_commit_partial(store, partial, journal))
     end = RunEnd(run_id=partial.run_id, outcome=partial.outcome)
     report = (
         commit if ended is None else asyncio.ensure_future(_report_commit(commit, partial.conversation_id, end, ended))
@@ -86,19 +87,6 @@ async def _report_commit(
     await asyncio.wait((commit,))
     if commit.exception() is None:
         await ended(conversation_id, end)
-
-
-def _start_commit(
-    store: ConversationStore | None,
-    partial: PartialRunResult | None,
-    *,
-    journal: RunJournal | None,
-) -> asyncio.Future[None] | None:
-    """The pending deferred requests stay unchanged."""
-    if store is None or partial is None:
-        return None
-
-    return asyncio.ensure_future(_commit_partial(store, partial, journal))
 
 
 async def _commit_partial(store: ConversationStore, partial: PartialRunResult, journal: RunJournal | None) -> None:

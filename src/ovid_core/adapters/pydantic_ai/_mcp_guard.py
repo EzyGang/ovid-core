@@ -10,7 +10,7 @@ from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolReturn, ToolReturnContent
 from pydantic_ai.toolsets import AbstractToolset, ToolsetTool, WrapperToolset
 
-from ovid_core.adapters.pydantic_ai._error_chain import find_chained_error
+from ovid_core.adapters.pydantic_ai._provider_errors import find_chained_error
 from ovid_core.mcp.errors import MCPServerUnavailableError, MCPSignInRequiredError
 
 

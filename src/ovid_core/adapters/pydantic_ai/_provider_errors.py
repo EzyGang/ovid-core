@@ -8,7 +8,6 @@ from pydantic_ai.exceptions import (
     ModelQuotaExceededError,
 )
 
-from ovid_core.adapters.pydantic_ai._error_chain import find_chained_error
 from ovid_core.errors import AuthenticationError, ErrorCode
 from ovid_core.policy import ProviderFailureKind
 
@@ -39,6 +38,15 @@ _TEXT_RULES: dict[type[ModelAPIError], tuple[tuple[int, ...], tuple[str, ...]]] 
         ),
     ),
 }
+
+
+def find_chained_error[Error: BaseException](error: BaseException | None, error_type: type[Error]) -> Error | None:
+    while error is not None:
+        if isinstance(error, error_type):
+            return error
+        error = error.__cause__ or error.__context__
+
+    return None
 
 
 def classify_provider_failure(error: BaseException) -> ProviderFailureKind:

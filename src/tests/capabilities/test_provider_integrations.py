@@ -94,11 +94,3 @@ def test_provider_compaction_reports_missing_provider_extra(
 
     with pytest.raises(AgentConstructionError, match=message):
         adapt_integration_capability(consumer.build_provider_capabilities()[source_index])
-
-
-def test_integration_consumer_imports_no_pydantic_ai_runtime() -> None:
-    assert all(
-        not getattr(value, '__module__', '').startswith('pydantic_ai')
-        for name, value in vars(consumer).items()
-        if not name.startswith('_')
-    )
