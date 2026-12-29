@@ -124,6 +124,33 @@ async def test_oldest_matching_waiter_wins_and_cancellation_propagates() -> None
     assert [message.content for message in await alpha.read_pending()] == ['retained after cancellation']
 
 
+async def test_a_message_sent_right_after_a_cancelled_wait_stays_pending() -> None:
+    relay = InMemoryRelay()
+    alpha = relay.create_connection(build_identity('alpha'))
+    beta = relay.create_connection(build_identity('beta'))
+    waiter = asyncio.create_task(alpha.wait())
+    await asyncio.sleep(0)
+
+    waiter.cancel()
+    await beta.send(RelayAddress('alpha'), 'kept')
+
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    assert [message.content for message in await alpha.read_pending()] == ['kept']
+
+
+async def test_close_right_after_a_cancelled_wait_only_cancels_the_wait() -> None:
+    connection = InMemoryRelay().create_connection(build_identity('agent'))
+    waiter = asyncio.create_task(connection.wait())
+    await asyncio.sleep(0)
+
+    waiter.cancel()
+    connection.close()
+
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+
+
 async def test_close_wakes_an_active_waiter_and_makes_all_operations_unavailable() -> None:
     relay = InMemoryRelay()
     connection = relay.create_connection(build_identity('agent'))
