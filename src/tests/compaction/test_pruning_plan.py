@@ -154,6 +154,23 @@ def test_above_the_trigger_one_batch_prunes_every_aged_result_and_the_next_reque
     assert _plan(history, rules=_build_rules(trigger_ratio=0.1, min_reclaim_tokens=10_000)).edits == ()
 
 
+def test_results_of_parallel_calls_reclaim_as_much_as_results_in_separate_messages() -> None:
+    turns = [_build_turn(call_id, 2_000, tool='bash') for call_id in ('c1', 'c2')]
+    calls, results = zip(*turns, strict=True)
+    parallel = tuple(
+        messages[0].model_copy(update={'parts': tuple(part for message in messages for part in message.parts)})
+        for messages in (calls, results)
+    )
+    newest = _build_turn('c3', 2_000)
+    rules = _build_rules(trigger_ratio=0.1)
+
+    separate = _plan((PROMPT, *turns[0], *turns[1], *newest), rules=rules)
+    together = _plan((PROMPT, *parallel, *newest), rules=rules)
+
+    assert (together.gate, len(together.edits)) == ('pressure', 2)
+    assert together.reclaimed_tokens == separate.reclaimed_tokens > 3_000
+
+
 def test_a_cold_cache_or_a_route_change_prunes_every_superseded_read_and_aged_results_only_above_the_trigger() -> None:
     def build_history(age: int) -> tuple[AgentMessage, ...]:
         return (
