@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from pydantic import Field
 
 from ovid_core.child_runs.background import BackgroundChildRuns
@@ -101,8 +99,8 @@ class TaskCancelTool[Deps](_BackgroundTool[Deps, TaskIdArgs]):
 
 
 def format_status_line(record: BackgroundChildRecord) -> str:
-    end = record.ended_at or datetime.now(UTC)
-    elapsed = '-' if record.started_at is None else f'{(end - record.started_at).total_seconds():.0f} s'
+    seconds = record.get_elapsed_seconds()
+    elapsed = '-' if seconds is None else f'{seconds:.0f} s'
 
     return (
         f'{record.child_conversation_id} {record.profile} {record.state}, {elapsed}, '

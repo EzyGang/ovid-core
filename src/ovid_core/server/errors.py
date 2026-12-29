@@ -22,57 +22,83 @@ from ovid_core.runtime.identifiers import RunId
 from ovid_core.server.models import ProviderErrorDetails, ServerErrorResponse
 
 
-class _UnknownAgentError(TransportError):
-    pass
+class _ServerError(TransportError):
+    """A request that the server refuses. The client gets `response_code` and the text of the error."""
 
+    response_code: str
+    text: str
 
-class _AuthorizationDeniedError(TransportError):
-    pass
-
-
-class _UnknownCommandError(TransportError):
-    pass
-
-
-class _CommandExecutionError(TransportError):
-    def __init__(self, cause: Exception) -> None:
-        # An agent run error has a text for the user. The text of another error can hold private data.
-        super().__init__(str(cause) if isinstance(cause, AgentRunError) else 'Command execution failed')
-
-
-class _ConversationBusyError(TransportError):
-    def __init__(self, run_id: RunId | None) -> None:
-        super().__init__('Conversation already has an active run' if run_id else 'Conversation has an active operation')
+    def __init__(self, text: str | None = None, *, run_id: RunId | None = None) -> None:
+        super().__init__(text or self.text)
         self.run_id = run_id
 
 
-class _EntryNotFoundError(TransportError):
-    pass
+class _UnknownAgentError(_ServerError):
+    response_code = 'agent_not_found'
+    text = 'Agent was not found'
 
 
-class _ForkCancelledError(TransportError):
-    def __init__(self, reason: str | None) -> None:
-        super().__init__(reason or 'A session hook cancelled the operation')
+class _AuthorizationDeniedError(_ServerError):
+    response_code = 'forbidden'
+    text = 'Request is not authorized'
 
 
-class _ConversationTreeUnsupportedError(TransportError):
-    pass
+class _UnknownCommandError(_ServerError):
+    response_code = 'command_not_found'
+    text = 'Command was not found'
 
 
-class _InvalidCommandArgumentsError(TransportError):
-    pass
+class _CommandExecutionError(_ServerError):
+    response_code = 'command_failed'
+    text = 'Command execution failed'
+
+    def __init__(self, cause: Exception) -> None:
+        # An agent run error has a text for the user. The text of another error can hold private data.
+        super().__init__(str(cause) if isinstance(cause, AgentRunError) else None)
 
 
-class _DeferredToolsUnavailableError(TransportError):
-    pass
+class _ConversationBusyError(_ServerError):
+    response_code = 'conversation_busy'
+    text = 'Conversation has an active operation'
+
+    def __init__(self, run_id: RunId | None) -> None:
+        super().__init__('Conversation already has an active run' if run_id else None, run_id=run_id)
 
 
-class _SteerQueueFullError(TransportError):
+class _EntryNotFoundError(_ServerError):
+    response_code = 'entry_not_found'
+    text = 'Conversation entry was not found'
+
+
+class _ForkCancelledError(_ServerError):
+    response_code = 'fork_cancelled'
+    text = 'A session hook cancelled the operation'
+
+
+class _ConversationTreeUnsupportedError(_ServerError):
+    response_code = 'conversation_tree_unsupported'
+    text = 'Conversation store does not support trees'
+
+
+class _InvalidCommandArgumentsError(_ServerError):
+    response_code = 'invalid_request'
+    text = 'Command arguments are invalid'
+
+
+class _DeferredToolsUnavailableError(_ServerError):
+    response_code = 'deferred_tools_unavailable'
+    text = 'Server cannot resume deferred tool calls'
+
+
+class _SteerQueueFullError(_ServerError):
     code = ErrorCode.STEER_QUEUE_FULL
+    response_code = 'steer_queue_full'
+    text = 'Conversation has too many pending messages'
 
 
-class _NothingPendingError(TransportError):
-    pass
+class _NothingPendingError(_ServerError):
+    response_code = 'nothing_pending'
+    text = 'Conversation has no pending reports'
 
 
 def _build_server_error(error: BaseException) -> ServerErrorResponse:
@@ -100,51 +126,14 @@ def _build_server_error(error: BaseException) -> ServerErrorResponse:
 
 
 def _build_ovid_error_response(error: OvidCoreError) -> ServerErrorResponse:
-    if isinstance(error, _UnknownAgentError):
-        return ServerErrorResponse(code='agent_not_found', message='Agent was not found')
-
-    if isinstance(error, _UnknownCommandError):
-        return ServerErrorResponse(code='command_not_found', message='Command was not found')
-
-    if isinstance(error, _AuthorizationDeniedError):
-        return ServerErrorResponse(code='forbidden', message='Request is not authorized')
-
-    if isinstance(error, _ConversationBusyError):
-        return ServerErrorResponse(code='conversation_busy', message=str(error), run_id=error.run_id)
-
-    if isinstance(error, _ForkCancelledError):
-        return ServerErrorResponse(code='fork_cancelled', message=str(error))
-
-    if isinstance(error, _EntryNotFoundError):
-        return ServerErrorResponse(code='entry_not_found', message='Conversation entry was not found')
-
-    if isinstance(error, _ConversationTreeUnsupportedError):
-        return ServerErrorResponse(
-            code='conversation_tree_unsupported', message='Conversation store does not support trees'
-        )
-
-    if isinstance(error, _InvalidCommandArgumentsError):
-        return ServerErrorResponse(code='invalid_request', message='Command arguments are invalid')
+    if isinstance(error, _ServerError):
+        return ServerErrorResponse(code=error.response_code, message=str(error), run_id=error.run_id)
 
     if isinstance(error, _DuplicateRequestError):
         return ServerErrorResponse(code=error.code, message=str(error), run_id=error.run_id)
 
-    if isinstance(error, _DeferredToolsUnavailableError):
-        return ServerErrorResponse(
-            code='deferred_tools_unavailable', message='Server cannot resume deferred tool calls'
-        )
-
     if isinstance(error, RunNotActiveError):
         return ServerErrorResponse(code=error.code, message='Run is not active')
-
-    if isinstance(error, _SteerQueueFullError):
-        return ServerErrorResponse(code=error.code, message='Conversation has too many pending messages')
-
-    if isinstance(error, _NothingPendingError):
-        return ServerErrorResponse(code='nothing_pending', message='Conversation has no pending reports')
-
-    if isinstance(error, _CommandExecutionError):
-        return ServerErrorResponse(code='command_failed', message=str(error))
 
     if isinstance(error, ContextWindowError):
         return ServerErrorResponse(code='context_window_exceeded', message=str(error))

@@ -1,25 +1,11 @@
-import asyncio
-
 import pytest
-from pydantic import JsonValue, TypeAdapter
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
-from pydantic_ai.messages import RetryPromptPart as PydanticRetryPromptPart
-from pydantic_ai.messages import ToolReturnPart as PydanticToolReturnPart
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 
 from ovid_core import InMemoryConversationStore, PersistenceError
-from ovid_core.messages import AgentMessage, RetryPromptPart, ToolCallPart, ToolReturnPart
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId
-from ovid_core.server import (
-    AgentRunRequest,
-    AuthorizationResult,
-    RequestContext,
-    StdioErrorResponse,
-    StdioEventResponse,
-    StdioRunRequest,
-    create_stdio_server,
-)
+from ovid_core.server import AgentRunRequest, StdioErrorResponse, StdioEventResponse, StdioRunRequest
 from ovid_core.tools import (
     DeferredToolAnswer,
     DeferredToolRequest,
@@ -36,27 +22,11 @@ from tests.support.deferred_consumer import (
     build_deferred_registration,
     get_tool_returns,
 )
+from tests.support.partial_consumer import AppendOnlyStore, find_unanswered_calls, open_stdio_session
+from tests.support.stdio_frames import StdioFrame
 
 
-_FRAME_ADAPTER = TypeAdapter(dict[str, JsonValue])
 _CONVERSATION_ID = ConversationId.new()
-
-
-class _MessageOnlyStore:
-    def __init__(self) -> None:
-        self.messages: tuple[AgentMessage, ...] = ()
-
-    async def load(self, conversation_id: ConversationId) -> tuple[AgentMessage, ...]:
-        del conversation_id
-        return self.messages
-
-    async def append(self, conversation_id: ConversationId, messages: tuple[AgentMessage, ...]) -> None:
-        del conversation_id
-        self.messages += messages
-
-
-async def _authorize(_: RequestContext, __: str) -> AuthorizationResult:
-    return AuthorizationResult(allowed=True, principal='stdio-user')
 
 
 def _build_run_request(request_id: str, *, prompt: str | None = None, **answers: DeferredToolAnswer) -> StdioRunRequest:
@@ -72,33 +42,17 @@ async def _run_session(
     tools: tuple[RecordingTool, ...],
     store: ConversationStore | None,
     *requests: StdioRunRequest,
-) -> dict[str, list[dict[str, JsonValue]]]:
-    server = create_stdio_server(
-        agents=(await build_deferred_registration(model, tools),), authorize=_authorize, store=store
-    )
-    incoming = iter(requests)
-    frames: dict[str, list[dict[str, JsonValue]]] = {request.request_id: [] for request in requests}
-    finished = asyncio.Event()
+) -> dict[str, list[StdioFrame]]:
+    registration = await build_deferred_registration(model, tools)
+    frames = await open_stdio_session(registration, store, *requests, requests[-1].request_id)
 
-    async def read(_: int) -> bytes:
-        request = next(incoming, None)
-        if request is not None:
-            return f'{request.model_dump_json()}\n'.encode()
-        await finished.wait()
-        return b''
-
-    async def write(payload: bytes) -> None:
-        frame = _FRAME_ADAPTER.validate_json(payload)
-        frames[str(frame['request_id'])].append(frame)
-        if frame['request_id'] == requests[-1].request_id and frame['type'] in ('run_result', 'error'):
-            finished.set()
-
-    async with asyncio.timeout(5):
-        await server._serve(reader=read, writer=write)
-    return frames
+    return {
+        request.request_id: [frame for frame in frames if frame['request_id'] == request.request_id]
+        for request in requests
+    }
 
 
-def _get_event_kinds(frames: list[dict[str, JsonValue]]) -> list[str]:
+def _get_event_kinds(frames: list[StdioFrame]) -> list[str]:
     return [StdioEventResponse.model_validate(frame).event.kind for frame in frames if frame['type'] == 'event']
 
 
@@ -179,7 +133,7 @@ async def test_stdio_rejects_invalid_answers_before_model_call(answers: dict[str
     ('store', 'code'),
     [
         (InMemoryConversationStore(), 'invalid_tool_answers'),
-        (_MessageOnlyStore(), 'deferred_tools_unavailable'),
+        (AppendOnlyStore(), 'deferred_tools_unavailable'),
         (None, 'deferred_tools_unavailable'),
     ],
     ids=['no-record', 'store-without-protocol', 'no-store'],
@@ -251,43 +205,13 @@ async def test_stdio_record_without_messages_rejects_resume_and_new_prompt_clear
     assert await store.load_deferred_requests(_CONVERSATION_ID) is None
 
 
-def _find_unanswered_model_calls(messages: list[ModelMessage]) -> list[str]:
-    return [
-        call.tool_call_id
-        for index, message in enumerate(messages)
-        if isinstance(message, ModelResponse)
-        for call in message.tool_calls
-        if not any(
-            isinstance(part, PydanticToolReturnPart | PydanticRetryPromptPart)
-            and part.tool_call_id == call.tool_call_id
-            for later in messages[index + 1 :]
-            if isinstance(later, ModelRequest)
-            for part in later.parts
-        )
-    ]
-
-
-def _find_unanswered_stored_calls(messages: tuple[AgentMessage, ...]) -> list[str]:
-    return [
-        call.tool_call_id
-        for index, message in enumerate(messages)
-        for call in message.parts
-        if isinstance(call, ToolCallPart)
-        and not any(
-            isinstance(part, ToolReturnPart | RetryPromptPart) and part.tool_call_id == call.tool_call_id
-            for later in messages[index + 1 :]
-            for part in later.parts
-        )
-    ]
-
-
 @pytest.mark.parametrize(
     'store',
-    [_MessageOnlyStore(), InMemoryConversationStore()],
+    [AppendOnlyStore(), InMemoryConversationStore()],
     ids=['append-only', 'in-memory'],
 )
 async def test_stdio_interrupted_calls_persist_for_every_store(
-    store: _MessageOnlyStore | InMemoryConversationStore,
+    store: AppendOnlyStore | InMemoryConversationStore,
 ) -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()
@@ -303,7 +227,6 @@ async def test_stdio_interrupted_calls_persist_for_every_store(
     stored = await store.load(_CONVERSATION_ID)
 
     assert [frames[request_id][-1]['type'] for request_id in ('r1', 'r2', 'r3')] == ['run_result'] * 3
-    assert _find_unanswered_model_calls(model.requests[-1]) == []
-    assert _find_unanswered_stored_calls(stored) == []
+    assert find_unanswered_calls(model.requests[-1]) == set()
     assert [(call_id, outcome) for call_id, outcome, _ in get_tool_returns(stored)] == [('c1', 'interrupted')]
     assert danger.calls == []

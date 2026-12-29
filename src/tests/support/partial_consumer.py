@@ -1,9 +1,8 @@
 import asyncio
 import json
-from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Sequence
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
@@ -15,14 +14,10 @@ from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId
 from ovid_core.server import (
     AgentRegistration,
-    AuthorizationResult,
     CommandRegistration,
     LifecycleCallback,
-    RequestContext,
     ServerConfig,
-    StdioCancelRequest,
-    StdioCommandRequest,
-    StdioRunRequest,
+    allow_parent_process,
     create_stdio_server,
 )
 from ovid_core.tools import ToolExecutionContext, ToolResult
@@ -30,12 +25,10 @@ from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.deferred_consumer import RecordingTool, ValueArguments
+from tests.support.stdio_frames import StdioStep, feed_server
 
 
 type StreamFunction = Callable[[list[ModelMessage], AgentInfo], AsyncIterator[str | DeltaToolCalls]]
-type StdioStep = StdioRunRequest | StdioCommandRequest | StdioCancelRequest | asyncio.Event | str | Callable[[], None]
-
-_FRAME_ADAPTER = TypeAdapter(dict[str, JsonValue])
 
 
 class WaitingTool(RecordingTool):
@@ -151,47 +144,15 @@ async def open_stdio_session(
     shutdown: LifecycleCallback | None = None,
     disconnected: Callable[[], None] | None = None,
 ) -> list[dict[str, JsonValue]]:
-    """Feed the steps to a stdio server, then close stdin.
-
-    An event step waits for the event. A string step waits for the terminal frame of that request.
-    A callable step runs before the next step.
-    """
-
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True, principal='stdio-user')
-
+    """Feed the steps to a server with this agent. See `feed_server`."""
     server = create_stdio_server(
         agents=(agent,),
-        authorize=authorize,
+        authorize=allow_parent_process,
         store=store,
         config=config,
         commands=commands,
         shutdown=shutdown,
         disconnected=disconnected,
     )
-    pending = iter(steps)
-    terminal: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
-    frames: list[dict[str, JsonValue]] = []
 
-    async def read(_: int) -> bytes:
-        for step in pending:
-            if isinstance(step, StdioRunRequest | StdioCommandRequest | StdioCancelRequest):
-                return f'{step.model_dump_json()}\n'.encode()
-            if isinstance(step, str):
-                await terminal[step].wait()
-            elif isinstance(step, asyncio.Event):
-                await step.wait()
-            else:
-                step()
-        return b''
-
-    async def write(payload: bytes) -> None:
-        frame = _FRAME_ADAPTER.validate_json(payload)
-        frames.append(frame)
-        if frame['type'] in ('run_result', 'command_result', 'error'):
-            terminal[str(frame['request_id'])].set()
-
-    async with asyncio.timeout(5):
-        await server._serve(reader=read, writer=write)
-
-    return frames
+    return await feed_server(server, *steps)

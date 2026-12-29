@@ -47,7 +47,7 @@ class _AgentServerRuntime:
         config: ServerConfig,
         store: ConversationStore | None,
     ) -> None:
-        self._agents = agents if isinstance(agents, AgentRegistry) else AgentRegistry(agents)
+        self.agents = agents if isinstance(agents, AgentRegistry) else AgentRegistry(agents)
         self._authorize = authorize
         self._config = config
         self._store = store
@@ -236,7 +236,7 @@ class _AgentServerRuntime:
         return self._get_registration(agent_id).agent
 
     def _get_registration(self, agent_id: str) -> AgentRegistration[Any, Any]:
-        registration = self._agents.get(agent_id)
+        registration = self.agents.get(agent_id)
         if registration is None:
             raise _UnknownAgentError
 

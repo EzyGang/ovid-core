@@ -6,12 +6,13 @@ from time import monotonic
 from ovid_core.child_runs.approvals import answer_requests, build_child_approval
 from ovid_core.child_runs.messages import ChildInbox
 from ovid_core.child_runs.models import (
+    PREVIEW_CHARS,
+    PROMPT_CHARS,
     BackgroundChildFinished,
     BackgroundChildRecord,
     BackgroundChildState,
     ChildProfile,
     ChildRecentCall,
-    ChildRunMetadata,
     ChildRunProgress,
     ChildRunResult,
     ChildRunStore,
@@ -26,9 +27,7 @@ from ovid_core.tools.deferred import DeferredToolRequests, DeferredToolResume
 from ovid_core.usage.tracking import UsageTracker
 
 
-PREVIEW_CHARS = 4_096
 _PROGRESS_SECONDS = 1.0
-_PROMPT_CHARS = 200
 _USER_DENIAL = 'The user denied this call.'
 
 
@@ -195,7 +194,7 @@ class BackgroundChild[Deps]:
             parent_run_id=self.parent_run_id,
             profile=self.run.profile.name,
             title=self.run.title,
-            prompt=self.redactor.redact(self.prompt)[:_PROMPT_CHARS],
+            prompt=self.redactor.redact(self.prompt)[:PROMPT_CHARS],
             state=self.state,
             usage=self.run.tracker.usage,
             tool_calls=self.tool_calls,
@@ -208,16 +207,7 @@ class BackgroundChild[Deps]:
         if self.outcome is None:
             return None
 
-        metadata = ChildRunMetadata(
-            child_conversation_id=self.run.conversation_id,
-            child_run_id=self.run.run_id,
-            profile=self.run.profile.name,
-            title=self.run.title,
-            outcome=self.outcome,
-            usage=self.run.tracker.usage,
-            duration_ms=self.duration_ms,
-            background=True,
-        )
+        metadata = self.run.build_metadata(outcome=self.outcome, duration_ms=self.duration_ms, background=True)
 
         return ChildRunResult(content=self.output, metadata=metadata.model_dump(mode='json'))
 

@@ -152,6 +152,14 @@ class PluginRegistrar:
     def select_capability_factories(self, ids: Sequence[str]) -> tuple[CapabilityFactory, ...]:
         return self._select(self._capabilities, ids, kind='capability')
 
+    def _add_factories(self, staged: PluginRegistrar) -> None:
+        for provider in staged._providers.values():
+            self._register(self._providers, provider, kind='service provider')
+        for configurator in staged._configurators.values():
+            self._register(self._configurators, configurator, kind='service configurator')
+        for capability in staged._capabilities.values():
+            self._register(self._capabilities, capability, kind='capability')
+
     @staticmethod
     def _select[Factory](
         registry: dict[str, Factory],

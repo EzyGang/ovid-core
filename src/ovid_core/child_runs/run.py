@@ -4,7 +4,14 @@ from contextvars import ContextVar
 
 from ovid_core.child_runs.approvals import answer_requests
 from ovid_core.child_runs.messages import ChildInbox
-from ovid_core.child_runs.models import ChildProfile, ChildRunStore
+from ovid_core.child_runs.models import (
+    PREVIEW_CHARS,
+    ChildProfile,
+    ChildRunMetadata,
+    ChildRunOutcome,
+    ChildRunStarted,
+    ChildRunStore,
+)
 from ovid_core.errors import ContextWindowError, OvidCoreError, UsageLimitError
 from ovid_core.journal import RunEndOutcome
 from ovid_core.runs import RunCoordinator
@@ -61,6 +68,31 @@ class ChildRun[Deps]:
         self.text: list[str] = []
         self.answered_calls: frozenset[str] = frozenset()
         self._starts_response = False
+
+    def build_started(self, *, depth: int, prompt: str, background: bool = False) -> ChildRunStarted:
+        return ChildRunStarted(
+            child_conversation_id=self.conversation_id,
+            child_run_id=self.run_id,
+            profile=self.profile.name,
+            title=self.title,
+            depth=depth,
+            prompt=prompt[:PREVIEW_CHARS],
+            background=background,
+        )
+
+    def build_metadata(
+        self, *, outcome: ChildRunOutcome, duration_ms: int, background: bool = False
+    ) -> ChildRunMetadata:
+        return ChildRunMetadata(
+            child_conversation_id=self.conversation_id,
+            child_run_id=self.run_id,
+            profile=self.profile.name,
+            title=self.title,
+            outcome=outcome,
+            usage=self.tracker.usage,
+            duration_ms=duration_ms,
+            background=background,
+        )
 
     async def stream(self, prompt: str | None, resume: DeferredToolResume | None) -> DeferredToolRequests | str:
         self.answered_calls = frozenset() if resume is None else frozenset(resume.answers)

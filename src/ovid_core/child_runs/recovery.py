@@ -1,14 +1,17 @@
 from dataclasses import dataclass
 
-from ovid_core.child_runs.models import BackgroundChildRecord, ChildRunMetadata, ChildRunResult, ChildRunStore
+from ovid_core.child_runs.models import (
+    PROMPT_CHARS,
+    BackgroundChildRecord,
+    ChildRunMetadata,
+    ChildRunResult,
+    ChildRunStore,
+)
 from ovid_core.journal import ConversationJournal, RunEndOutcome
 from ovid_core.messages.models import TextPart, ToolReturnPart, UserPromptPart
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.usage.models import Usage
-
-
-_PROMPT_CHARS = 200
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -37,7 +40,7 @@ class RecoveredChild:
             parent_run_id=self.parent_run_id,
             profile=self.profile,
             title=self.title,
-            prompt=prompt[:_PROMPT_CHARS],
+            prompt=prompt[:PROMPT_CHARS],
             state=_get_state(journal),
             usage=_get_usage(journal),
             tool_calls=len(journal.tool_calls),

@@ -4,36 +4,23 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from types import TracebackType
-from typing import Any, ClassVar, Protocol, Self
+from typing import Any, ClassVar, Self
 
 import httpx2
 
-from ovid_core.models import BaseModel
 from ovid_core.oauth.callback import LoopbackCallbackServer
 from ovid_core.oauth.errors import OAuthErrors
 from ovid_core.oauth.login import BrowserLogin, OAuthLogin
+from ovid_core.oauth.models import OAuthServiceConfig, OAuthTokens
 from ovid_core.oauth.pkce import PkceSecrets
 from ovid_core.oauth.refresh import TokenManager
 from ovid_core.oauth.store import MemoryTokenStore, TokenStore
 
 
-class OAuthServiceConfig(Protocol):
-    @property
-    @abstractmethod
-    def callback_ports(self) -> tuple[int, ...]: ...
-
-    @property
-    @abstractmethod
-    def login_timeout_seconds(self) -> float: ...
-
-    @property
-    @abstractmethod
-    def refresh_window_seconds(self) -> float: ...
-
-
-class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
+class OAuthService[Tokens: OAuthTokens, Config: OAuthServiceConfig](ABC):
     _errors: ClassVar[OAuthErrors]
-    _keyring_service: ClassVar[str]
+    _config_type: ClassVar[type[Any]]
+    _keyring_store_type: ClassVar[Callable[..., TokenStore[Any]]]
 
     def __init__(
         self,
@@ -42,11 +29,16 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         http_client: httpx2.AsyncClient | None = None,
         config: Config | None = None,
     ) -> None:
-        self._config = config or self._get_default_config()
+        self._config: Config = config or self._config_type()
         self._client = http_client or httpx2.AsyncClient()
         self._owns_client = http_client is None
-        self._tokens = TokenManager(store=store, policy=self)
-        self._login: OAuthLogin | None = None
+        self._tokens = TokenManager(
+            store=store,
+            errors=self._errors,
+            refresh=self._refresh_tokens,
+            refresh_window_seconds=self._config.refresh_window_seconds,
+        )
+        self._login: OAuthLogin[Tokens] | None = None
         self._login_lock = asyncio.Lock()
         self._active = False
         self._closed = False
@@ -60,7 +52,8 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         service: str | None = None,
         account: str = 'default',
     ) -> Self:
-        store = cls._create_keyring_store(service=service or cls._keyring_service, account=account)
+        named = {'service': service} if service else {}
+        store = cls._keyring_store_type(account=account, **named)
 
         return cls(store=store, http_client=http_client, config=config)
 
@@ -117,7 +110,7 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         self._ensure_active()
         return (await self._tokens.load_snapshot()).revision
 
-    async def _start_login[Login: OAuthLogin](self, create: Callable[[int], Awaitable[Login]]) -> Login:
+    async def _start_login[Login: OAuthLogin[Any]](self, create: Callable[[int], Awaitable[Login]]) -> Login:
         async with self._login_lock:
             self._ensure_active()
             if self._login is not None:
@@ -150,7 +143,7 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
 
         return await self._start_login(create)
 
-    async def _save(self, tokens: Tokens, login: OAuthLogin) -> None:
+    async def _save(self, tokens: Tokens, login: OAuthLogin[Tokens]) -> None:
         self._ensure_active()
         if login._cancelled or self._login is not login:
             raise self._errors('login was cancelled')
@@ -164,14 +157,6 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
         if not self._active:
             raise self._errors('authentication service is not active')
 
-    @classmethod
-    @abstractmethod
-    def _get_default_config(cls) -> Config: ...
-
-    @classmethod
-    @abstractmethod
-    def _create_keyring_store(cls, *, service: str, account: str) -> TokenStore[Tokens]: ...
-
     @abstractmethod
     def _build_authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str: ...
 
@@ -180,9 +165,3 @@ class OAuthService[Tokens: BaseModel, Config: OAuthServiceConfig](ABC):
 
     @abstractmethod
     async def _refresh_tokens(self, tokens: Tokens) -> Tokens: ...
-
-    @abstractmethod
-    def _is_expiring_soon(self, tokens: Tokens) -> bool: ...
-
-    @abstractmethod
-    def _is_expired(self, tokens: Tokens) -> bool: ...

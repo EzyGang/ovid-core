@@ -7,22 +7,20 @@ from pydantic import JsonValue, ValidationError
 from pydantic_ai.messages import BinaryImage, ModelMessage
 from pydantic_ai.messages import ImageUrl as PydanticImageUrl
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pytest_mock import MockerFixture
 
 from ovid_core import InMemoryConversationStore
 from ovid_core.messages import BinaryContent, ImageUrl, TextContent, UserPromptPart
 from ovid_core.runtime import ConversationId
 from ovid_core.server import (
     AgentRunRequest,
-    AuthorizationResult,
-    RequestContext,
     ServerConfig,
     StdioRunRequest,
+    allow_parent_process,
     create_agent_app,
     create_stdio_server,
 )
 from tests.server.server_helpers import allow, build_registration, open_server_client
-from tests.server.test_stdio_server import _encode_frame, _get_payloads, _serve_frames
+from tests.support.stdio_frames import feed_server
 
 
 _PNG = b'\x89PNG\xfb\xff'
@@ -105,16 +103,12 @@ async def test_native_http_server_runs_a_multimodal_prompt_and_keeps_its_request
     assert oversized.status_code == 413
 
 
-async def test_stdio_server_runs_a_multimodal_prompt_and_keeps_its_request_guards(mocker: MockerFixture) -> None:
+async def test_stdio_server_runs_a_multimodal_prompt_and_keeps_its_request_guards() -> None:
     prompts: list[object] = []
     registration = await build_registration(model=_build_recording_model(prompts))
-
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
     server = create_stdio_server(
         agents=(registration,),
-        authorize=authorize,
+        authorize=allow_parent_process,
         config=ServerConfig(max_body_bytes=2_000),
     )
     unsupported = {
@@ -130,20 +124,14 @@ async def test_stdio_server_runs_a_multimodal_prompt_and_keeps_its_request_guard
         request=AgentRunRequest(prompt=_OVERSIZED_PROMPT),
     )
 
-    writer = await _serve_frames(
+    payloads = await feed_server(
         server,
-        mocker,
+        f'{json.dumps(unsupported)}\n'.encode(),
+        StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt=_PROMPT)),
         'run',
-        (
-            f'{json.dumps(unsupported)}\n'.encode(),
-            _encode_frame(
-                StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt=_PROMPT))
-            ),
-        ),
-        ending=_encode_frame(oversized),
+        oversized,
     )
 
-    payloads = _get_payloads(writer)
     errors = [payload['error']['code'] for payload in payloads if payload['type'] == 'error']
     (result,) = (payload for payload in payloads if payload['type'] == 'run_result')
 

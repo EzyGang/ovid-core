@@ -1,11 +1,16 @@
 import time
-from typing import Annotated
 
 from pydantic import Field, SecretStr
 
 from ovid_core.models import BaseModel
 from ovid_core.oauth import TokenSnapshot
-from ovid_core.oauth.models import AuthorizationCodeRequest, RefreshTokenRequest
+from ovid_core.oauth.models import (
+    AuthorizationCodeRequest,
+    CallbackPorts,
+    OAuthServiceConfig,
+    OAuthTokens,
+    RefreshTokenRequest,
+)
 
 
 _LOGIN_SCOPES = (
@@ -33,22 +38,20 @@ CLAUDE_LOGIN_WARNING = (
 )
 
 
-class ClaudeOAuthConfig(BaseModel):
+class ClaudeOAuthConfig(OAuthServiceConfig):
     authorize_url: str = Field(default='https://claude.ai/oauth/authorize', min_length=1)
     token_url: str = Field(default='https://api.anthropic.com/v1/oauth/token', min_length=1)
     refresh_token_url: str = Field(default='https://platform.claude.com/v1/oauth/token', min_length=1)
     client_id: str = Field(default='9d1c250a-e61b-44d9-88ed-5944d1962f5e', min_length=1)
     scopes: tuple[str, ...] = Field(default=_LOGIN_SCOPES, min_length=1)
     refresh_scopes: tuple[str, ...] = Field(default=_REFRESH_SCOPES, min_length=1)
-    callback_ports: tuple[Annotated[int, Field(ge=0, le=65535)], ...] = Field(default=(54545, 0), min_length=1)
+    callback_ports: CallbackPorts = (54545, 0)
     callback_path: str = Field(default='/callback', pattern='^/')
     manual_redirect_uri: str = Field(default='https://platform.claude.com/oauth/code/callback', min_length=1)
     api_base_url: str = Field(default='https://api.anthropic.com', min_length=1)
-    login_timeout_seconds: float = Field(default=900, gt=0)
-    refresh_window_seconds: float = Field(default=300, ge=0)
 
 
-class ClaudeTokens(BaseModel):
+class ClaudeTokens(OAuthTokens):
     access_token: SecretStr = Field(repr=False)
     refresh_token: SecretStr = Field(repr=False)
     expires_at: float

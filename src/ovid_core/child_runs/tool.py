@@ -12,13 +12,13 @@ from ovid_core.child_runs.approvals import (
 )
 from ovid_core.child_runs.background import BackgroundChildRuns
 from ovid_core.child_runs.models import (
+    PREVIEW_CHARS,
     BackgroundTaskArgs,
     ChildProfile,
     ChildRunFinished,
     ChildRunMetadata,
     ChildRunOutcome,
     ChildRunResult,
-    ChildRunStarted,
     ChildRunStore,
     TaskArgs,
 )
@@ -36,7 +36,6 @@ from ovid_core.usage.tracking import UsageTracker
 
 # The server default. The coordinator commits the partial result of a stopped child within this time.
 _SHUTDOWN_GRACE_SECONDS = 10.0
-_PREVIEW_CHARS = 4_096
 
 
 class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
@@ -132,14 +131,7 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         self, context: ToolExecutionContext[Deps], child: ChildRun[Deps], prompt: str
     ) -> ChildRunResult:
         depth = child_depth.get() + 1
-        started = ChildRunStarted(
-            child_conversation_id=child.conversation_id,
-            child_run_id=child.run_id,
-            profile=child.profile.name,
-            title=child.title,
-            depth=depth,
-            prompt=context.redactor.redact(prompt)[:_PREVIEW_CHARS],
-        )
+        started = child.build_started(depth=depth, prompt=context.redactor.redact(prompt))
         await context.emit('child_run.started', started.model_dump(mode='json'))
 
         began = monotonic()
@@ -152,21 +144,11 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
             child_depth.reset(depth_token)
         output = context.redactor.redact(output)
 
-        duration_ms = round((monotonic() - began) * 1_000)
-        usage = child.tracker.usage
+        metadata = child.build_metadata(outcome=outcome, duration_ms=round((monotonic() - began) * 1_000))
         finished = ChildRunFinished(
-            outcome=outcome, usage=usage, duration_ms=duration_ms, output=output[:_PREVIEW_CHARS]
+            outcome=outcome, usage=metadata.usage, duration_ms=metadata.duration_ms, output=output[:PREVIEW_CHARS]
         )
         await context.emit('child_run.finished', finished.model_dump(mode='json'))
-        metadata = ChildRunMetadata(
-            child_conversation_id=child.conversation_id,
-            child_run_id=child.run_id,
-            profile=child.profile.name,
-            title=child.title,
-            outcome=outcome,
-            usage=usage,
-            duration_ms=duration_ms,
-        )
 
         return ChildRunResult(content=output, metadata=metadata.model_dump(mode='json'))
 

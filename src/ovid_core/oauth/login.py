@@ -5,8 +5,8 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, cast
 
 from ovid_core.errors import AuthenticationError
-from ovid_core.models import BaseModel
-from ovid_core.oauth.callback import CodeSubmissions, LoopbackCallbackServer
+from ovid_core.oauth.callback import CodeSubmission, CodeSubmissions, LoopbackCallbackServer
+from ovid_core.oauth.models import OAuthTokens
 from ovid_core.oauth.pkce import PkceSecrets
 
 
@@ -14,13 +14,38 @@ if TYPE_CHECKING:
     from ovid_core.oauth.service import OAuthService
 
 
-class OAuthLogin(ABC):
-    def __init__(self, *, auth: OAuthService[Any, Any], expected_revision: int) -> None:
+class OAuthLogin[Tokens: OAuthTokens](ABC):
+    def __init__(self, *, auth: OAuthService[Tokens, Any], name: str, expected_revision: int) -> None:
         self._auth = auth
+        self._name = name
         self._expected_revision = expected_revision
         self._wait_task: asyncio.Task[None] | None = None
         self._cancelled = False
         self._finished = False
+
+    async def wait(self) -> None:
+        if self._finished or self._wait_task is not None:
+            raise self._auth._errors('login is not pending')
+
+        self._wait_task = cast(asyncio.Task[None], asyncio.current_task())
+        success = None
+        try:
+            async with asyncio.timeout(self._auth._config.login_timeout_seconds):
+                tokens = await self._obtain_tokens()
+                await self._auth._save(tokens, self)
+            success = True
+        except TimeoutError:
+            success = False
+            raise self._auth._errors(f'{self._name} timed out') from None
+        except asyncio.CancelledError:
+            if self._cancelled:
+                raise self._auth._errors('login was cancelled') from None
+            raise
+        except Exception:
+            success = False
+            raise
+        finally:
+            await self._finish(success)
 
     async def cancel(self) -> None:
         if self._finished:
@@ -34,19 +59,27 @@ class OAuthLogin(ABC):
                 await task
             except asyncio.CancelledError, AuthenticationError:
                 pass
-        await self._finish()
+        await self._finish(None)
 
-    def _begin_wait(self) -> None:
-        if self._finished or self._wait_task is not None:
-            raise self._auth._errors('login is not pending')
+    async def _finish(self, success: bool | None) -> None:
+        if self._finished:
+            return
 
-        self._wait_task = cast(asyncio.Task[None], asyncio.current_task())
+        self._finished = True
+        try:
+            await self._close_source(success)
+        finally:
+            await self._auth._release()
 
     @abstractmethod
-    async def _finish(self) -> None: ...
+    async def _obtain_tokens(self) -> Tokens: ...
+
+    @abstractmethod
+    async def _close_source(self, success: bool | None) -> None:
+        """Tell the source of the code how the login ended, and close it. `None` stands for a cancelled login."""
 
 
-class CodeLogin[Tokens: BaseModel](OAuthLogin):
+class CodeLogin[Tokens: OAuthTokens](OAuthLogin[Tokens]):
     def __init__(
         self,
         *,
@@ -57,50 +90,27 @@ class CodeLogin[Tokens: BaseModel](OAuthLogin):
         name: str,
         expected_revision: int,
     ) -> None:
-        super().__init__(auth=auth, expected_revision=expected_revision)
+        super().__init__(auth=auth, name=name, expected_revision=expected_revision)
         self._source = source
-        self._name = name
         self._pkce = pkce
+        self._submission: CodeSubmission | None = None
         self.redirect_uri = redirect_uri
 
-    async def wait(self) -> None:
-        self._begin_wait()
-        submission = None
+    async def _obtain_tokens(self) -> Tokens:
+        self._submission = await self._source.wait_for_submission()
+        return await self._auth._exchange_code(
+            code=self._submission.code, redirect_uri=self.redirect_uri, pkce=self._pkce
+        )
+
+    async def _close_source(self, success: bool | None) -> None:
         try:
-            async with asyncio.timeout(self._auth._config.login_timeout_seconds):
-                submission = await self._source.wait_for_submission()
-                tokens = await self._auth._exchange_code(
-                    code=submission.code, redirect_uri=self.redirect_uri, pkce=self._pkce
-                )
-                await self._auth._save(tokens, self)
-            submission.finish(success=True)
-        except TimeoutError:
-            if submission is not None:
-                submission.finish(success=False)
-            raise self._auth._errors(f'{self._name} timed out') from None
-        except asyncio.CancelledError:
-            if self._cancelled:
-                raise self._auth._errors('login was cancelled') from None
-            raise
-        except Exception:
-            if submission is not None:
-                submission.finish(success=False)
-            raise
+            if self._submission is not None and success is not None:
+                self._submission.finish(success=success)
         finally:
-            await self._finish()
-
-    async def _finish(self) -> None:
-        if self._finished:
-            return
-
-        self._finished = True
-        try:
             await self._source.close()
-        finally:
-            await self._auth._release()
 
 
-class BrowserLogin[Tokens: BaseModel](CodeLogin[Tokens]):
+class BrowserLogin[Tokens: OAuthTokens](CodeLogin[Tokens]):
     def __init__(
         self,
         *,
