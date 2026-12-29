@@ -17,14 +17,8 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.agents import AgentDefinition
-from ovid_core.capabilities import (
-    BaseCapability,
-    HistoryProcessorCapability,
-    ProviderCapability,
-    WebSearchCapabilityConfig,
-)
+from ovid_core.capabilities import BaseCapability, ProviderCapability, WebSearchCapabilityConfig
 from ovid_core.messages import (
-    AgentMessage,
     BinaryContent,
     FilePart,
     ImageUrl,
@@ -37,7 +31,7 @@ from ovid_core.messages import (
     UserPromptPart,
 )
 from ovid_core.routing import ModelRef
-from ovid_core.runtime import RunContext, ToolCallEvent, ToolResultEvent
+from ovid_core.runtime import ToolCallEvent, ToolResultEvent
 from tests.support.agent_helpers import create_agent_factory
 
 
@@ -128,38 +122,6 @@ async def test_web_search_run_keeps_native_parts_and_a_second_run_continues_from
         if isinstance(event, ToolCallEvent | ToolResultEvent)
     ] == [('tool_call', 'native-1', True), ('tool_result', 'native-1', True)]
     assert events[-1].kind == 'run_completed'
-
-
-async def test_history_processor_receives_native_parts_and_returns_them_unchanged() -> None:
-    received: list[tuple[AgentMessage, ...]] = []
-    sent: list[list[ModelMessage]] = []
-
-    async def record(ctx: RunContext[None], messages: tuple[AgentMessage, ...]) -> tuple[AgentMessage, ...]:
-        del ctx
-        received.append(messages)
-
-        return messages
-
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        del info
-        sent.append(messages)
-        if len(messages) > 1:
-            return ModelResponse(parts=(PydanticTextPart('Continued.'),))
-
-        return ModelResponse(parts=(_NATIVE_CALL, _NATIVE_RETURN))
-
-    definition = _build_definition(HistoryProcessorCapability(id='history', processor=record))
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
-
-    first = await agent.run('Search.', deps=None)
-    await agent.run('Continue.', deps=None, messages=first.history)
-
-    processed_call, processed_return = sent[1][1].parts
-
-    assert [type(part) for part in received[1][1].parts] == [NativeToolCallPart, NativeToolReturnPart]
-    assert received[1][1].parts == first.history[1].parts
-    assert processed_call == _NATIVE_CALL
-    assert replace(processed_return, timestamp=_NATIVE_RETURN.timestamp) == _NATIVE_RETURN
 
 
 async def test_response_with_a_generated_image_completes_with_a_file_part() -> None:

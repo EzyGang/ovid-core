@@ -85,25 +85,36 @@ class OvidToolHooksCapability[Deps](AbstractCapability[Deps]):
             for hook in capability_hooks
         )
         hooks = (*self._hooks, *agent_hooks, *self._capability_hooks.get(capability_id, ()))
-        hooked = (
-            _HookedCall.start(ctx, call, tool_def, args, hooks, capability_id, self._retries, self._redactor)
-            if hooks or self._permissions is not None
-            else None
+        if not hooks and self._permissions is None:
+            return await handler(args)
+        hooked = _HookedCall.start(
+            ctx,
+            call=call,
+            tool_def=tool_def,
+            args=args,
+            hooks=hooks,
+            capability_id=capability_id,
+            retries=self._retries,
+            redactor=self._redactor,
         )
         if hooked is None:
             return await handler(args)
 
         gate = CallGate.create(
-            ctx, call, policy=self._permissions, context=hooked.context, tool=hooked.ovid_tool, tool_def=tool_def
+            ctx,
+            call,
+            policy=self._permissions,
+            context=hooked.context,
+            tool=hooked.ovid_tool,
+            tool_def=tool_def,
+            original=hooked.call,
         )
         hooked, args = await hooked.run_before_hooks(ctx, args, gate)
-        is_answered = await gate.check(hooked.call, is_changed=hooked.is_changed)
+        is_answered = await gate.check(hooked.call)
         await hooked.run_start_hooks()
 
         try:
-            value = await gate.start_tool(
-                hooked.call, args, handler, is_changed=hooked.is_changed, is_answered=is_answered
-            )
+            value = await gate.start_tool(hooked.call, args, handler, is_answered=is_answered)
         except SkipToolExecution, CallDeferred, ApprovalRequired:
             raise
         except Exception as error:
@@ -120,12 +131,12 @@ class _HookedCall[Deps]:
     tool: ToolsetTool[Deps]
     ovid_tool: BaseTool[Deps, Any, Any] | None
     retries: AgentRetryPolicy
-    is_changed: bool = False
 
     @classmethod
     def start(
         cls,
         ctx: PydanticRunContext[Deps],
+        *,
         call: ToolCallPart,
         tool_def: ToolDefinition,
         args: ValidatedToolArgs,
@@ -180,7 +191,7 @@ class _HookedCall[Deps]:
             if isinstance(decision, Deny):
                 raise SkipToolExecution(ToolDenied(decision.message))
             if isinstance(decision, RequireApproval) and not self.context.approved:
-                await gate.check(hooked.call, is_changed=hooked.is_changed, question=decision)
+                await gate.check(hooked.call, question=decision)
             if isinstance(decision, Proceed):
                 try:
                     validator = hooked.tool.args_validator
@@ -192,8 +203,7 @@ class _HookedCall[Deps]:
                         hooked.call.tool_name, error, hooked.retries.error_max_chars, hooked.context.redactor
                     )
                     raise SkipToolExecution(ToolDenied(message)) from error
-                call = hooked.call.model_copy(update={'arguments': decision.arguments})
-                hooked = replace(hooked, call=call, is_changed=True)
+                hooked = replace(hooked, call=hooked.call.model_copy(update={'arguments': decision.arguments}))
 
         return hooked, args
 

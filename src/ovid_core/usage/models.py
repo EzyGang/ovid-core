@@ -48,7 +48,7 @@ class Usage(BaseModel):
             tool_calls=tool_calls,
             provider_details=_merge_provider_details(request.provider_details for request in request_values),
             models=Counter(request.model_name for request in request_values if request.model_name is not None),
-            **{field: sum(getattr(request, field) for request in request_values) for field in _TOKEN_FIELDS},
+            **{field: sum(getattr(request, field) for request in request_values) for field in TOKEN_FIELDS},
         )
 
     @property
@@ -81,13 +81,13 @@ class Usage(BaseModel):
             tool_calls=self.tool_calls + other.tool_calls,
             provider_details=_merge_provider_details((self.provider_details, other.provider_details)),
             models=Counter(self.models) + Counter(other.models),
-            **{field: getattr(self, field) + getattr(other, field) for field in _TOKEN_FIELDS},
+            **{field: getattr(self, field) + getattr(other, field) for field in TOKEN_FIELDS},
         )
 
     def compute_delta_since(self, previous: Usage) -> Self:
         values = {
             field: getattr(self, field) - getattr(previous, field)
-            for field in ('request_count', 'tool_calls', *_TOKEN_FIELDS)
+            for field in ('request_count', 'tool_calls', *TOKEN_FIELDS)
         }
         provider_details = _subtract_provider_details(self.provider_details, previous.provider_details)
         if any(value < 0 for value in values.values()):
@@ -135,7 +135,7 @@ def _subtract_provider_details(
     return delta
 
 
-_TOKEN_FIELDS = (
+TOKEN_FIELDS = (
     'input_tokens',
     'output_tokens',
     'cache_read_tokens',

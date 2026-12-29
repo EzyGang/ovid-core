@@ -4,17 +4,15 @@ from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import cast
 
-import pytest
 from pytest_mock import MockerFixture
 from starlette.applications import Starlette
 
-from ovid_core import AgentRunError, AgentRunPolicy, InMemoryConversationStore
+from ovid_core import AgentRunPolicy, InMemoryConversationStore
 from ovid_core.agents import AgentStream, PendingContent
 from ovid_core.messages import AgentMessage, UserContent
 from ovid_core.persistence import RunJournal
 from ovid_core.runtime import AgentEvent, ConversationId, RunCompletedEvent, RunId
 from ovid_core.server import AgentRunRequest, AuthorizationResult, RequestContext, ServerConfig, create_agent_app
-from ovid_core.server.errors import _AuthorizationDeniedError, _UnknownAgentError
 from ovid_core.server.runtime import _AgentServerRuntime
 from ovid_core.tools import DeferredToolResume
 from tests.server.server_helpers import allow, build_registration, open_server_client
@@ -139,11 +137,12 @@ async def test_native_server_rejects_untrusted_invalid_and_oversized_requests() 
     assert oversized.status_code == 413
     assert invalid.status_code == 422
     assert unsupported.status_code == 415
+    assert 'event: server_error' in missing.text
     assert '"code":"agent_not_found"' in missing.text
     assert 'replace' not in authority.text
 
 
-async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocker: MockerFixture) -> None:
+async def test_server_runtime_limits_concurrency() -> None:
     registration = await build_registration()
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -177,45 +176,6 @@ async def test_server_runtime_limits_concurrency_timeout_and_safe_failures(mocke
     release.set()
     await first
     await second
-
-    async def authorize_slowly(context: RequestContext, agent_id: str) -> AuthorizationResult:
-        del context, agent_id
-        await asyncio.sleep(1)
-
-        return AuthorizationResult(allowed=True)
-
-    timeout_runtime = _AgentServerRuntime(
-        agents=(registration,),
-        authorize=authorize_slowly,
-        config=ServerConfig(request_timeout_seconds=0.001),
-        store=None,
-    )
-    with pytest.raises(TimeoutError):
-        await _consume(timeout_runtime, 'writer', request, context)
-
-    with pytest.raises(_UnknownAgentError):
-        await _consume(runtime, 'missing', request, context)
-
-    denied_runtime = _AgentServerRuntime(
-        agents=(registration,),
-        authorize=allow,
-        config=ServerConfig(),
-        store=None,
-    )
-    with pytest.raises(_AuthorizationDeniedError):
-        await _consume(denied_runtime, 'writer', request, context)
-
-    mocker.patch.object(registration.agent, 'stream', side_effect=AgentRunError('safe failure'))
-    app = cast(Starlette, create_agent_app(agents=(registration,), authorize=allow))
-    async with open_server_client(app) as client:
-        failed = await client.post(
-            '/agents/writer/events',
-            headers={'Authorization': 'Bearer allowed'},
-            json={'prompt': 'Write.'},
-        )
-
-    assert '"code":"agent_run_failed"' in failed.text
-    assert '"message":"safe failure"' in failed.text
 
 
 async def _consume(

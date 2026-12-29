@@ -1,5 +1,3 @@
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from typing import cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -19,16 +17,7 @@ from ovid_core.authentication import (
 )
 from ovid_core.claude import CLAUDE_LOGIN_WARNING, ClaudeAuth, MemoryClaudeTokenStore
 from ovid_core.errors import AuthenticationError, ClaudeAuthError
-from tests.support.claude_oauth import FakeClaudeServer, build_claude_config
-
-
-@asynccontextmanager
-async def open_claude_auth(server: FakeClaudeServer, store: MemoryClaudeTokenStore) -> AsyncGenerator[ClaudeAuth]:
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
-        yield auth
+from tests.support.claude_oauth import FakeClaudeServer, open_claude_auth
 
 
 def test_warning_names_the_claude_code_identity_and_the_risks() -> None:

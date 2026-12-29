@@ -114,6 +114,7 @@ async def test_thinking_stream_yields_thinking_deltas_before_text() -> None:
         (event.kind, event.content) for event in events if isinstance(event, ThinkingDeltaEvent | TextDeltaEvent)
     ]
     assert content == [('thinking_delta', 'Plan '), ('thinking_delta', 'steps.'), ('text_delta', 'Answer.')]
+    assert [event.kind for event in events].count('model_request_started') == 1
     assert [event.sequence for event in events] == list(range(len(events)))
 
 

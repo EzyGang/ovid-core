@@ -12,7 +12,6 @@ from pydantic_ai.models.test import TestModel
 
 import tests.support.agent_consumer as consumer
 from ovid_core import (
-    AgentDefinition,
     AgentRetryPolicy,
     AgentRunError,
     AgentRunPolicy,
@@ -27,11 +26,11 @@ from ovid_core import (
 )
 from ovid_core.hooks import BaseToolHook, ToolCall
 from ovid_core.messages import ToolReturnPart
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent, RunResult
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolPresentation, ToolResult
+from ovid_core.usage import UsageTracker
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset, WaitTool
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent, create_agent_factory
 
 
 class FailArguments(BaseModel):
@@ -108,16 +107,13 @@ async def build_failing_agent(
     limits: AgentUsageLimits = AgentUsageLimits(),
     hook: ErrorHook | None = None,
 ) -> OvidAgent[AgentDependencies, str]:
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+    return await build_agent(
+        model,
+        AgentDependencies,
         toolsets=(ConsumerToolset((FailTool(),)),),
         hooks=(hook,) if hook is not None else (),
         policy=AgentRunPolicy(retries=retries, limits=limits),
     )
-
-    return await create_agent_factory({'primary': model}).build(definition)
 
 
 def get_tool_returns(result: RunResult[str]) -> list[tuple[str, JsonValue]]:
@@ -229,6 +225,7 @@ async def test_endless_tool_failures_stop_at_the_request_limit() -> None:
     (
         ({'kind': 'execution'}, ToolExecutionError, 'missing file'),
         ({'kind': 'retry'}, ToolRetryError, 'use an absolute path'),
+        ({'kind': 'slow'}, ToolTimeoutError, "Tool 'consumer_fail' timed out"),
         ({'kind': 'model_retry'}, ToolExecutionError, "Tool 'consumer_fail' failed"),
         ({}, ToolValidationError, "Invalid arguments for tool 'consumer_fail'"),
     ),
@@ -288,9 +285,10 @@ async def test_cancelled_stream_raises_cancelled_error_without_a_failed_result()
     agent = await create_agent_factory({'primary': TestModel(call_tools=['wait'])}).build(definition)
     deps = AgentDependencies(prefix='cancel')
     events: list[AgentEvent] = []
+    tracker = UsageTracker()
 
     async def consume() -> None:
-        async with agent.stream('Wait.', deps=deps) as stream:
+        async with agent.stream('Wait.', deps=deps, usage_tracker=tracker) as stream:
             async for event in stream:
                 events.append(event)
 
@@ -301,5 +299,6 @@ async def test_cancelled_stream_raises_cancelled_error_without_a_failed_result()
         await task
 
     assert tool.cancelled is True
+    assert tracker.usage.request_count == 1
     assert hook.errors == []
     assert [event.kind for event in events if event.kind == 'tool_result'] == []

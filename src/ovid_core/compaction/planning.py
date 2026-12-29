@@ -1,4 +1,5 @@
-from collections.abc import Callable, Mapping, Sequence
+import json
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import accumulate
@@ -43,7 +44,13 @@ class _PruneRules:
     min_result_tokens: int = 500
 
 
-type _Candidate = tuple[int, int, ToolReturnPart, int]
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    message_index: int
+    part_index: int
+    part: ToolReturnPart
+    superseded: str | None
+    """Why a later result replaces this `read`, or `None`."""
 
 
 def plan_prune(
@@ -66,11 +73,8 @@ def plan_prune(
     """
     sizes = [estimate(message) for message in messages]
     totals = [*list(accumulate(reversed(sizes)))[::-1], 0]
-    candidates = _find_candidates(messages, rules.min_result_tokens, estimate)
-    superseded = [candidate for candidate in candidates if _find_supersede(candidate, messages) is not None]
     keep_recent = int(rules.keep_recent_ratio * context_window)
     tail = next(index for index, total in enumerate(totals) if total <= keep_recent)
-    aged = [candidate for candidate in candidates if candidate[0] < tail and candidate not in superseded]
     gate, above, tokens = _select_gate(
         messages,
         totals,
@@ -82,10 +86,17 @@ def plan_prune(
         rules=rules,
     )
 
-    chosen = [*superseded, *aged] if manual or above else superseded
-    if gate == 'warm_tail':
-        chosen = [candidate for candidate in superseded if totals[candidate[0] + 1] <= rules.warm_tail_tokens]
-    edits = tuple(_build_edit(candidate, candidate in superseded, messages, stubs) for candidate in sorted(chosen))
+    aged_end = tail if manual or above else 0
+    chosen = [
+        candidate
+        for candidate in _find_candidates(messages)
+        if (candidate.superseded is None and candidate.message_index < aged_end)
+        or (
+            candidate.superseded is not None
+            and (gate != 'warm_tail' or totals[candidate.message_index + 1] <= rules.warm_tail_tokens)
+        )
+    ]
+    edits = _build_edits(chosen, messages, stubs, estimate=estimate, min_tokens=rules.min_result_tokens)
     reclaimed = sum(edit.tokens - estimate(_prune_message(messages[edit.message_index], (edit,))) for edit in edits)
     if not edits or (gate == 'pressure' and reclaimed < rules.min_reclaim_tokens):
         return PrunePlan(tokens_before=tokens)
@@ -147,7 +158,7 @@ def _prune_message(message: AgentMessage, edits: Sequence[PruneEdit]) -> AgentMe
     return message.model_copy(update={'parts': parts})
 
 
-def _find_candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate: TokenEstimate) -> list[_Candidate]:
+def _find_candidates(messages: Sequence[AgentMessage]) -> Iterator[_Candidate]:
     start = next(
         (
             index
@@ -158,92 +169,109 @@ def _find_candidates(messages: Sequence[AgentMessage], min_tokens: int, estimate
         0,
     )
     newest = next((index for index in reversed(range(len(messages))) if messages[index].role == 'request'), 0)
-    parts = (
-        (index, position, part)
-        for index in range(start, newest)
-        for position, part in enumerate(messages[index].parts)
-        if isinstance(part, ToolReturnPart)
-        and part.outcome in ('success', 'failed')
-        and part.content_file_digests is None
-        and (part.metadata is None or (isinstance(part.metadata, dict) and 'ovid_pruned' not in part.metadata))
-    )
-    sized = ((*place, estimate(AgentMessage(role='request', parts=(place[2],)))) for place in parts)
-
-    return [candidate for candidate in sized if candidate[3] >= min_tokens]
+    superseded = _find_superseded(messages)
+    for index in range(start, newest):
+        for position, part in enumerate(messages[index].parts):
+            if (
+                isinstance(part, ToolReturnPart)
+                and part.outcome in ('success', 'failed')
+                and part.content_file_digests is None
+                and (part.metadata is None or (isinstance(part.metadata, dict) and 'ovid_pruned' not in part.metadata))
+            ):
+                yield _Candidate(index, position, part, superseded.get((index, position)))
 
 
-def _find_supersede(candidate: _Candidate, messages: Sequence[AgentMessage]) -> str | None:
-    """Return why a later successful result supersedes a `read`: it reads the same window or all of the resource."""
-    index, position, part, _ = candidate
-    metadata = part.metadata
-    if part.tool_name != 'read' or not isinstance(metadata, dict) or 'url' not in metadata:
-        return None
+def _find_superseded(messages: Sequence[AgentMessage]) -> dict[tuple[int, int], str]:
+    """Return why a later successful result replaces a `read`, by the message index and the part index of the read.
 
-    window = (metadata.get('scheme'), metadata['url'], metadata.get('offset'), metadata.get('next_offset'))
-    later = [
-        (later.tool_name, later.metadata)
-        for later_index in range(index, len(messages))
-        for later_position, later in enumerate(messages[later_index].parts)
-        if (later_index, later_position) > (index, position)
-        and isinstance(later, ToolReturnPart)
-        and later.outcome == 'success'
-        and isinstance(later.metadata, dict)
-    ]
-    if any(
-        name == part.tool_name
-        and (read.get('scheme'), read.get('url')) == window[:2]
-        and (
-            (read.get('offset') in (None, 1) and read.get('next_offset') is None and not read.get('truncated'))
-            or (read.get('offset'), read.get('next_offset')) == window[2:]
-        )
-        for name, read in later
-    ):
-        return 'replaced by a later read of the same resource'
-    return 'replaced by a later change of the same file' if _is_file_changed(metadata, later) else None
+    One pass from the end knows all later results: a read of the same window, a read of all of the resource,
+    and a change of the same file.
+    """
+    windows: set[str] = set()
+    complete: set[str] = set()
+    changed: set[str] = set()
+    reasons: dict[tuple[int, int], str] = {}
+    for index in reversed(range(len(messages))):
+        for position, part in reversed(tuple(enumerate(messages[index].parts))):
+            if not isinstance(part, ToolReturnPart) or not isinstance(metadata := part.metadata, dict):
+                continue
+            offset, next_offset = metadata.get('offset'), metadata.get('next_offset')
+            # The values can be any JSON value, so the keys are JSON text.
+            resource = json.dumps((metadata.get('scheme'), metadata.get('url')))
+            window = json.dumps((resource, offset, next_offset))
+            if part.tool_name == 'read' and 'url' in metadata:
+                if resource in complete or window in windows:
+                    reasons[index, position] = 'replaced by a later read of the same resource'
+                elif _get_file_path(metadata) in changed:
+                    reasons[index, position] = 'replaced by a later change of the same file'
+            if part.outcome != 'success':
+                continue
+            changed.update(_find_changed_paths(metadata))
+            if part.tool_name == 'read':
+                windows.add(window)
+                if offset in (None, 1) and next_offset is None and not metadata.get('truncated'):
+                    complete.add(resource)
+
+    return reasons
 
 
-def _is_file_changed(metadata: dict[str, JsonValue], later: Sequence[tuple[str, JsonValue]]) -> bool:
+def _get_file_path(metadata: dict[str, JsonValue]) -> str | None:
     resource = metadata.get('resource')
     path = resource.get('path') if metadata.get('scheme') == 'file' and isinstance(resource, dict) else None
-    return path is not None and any(
-        isinstance(change, dict) and path in (change.get('path'), change.get('destination'))
-        for _, result in later
-        if isinstance(result, dict) and isinstance(found := result.get('changes'), list)
-        for change in found
+
+    return path if isinstance(path, str) else None
+
+
+def _find_changed_paths(metadata: dict[str, JsonValue]) -> Iterator[str]:
+    changes = metadata.get('changes')
+    for change in changes if isinstance(changes, list) else ():
+        if isinstance(change, dict):
+            yield from (path for key in ('path', 'destination') if isinstance(path := change.get(key), str))
+
+
+def _build_edits(
+    candidates: Sequence[_Candidate],
+    messages: Sequence[AgentMessage],
+    stubs: Mapping[str, PruneStub],
+    *,
+    estimate: TokenEstimate,
+    min_tokens: int,
+) -> tuple[PruneEdit, ...]:
+    """Build the edits of the results that have at least `min_tokens`."""
+    calls: dict[str | None, ToolCallPart] = {}
+    for message in messages:
+        for part in message.parts:
+            if isinstance(part, ToolCallPart):
+                calls.setdefault(part.tool_call_id, part)
+
+    sized = ((candidate, estimate(AgentMessage(role='request', parts=(candidate.part,)))) for candidate in candidates)
+
+    return tuple(
+        _build_edit(candidate, tokens, calls.get(candidate.part.tool_call_id), stubs)
+        for candidate, tokens in sized
+        if tokens >= min_tokens
     )
 
 
 def _build_edit(
-    candidate: _Candidate, superseded: bool, messages: Sequence[AgentMessage], stubs: Mapping[str, PruneStub]
+    candidate: _Candidate, tokens: int, call: ToolCallPart | None, stubs: Mapping[str, PruneStub]
 ) -> PruneEdit:
     """Build a placeholder from the call, the result metadata and the estimate, so it has the same bytes every time."""
-    index, position, part, tokens = candidate
-    reason: PruneReason = 'superseded' if superseded else 'aged'
-    call = next(
-        (
-            call
-            for message in messages
-            for call in message.parts
-            if isinstance(call, ToolCallPart) and call.tool_call_id == part.tool_call_id
-        ),
-        None,
-    )
+    part, superseded = candidate.part, candidate.superseded
+    reason: PruneReason = 'aged' if superseded is None else 'superseded'
+    metadata = part.metadata if isinstance(part.metadata, dict) else {}
     stub = stubs.get(part.tool_name)
     summary = stub(call, part) if stub is not None and call is not None else None
-    if summary is None and superseded:
-        url = part.metadata['url'] if isinstance(part.metadata, dict) else None
-        summary = f'{part.tool_name} result for {url}, about {tokens} tokens, {_find_supersede(candidate, messages)}'
+    if summary is None and superseded is not None:
+        summary = f'{part.tool_name} result for {metadata["url"]}, about {tokens} tokens, {superseded}'
     elif summary is None:
         summary = f'{part.tool_name} result, about {tokens} tokens'
 
     return PruneEdit(
-        message_index=index,
-        part_index=position,
+        message_index=candidate.message_index,
+        part_index=candidate.part_index,
         reason=reason,
         tokens=tokens,
         placeholder=f'[Pruned: {summary}. Read pruned://{part.tool_call_id} to get the original output.]',
-        metadata={
-            **(part.metadata if isinstance(part.metadata, dict) else {}),
-            'ovid_pruned': {'reason': reason, 'tokens': tokens},
-        },
+        metadata={**metadata, 'ovid_pruned': {'reason': reason, 'tokens': tokens}},
     )

@@ -1,46 +1,27 @@
 import asyncio
-import json
-from typing import Any
 
 from ovid_core.server import (
     ApplicationEvent,
-    AuthorizationResult,
-    RequestContext,
     ServerEventHub,
-    StdioInitializeRequest,
+    StdioEventResponse,
+    allow_parent_process,
     create_stdio_server,
 )
-
-
-async def _authorize(_: RequestContext, __: str) -> AuthorizationResult:
-    return AuthorizationResult(allowed=True)
+from ovid_core.testing import open_stdio_client
 
 
 async def test_stdio_writes_an_application_event_with_no_request_id_while_no_run_is_active() -> None:
     hub = ServerEventHub()
-    server = create_stdio_server(agents=(), authorize=_authorize, events=hub)
-    lines: asyncio.Queue[bytes] = asyncio.Queue()
-    frames: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    server = create_stdio_server(agents=(), authorize=allow_parent_process, events=hub)
+    status = ApplicationEvent(event='app.status', payload={'text': 'ready'})
 
-    async def write(payload: bytes) -> None:
-        frames.put_nowait(json.loads(payload))
-
-    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-        tasks.create_task(server._serve(reader=lambda _: lines.get(), writer=write))
+    async with open_stdio_client(server.run, timeout_seconds=5) as client:
         # The server subscribes before it reads the first request, so this reply shows an open subscription.
-        lines.put_nowait(f'{StdioInitializeRequest(request_id="init").model_dump_json()}\n'.encode())
-        initialized = await frames.get()
-        hub.publish(ApplicationEvent(event='app.status', payload={'text': 'ready'}))
-        frame = await frames.get()
-        lines.put_nowait(b'')
+        await client.initialize()
+        hub.publish(status)
+        await client.wait_for_event('app.status')
 
-    assert initialized['type'] == 'initialized'
-    assert frame == {
-        'version': 1,
-        'request_id': None,
-        'type': 'event',
-        'event': {'kind': 'application_event', 'event': 'app.status', 'payload': {'text': 'ready'}},
-    }
+    assert client.responses[1:] == [StdioEventResponse(request_id=None, event=status)]
 
 
 async def test_publish_with_no_subscriber_drops_the_event_and_close_ends_each_subscription() -> None:

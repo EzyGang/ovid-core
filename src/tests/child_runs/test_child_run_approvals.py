@@ -136,13 +136,13 @@ async def test_lost_parent_call_closes_as_interrupted_and_a_resume_continues_the
     agent = await build_child_agent(ScriptedModel(_TASK), child, store)
     conversation_id = ConversationId.new()
     child_id = get_child_conversation_id(conversation_id)
-    lost = mocker.patch('ovid_core.runs.commits._start_commit', return_value=None)
+    lost = mocker.patch('ovid_core.runs.coordinator._persist_stopped_run')
     running = asyncio.create_task(run_parent(agent, store, conversation_id))
     await child.stalled.wait()
     running.cancel()
     with pytest.raises(asyncio.CancelledError):
         await running
-    lost.stop()
+    mocker.stop(lost)
 
     await run_parent(agent, store, conversation_id, prompt=None, resume=InterruptedRunResume())
     [call] = (await store.load_journal(conversation_id)).tool_calls

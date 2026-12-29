@@ -1,7 +1,6 @@
 import pytest
 from pydantic import JsonValue
 from pydantic_ai.exceptions import ModelHTTPError
-from pytest_mock import MockerFixture
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.codex.tokens import CODEX_ERRORS
@@ -10,10 +9,11 @@ from ovid_core.server import (
     AuthorizationResult,
     CommandRegistration,
     RequestContext,
-    StdioCommandRequest,
+    ServerErrorResponse,
+    allow_parent_process,
     create_stdio_server,
 )
-from tests.server.test_stdio_server import _encode_frame, _get_payloads, _serve_frames
+from ovid_core.testing import StdioRequestError, open_stdio_client
 
 
 @pytest.mark.parametrize(
@@ -44,14 +44,10 @@ from tests.server.test_stdio_server import _encode_frame, _get_payloads, _serve_
     ],
 )
 async def test_command_errors_keep_safe_classification_and_connection_usable(
-    mocker: MockerFixture,
     error: Exception,
     code: str,
     message: str,
 ) -> None:
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
     async def run_command(_: RequestContext, __: AuthorizationResult, arguments: JsonValue) -> JsonValue:
         if arguments == 'fail':
             raise error
@@ -60,17 +56,13 @@ async def test_command_errors_keep_safe_classification_and_connection_usable(
     server = create_stdio_server(
         agents=(),
         commands=(CommandRegistration(id='state', description='Read state.', handler=run_command),),
-        authorize=authorize,
+        authorize=allow_parent_process,
     )
-    writer = await _serve_frames(
-        server,
-        mocker,
-        'success',
-        (
-            _encode_frame(StdioCommandRequest(request_id='failure', command_id='state', arguments='fail')),
-            _encode_frame(StdioCommandRequest(request_id='success', command_id='state')),
-        ),
-    )
-    payloads = {payload['request_id']: payload for payload in _get_payloads(writer)}
-    assert payloads['failure']['error'] == {'code': code, 'message': message}
-    assert payloads['success']['result'] == 'recovered'
+
+    async with open_stdio_client(server.run, timeout_seconds=5) as client:
+        with pytest.raises(StdioRequestError) as failure:
+            await client.run_command('state', 'fail')
+        recovered = await client.run_command('state')
+
+    assert failure.value.error == ServerErrorResponse(code=code, message=message)
+    assert recovered == 'recovered'

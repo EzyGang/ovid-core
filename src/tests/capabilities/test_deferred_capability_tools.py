@@ -1,12 +1,11 @@
 from pydantic_ai.messages import LoadCapabilityCallPart, ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from ovid_core import AgentDefinition, MessageCodec
+from ovid_core import MessageCodec
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.messages import CapabilityLoadCallPart, OpaqueResponsePart, ToolReturnPart
-from ovid_core.routing import ModelRef
 from tests.support.agent_consumer import AddTool, AgentDependencies
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 async def test_deferred_capability_tool_is_refused_until_the_model_loads_the_capability() -> None:
@@ -33,13 +32,7 @@ async def test_deferred_capability_tool_is_refused_until_the_model_loads_the_cap
         defer_loading=True,
         contributions=CapabilityContributions(instructions=('Add with the add tool.',), tools=(AddTool(),)),
     )
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        capabilities=(capability,),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond), AgentDependencies, capabilities=(capability,))
     deps = AgentDependencies(prefix='deferred')
 
     first = await agent.run('Add.', deps=deps)
@@ -88,13 +81,7 @@ async def test_capability_load_call_without_an_id_does_not_fail_the_run() -> Non
         defer_loading=True,
         contributions=CapabilityContributions(tools=(AddTool(),)),
     )
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        capabilities=(capability,),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond), AgentDependencies, capabilities=(capability,))
     deps = AgentDependencies(prefix='deferred')
 
     first = await agent.run('Add.', deps=deps)

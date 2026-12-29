@@ -8,12 +8,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core.adapters.pydantic_ai import adapt_integration_capability, wrap_pydantic_ai_capability
-from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
-from ovid_core.agents import AgentDefinition
-from ovid_core.capabilities.base import BaseCapability
-from ovid_core.errors import ExtensionCollisionError
-from ovid_core.routing.models import ModelRef
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 @dataclass
@@ -34,23 +29,12 @@ class RecordingCapability(AbstractCapability[None]):
         self.events.append('before_run')
 
 
-def test_pydantic_ai_capability_preserves_source_and_metadata() -> None:
-    source = RecordingCapability(id='recording', description='Record the run.')
-    capability = wrap_pydantic_ai_capability(source)
-
-    assert capability.id == 'recording'
-    assert capability.description == 'Record the run.'
-    assert capability.defer_loading is False
-    assert capability.contributions.tools == ()
-    assert adapt_integration_capability(capability) is source
-
-
 def test_pydantic_ai_capability_derives_non_deferred_id_without_changing_the_source() -> None:
-    source = RecordingCapability()
+    source = RecordingCapability(description='Record the run.')
     capability = wrap_pydantic_ai_capability(source)
     adapted = adapt_integration_capability(capability)
 
-    assert capability.id == 'recording_capability'
+    assert (capability.id, capability.description) == ('recording_capability', 'Record the run.')
     assert source.id is None
     assert isinstance(adapted, WrapperCapability)
     assert adapted.id == 'recording_capability'
@@ -69,13 +53,6 @@ def test_pydantic_ai_capability_rejects_invalid_values() -> None:
             wrap_pydantic_ai_capability(RecordingCapability(id=capability_id))
 
 
-def test_pydantic_ai_capability_id_collides_with_ovid_capability() -> None:
-    upstream = wrap_pydantic_ai_capability(RecordingCapability(id='shared'))
-
-    with pytest.raises(ExtensionCollisionError, match="Duplicate capability ID: 'shared'"):
-        adapt_agent_extensions((BaseCapability[None](id='shared'), upstream), ())
-
-
 async def test_pydantic_ai_capability_runs_with_full_lifecycle() -> None:
     source = RecordingCapability(id='recording')
 
@@ -85,12 +62,6 @@ async def test_pydantic_ai_capability_runs_with_full_lifecycle() -> None:
 
         return ModelResponse(parts=(TextPart('proxied'),))
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=(wrap_pydantic_ai_capability(source),),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond), capabilities=(wrap_pydantic_ai_capability(source),))
 
     assert (await agent.run('Use the capability.', deps=None)).output == 'proxied'

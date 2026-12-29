@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo
 
@@ -13,15 +13,12 @@ from ovid_core.server import (
     CommandRegistration,
     RequestContext,
     ServerConfig,
-    StdioCommandRequest,
     StdioRunRequest,
+    allow_parent_process,
     create_stdio_server,
 )
-from tests.server.server_helpers import build_registration as build_command_registration
+from ovid_core.testing import open_stdio_client
 from tests.support.partial_consumer import build_registration, open_stdio_session
-
-
-_FRAME_ADAPTER = TypeAdapter(dict[str, JsonValue])
 
 
 async def _stream_slowly(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
@@ -61,32 +58,12 @@ async def test_command_without_server_deadline_completes() -> None:
         await asyncio.sleep(0.01)
         return 'waited'
 
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
     server = create_stdio_server(
-        agents=(await build_command_registration(),),
+        agents=(),
         commands=(CommandRegistration(id='wait', description='Wait.', handler=wait),),
-        authorize=authorize,
+        authorize=allow_parent_process,
         config=ServerConfig(request_timeout_seconds=None),
     )
-    request = f'{StdioCommandRequest(request_id="c1", command_id="wait").model_dump_json()}\n'.encode()
-    incoming = iter((request,))
-    done = asyncio.Event()
-    frames: list[dict[str, JsonValue]] = []
 
-    async def read(_: int) -> bytes:
-        line = next(incoming, None)
-        if line is not None:
-            return line
-        await done.wait()
-        return b''
-
-    async def write(payload: bytes) -> None:
-        frames.append(_FRAME_ADAPTER.validate_json(payload))
-        done.set()
-
-    async with asyncio.timeout(5):
-        await server._serve(reader=read, writer=write)
-
-    assert frames == [{'version': 1, 'type': 'command_result', 'request_id': 'c1', 'result': 'waited'}]
+    async with open_stdio_client(server.run, timeout_seconds=5) as client:
+        assert await client.run_command('wait') == 'waited'

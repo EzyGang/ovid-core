@@ -12,14 +12,13 @@ from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 
-from ovid_core import AgentDefinition, AgentStream, MessageCodec
+from ovid_core import AgentStream, MessageCodec
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.compaction import ContextPruningCapability, InMemoryPrunedResultStore
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunContext, RunResult
 from ovid_core.runtime.events import CapabilityEvent
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent, create_agent_factory
 from tests.support.pruning_consumer import build_definition, build_reader_model
 
 
@@ -72,14 +71,12 @@ def build_change(
 
 async def test_repeated_requests_and_new_messages_at_the_end_emit_no_event() -> None:
     model = build_model('Hello.', 'Hello.', ('add', {'left': 1, 'right': 2}), 'Three.')
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
+    agent = await build_agent(
+        model,
+        AgentDependencies,
         instructions=('Answer briefly.',),
         toolsets=(ConsumerToolset((AddTool(),)),),
     )
-    agent = await create_agent_factory({'primary': model}).build(definition)
     deps, conversation_id = AgentDependencies(prefix='prefix'), ConversationId.new()
     codec = MessageCodec()
 
@@ -137,14 +134,7 @@ async def test_loading_a_capability_names_the_first_piece_that_the_provider_rece
         defer_loading=True,
         contributions=CapabilityContributions(instructions=('Add with the add tool.',), tools=(AddTool(),)),
     )
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        instructions=('Answer briefly.',),
-        capabilities=(capability,),
-    )
-    agent = await create_agent_factory({'primary': build()}).build(definition)
+    agent = await build_agent(build(), AgentDependencies, instructions=('Answer briefly.',), capabilities=(capability,))
 
     changes, result = await collect_changes(agent.stream('Add.', deps=AgentDependencies(prefix='load')))
 
@@ -159,13 +149,7 @@ async def test_a_changed_system_prompt_changes_the_instructions_piece() -> None:
         del context
         return prompts[-1]
 
-    definition = AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        instructions=(read_prompt,),
-    )
-    agent = await create_agent_factory({'primary': build_model('Hello.', 'Hello again.')}).build(definition)
+    agent = await build_agent(build_model('Hello.', 'Hello again.'), AgentDependencies, instructions=(read_prompt,))
     deps, conversation_id = AgentDependencies(prefix='prompt'), ConversationId.new()
 
     _, result = await collect_changes(agent.stream('Hi.', deps=deps, conversation_id=conversation_id))

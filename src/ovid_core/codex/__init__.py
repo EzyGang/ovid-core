@@ -3,10 +3,10 @@ from ovid_core.codex.auth import CodexBrowserLogin as CodexBrowserLogin
 from ovid_core.codex.auth import CodexDeviceLogin as CodexDeviceLogin
 from ovid_core.codex.catalog import CodexInstructionCatalog as CodexInstructionCatalog
 from ovid_core.codex.catalog import load_instruction_catalog as load_instruction_catalog
-from ovid_core.codex.keyring import KeyringCodexTokenStore as KeyringCodexTokenStore
 from ovid_core.codex.models import CodexOAuthConfig as CodexOAuthConfig
 from ovid_core.codex.models import CodexTokens as CodexTokens
 from ovid_core.codex.models import CodexTokenSnapshot as CodexTokenSnapshot
 from ovid_core.codex.tokens import CodexTokenStore as CodexTokenStore
+from ovid_core.codex.tokens import KeyringCodexTokenStore as KeyringCodexTokenStore
 from ovid_core.codex.tokens import MemoryCodexTokenStore as MemoryCodexTokenStore
 from ovid_core.codex.tokens import get_codex_account_id as get_codex_account_id

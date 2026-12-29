@@ -1,7 +1,8 @@
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
 
 from ovid_core import AgentDefinition, AgentRunPolicy, BaseModel, ObservabilityConfig
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
@@ -84,6 +85,47 @@ class ConsumerToolset(BaseToolset[AgentDependencies]):
     ) -> Sequence[BaseTool[AgentDependencies, Any, Any]]:
         del context
         return self._tools
+
+
+class TrackingToolset(BaseToolset[AgentDependencies]):
+    """Count the lifecycle calls. A test can change `tools` between two listings."""
+
+    id = 'arithmetic'
+
+    def __init__(
+        self, tools: Sequence[BaseTool[AgentDependencies, Any, Any]], *, replace_on_step: bool = False
+    ) -> None:
+        self.tools = tools
+        self.replace_on_step = replace_on_step
+        self.entered = 0
+        self.exited = 0
+        self.steps = 0
+
+    async def prepare_for_step(self, context: RunContext[AgentDependencies]) -> Self:
+        del context
+        self.steps += 1
+        return type(self)(self.tools) if self.replace_on_step else self
+
+    async def __aenter__(self) -> Self:
+        self.entered += 1
+        return self
+
+    async def __aexit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None:
+        del exception_type, exception, traceback
+        self.exited += 1
+        return None
+
+    async def get_tools(
+        self,
+        context: RunContext[AgentDependencies],
+    ) -> Sequence[BaseTool[AgentDependencies, Any, Any]]:
+        del context
+        return self.tools
 
 
 class RecordingHook(BaseToolHook[AgentDependencies]):

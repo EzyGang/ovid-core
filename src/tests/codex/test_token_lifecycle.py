@@ -53,7 +53,7 @@ async def test_late_refresh_honors_replacement_or_deletion(change: str) -> None:
         (lambda _: httpx2.Response(302), ErrorCode.PROVIDER_UNAVAILABLE),
         (lambda _: httpx2.Response(408), ErrorCode.PROVIDER_UNAVAILABLE),
         (lambda _: httpx2.Response(429), ErrorCode.PROVIDER_UNAVAILABLE),
-        (lambda _: httpx2.Response(503), ErrorCode.PROVIDER_UNAVAILABLE),
+        (lambda _: httpx2.Response(503, text='refresh-secret'), ErrorCode.PROVIDER_UNAVAILABLE),
         (lambda _: httpx2.Response(200, text='<html>'), ErrorCode.PROVIDER_UNAVAILABLE),
         (fail_to_connect, ErrorCode.PROVIDER_UNAVAILABLE),
     ],
@@ -67,6 +67,8 @@ async def test_failed_refresh_tells_a_refused_login_from_an_outage(
         with pytest.raises(CodexAuthError, match='Codex token refresh failed') as failure:
             await auth._request_tokens()
         assert failure.value.code is code
+        assert 'refresh-secret' not in repr(failure.value)
+        assert await store.load() is not None
         assert await auth.is_login_rejected() == (code is ErrorCode.PROVIDER_AUTH)
         await store.save(make_codex_tokens(suffix='next', expired=True))
         assert not await auth.is_login_rejected()
@@ -83,7 +85,7 @@ async def test_token_requests_observe_external_changes_without_refresh() -> None
         await store.save(replacement)
         assert await auth._request_tokens() == replacement
         await store.delete()
-        with pytest.raises(CodexAuthError):
+        with pytest.raises(CodexAuthError, match='required'):
             await auth._request_tokens()
 
 

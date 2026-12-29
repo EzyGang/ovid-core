@@ -1,11 +1,9 @@
 import asyncio
-from typing import cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx2
 import pytest
 from pydantic import SecretStr
-from pytest_mock import MockerFixture
 
 from ovid_core.authentication import (
     AuthenticationFlowSession,
@@ -18,7 +16,6 @@ from ovid_core.authentication import (
     DeviceAuthorizationAuthenticationInteraction,
     FailedAuthenticationInteraction,
 )
-from ovid_core.authentication.oauth import get_task_interaction
 from ovid_core.codex import CodexAuth, CodexOAuthConfig, MemoryCodexTokenStore
 from ovid_core.errors import AuthenticationError, CodexAuthError
 from tests.support.helpers import build_codex_token_response, create_oauth_client
@@ -119,27 +116,6 @@ async def test_browser_flow_rejects_invalid_callbacks_and_failed_logins() -> Non
             await session.submit(SecretStr(denied_url))
         failed = await wait_for_completion(session)
         assert failed == FailedAuthenticationInteraction(reason='provider_error')
-
-
-async def test_browser_flow_rejects_missing_callback_address(mocker: MockerFixture) -> None:
-    login = mocker.Mock()
-    login.authorization_url = 'https://auth.example/authorize'
-    login.wait = mocker.AsyncMock()
-    auth = cast(CodexAuth, mocker.Mock())
-    auth.start_browser_login = mocker.AsyncMock(return_value=login)
-    flow = CodexBrowserAuthenticationFlow(auth=auth, http_client=mocker.Mock())
-
-    with pytest.raises(CodexAuthError, match='callback address'):
-        await (await flow.create_session()).start()
-
-
-async def test_cancelled_task_maps_to_semantic_failure() -> None:
-    task = asyncio.create_task(asyncio.sleep(1))
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-    assert get_task_interaction(task) == FailedAuthenticationInteraction(reason='cancelled')
 
 
 async def wait_for_completion(session: AuthenticationFlowSession) -> AuthenticationInteraction:

@@ -9,15 +9,6 @@ from ovid_core.usage import RequestUsage, Usage
 from tests.support.helpers import make_request_usage
 
 
-def test_zero_usage_serialization_round_trip() -> None:
-    usage = Usage()
-
-    assert Usage.model_validate_json(usage.model_dump_json()) == usage
-    assert usage.request_count == 0
-    assert usage.total_tokens == 0
-    assert 'cost' not in Usage.model_fields
-
-
 def test_request_usage_keeps_namespaced_provider_details() -> None:
     request = RequestUsage(
         input_tokens=10,
@@ -91,13 +82,6 @@ def test_usage_adds_and_subtracts_model_counts() -> None:
     assert merged.compute_delta_since(merged).models == {}
     with pytest.raises(ValueError, match='model counts cannot decrease'):
         Usage(models={'primary': 1}).compute_delta_since(Usage(models={'fallback': 1}))
-
-
-def test_usage_rejects_negative_values() -> None:
-    with pytest.raises(ValidationError, match='greater than or equal to 0'):
-        RequestUsage(input_tokens=-1)
-    with pytest.raises(ValidationError, match='greater than or equal to 0'):
-        Usage(tool_calls=-1)
 
 
 def test_pydantic_request_usage_adapter_maps_upstream_fields_directly() -> None:

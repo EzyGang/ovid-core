@@ -394,6 +394,7 @@ A custom `AgentRuntime` must accept both prompt types and the `resume` value.
 It must raise `AgentRunInputError` when `prompt` and `resume` are both `None`.
 It must also raise `AgentRunInputError` for a prompt together with `InterruptedRunResume`.
 A custom `AgentStream` that keeps no partial transcript returns `None` from `get_partial()`.
+A runtime that passes its keywords on can type them with `Unpack[RunOptions[Deps]]` and `Unpack[StreamOptions[Deps]]` from `ovid_core.agent_runtime`.
 
 `stream` also takes `journal`, a `RunJournal` from `ovid_core.persistence`.
 `OvidAgent.stream` accepts `journal=None` as the default and passes the value to its runtime.

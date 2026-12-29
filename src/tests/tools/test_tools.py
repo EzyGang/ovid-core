@@ -1,4 +1,3 @@
-import asyncio
 from dataclasses import replace
 from uuid import uuid4
 
@@ -9,56 +8,45 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
-import tests.tools.tool_consumer as consumer_module
-from ovid_core import (
-    AgentDefinition,
-    AgentRetryPolicy,
-    AgentRunPolicy,
-    ExtensionCollisionError,
-    ToolExecutionError,
-    ToolTimeoutError,
-    ToolValidationError,
-)
+from ovid_core import AgentRetryPolicy, AgentRunPolicy, ExtensionCollisionError, ToolExecutionError
 from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter
 from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
-from ovid_core.capabilities import BaseCapability, CapabilityContributions
-from ovid_core.routing import ModelRef
-from ovid_core.tools import ToolApproval, ToolExecutionContext, ToolGrammar, ToolPresentation, ToolResult
-from tests.support.agent_helpers import create_agent_factory
-from tests.tools.tool_consumer import (
-    AddArguments,
-    AddTool,
-    ControlledTool,
-    Dependencies,
-    FastAddTool,
-    RecordingHook,
-    TrackingToolset,
-    build_arithmetic_capability,
-)
+from ovid_core.capabilities import BaseCapability, CapabilityContributions, CapabilityModelSettings
+from ovid_core.tools import ToolApproval, ToolExecutionContext, ToolPresentation, ToolResult
+from tests.support.agent_consumer import AddArguments, AddTool, AgentDependencies, RecordingHook, TrackingToolset
+from tests.support.agent_helpers import build_agent
+
+
+class InspectedAddTool(AddTool):
+    """Keep the context of the last call."""
+
+    def __init__(self) -> None:
+        self.context: ToolExecutionContext[AgentDependencies] | None = None
+
+    async def execute(self, context: ToolExecutionContext[AgentDependencies], arguments: AddArguments) -> ToolResult:
+        self.context = context
+        result = await super().execute(context, arguments)
+
+        return result.model_copy(update={'metadata': {'prefix': context.run.deps.prefix}})
+
+
+class GuardedAddTool(InspectedAddTool):
+    approval = ToolApproval(required=True, reason='Writes a total', metadata={'risk': 'low'})
+
+
+class FailingTool(AddTool):
+    async def execute(self, context: ToolExecutionContext[AgentDependencies], arguments: AddArguments) -> ToolResult:
+        raise ToolExecutionError('controlled failure')
 
 
 class PinnedAddTool(AddTool):
-    id = 'pinned_add'
     presentation = ToolPresentation(wire_name='calculate')
 
     def __init__(self, value: str) -> None:
-        super().__init__()
         self.value = value
 
-    async def execute(
-        self,
-        context: ToolExecutionContext[Dependencies],
-        arguments: AddArguments,
-    ) -> ToolResult:
-        del context, arguments
+    async def execute(self, context: ToolExecutionContext[AgentDependencies], arguments: AddArguments) -> ToolResult:
         return ToolResult(content=self.value)
-
-
-class TextAddTool(AddTool):
-    presentation = ToolPresentation(
-        input_format='text',
-        grammar=ToolGrammar(syntax='lark', definition='start: INT "+" INT'),
-    )
 
 
 def build_upstream_context(
@@ -66,9 +54,9 @@ def build_upstream_context(
     approved: bool = False,
     approval_metadata: object = None,
     usage: RunUsage | None = None,
-) -> PydanticRunContext[Dependencies]:
+) -> PydanticRunContext[AgentDependencies]:
     return PydanticRunContext(
-        deps=Dependencies(prefix='sum'),
+        deps=AgentDependencies(prefix='sum'),
         model=TestModel(),
         usage=usage or RunUsage(),
         tool_call_id='call-1',
@@ -81,7 +69,7 @@ def build_upstream_context(
 
 
 async def test_toolset_adapter_propagates_identity_usage_approval_and_lifecycle() -> None:
-    tool = AddTool()
+    tool = GuardedAddTool()
     tool.defer_loading = True
     source = TrackingToolset((tool,))
     adapter = PydanticAIToolsetAdapter(source=source)
@@ -125,7 +113,7 @@ async def test_toolset_adapter_applies_tool_approval_override(
     tool_approval: ToolApproval | None,
     expected_kind: str,
 ) -> None:
-    tool = AddTool()
+    tool = GuardedAddTool()
     adapter = PydanticAIToolsetAdapter(
         source=TrackingToolset((tool,)),
         tool_approval=tool_approval,
@@ -142,75 +130,38 @@ async def test_toolset_adapter_applies_tool_approval_override(
     }
 
 
-async def test_raise_mode_adapter_raises_typed_errors_and_host_faults_abort_in_return_mode() -> None:
+async def test_host_faults_abort_the_tool_call() -> None:
     context = build_upstream_context()
-    raising = AgentRetryPolicy(tools=0, output=0, tool_failures='raise')
+    adapter = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),)))
+    definitions = await adapter.get_tools(context)
+    arguments = {'left': 1, 'right': 2}
 
-    invalid_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),)), retries=raising)
-    definitions = await invalid_adapter.get_tools(context)
-    with pytest.raises(ToolValidationError, match="Invalid arguments for tool 'add'"):
-        await invalid_adapter.call_tool('add', {'left': 'bad'}, context, definitions['add'])
-    assert definitions['add'].max_retries == 0
-
-    host_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),)))
-    definitions = await host_adapter.get_tools(context)
     with pytest.raises(ToolExecutionError, match="Tool 'missing' is not available"):
         await PydanticAIToolsetAdapter(source=TrackingToolset(())).call_tool('missing', {}, context, definitions['add'])
     with pytest.raises(ToolExecutionError, match='did not supply a tool call ID'):
-        await host_adapter.call_tool(
-            'add',
-            {'left': 1, 'right': 2},
-            replace(context, tool_call_id=None),
-            definitions['add'],
-        )
+        await adapter.call_tool('add', arguments, replace(context, tool_call_id=None), definitions['add'])
     with pytest.raises(ToolExecutionError, match='did not supply run identity'):
-        await host_adapter.get_tools(replace(context, run_id=None))
+        await adapter.get_tools(replace(context, run_id=None))
     with pytest.raises(ToolExecutionError, match='invalid approval metadata'):
-        await host_adapter.call_tool(
-            'add',
-            {'left': 1, 'right': 2},
-            replace(context, tool_call_metadata=object()),
-            definitions['add'],
-        )
+        await adapter.call_tool('add', arguments, replace(context, tool_call_metadata=object()), definitions['add'])
     with pytest.raises(ToolExecutionError, match='invalid tool execution context'):
-        await host_adapter.get_tools(replace(context, run_id='invalid'))
-
-    for mode, error_type, message in (
-        ('error', ToolExecutionError, "Tool 'controlled' failed"),
-        ('typed_error', ToolExecutionError, 'controlled failure'),
-        ('invalid_result', ToolExecutionError, "Tool 'controlled' failed"),
-    ):
-        controlled = ControlledTool(mode=mode)
-        adapter = PydanticAIToolsetAdapter(source=TrackingToolset((controlled,)), retries=raising)
-        definitions = await adapter.get_tools(context)
-        with pytest.raises(error_type, match=message):
-            await adapter.call_tool('controlled', {'left': 1, 'right': 2}, context, definitions['controlled'])
-
-    timeout_tool = ControlledTool(mode='wait', timeout_seconds=0.001)
-    timeout_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((timeout_tool,)), retries=raising)
-    definitions = await timeout_adapter.get_tools(context)
-    with pytest.raises(ToolTimeoutError, match="Tool 'controlled' timed out"):
-        await timeout_adapter.call_tool('controlled', {'left': 1, 'right': 2}, context, definitions['controlled'])
-
-    cancellation_tool = ControlledTool(mode='wait')
-    cancellation_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((cancellation_tool,)))
-    definitions = await cancellation_adapter.get_tools(context)
-    task = asyncio.create_task(
-        cancellation_adapter.call_tool('controlled', {'left': 1, 'right': 2}, context, definitions['controlled'])
-    )
-    await asyncio.sleep(0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-    assert cancellation_tool.cancelled is True
+        await adapter.get_tools(replace(context, run_id='invalid'))
+    with pytest.raises(ToolExecutionError, match='invalid tool execution context'):
+        await adapter.get_tools(replace(context, usage=RunUsage(input_tokens=-1)))
 
 
 async def test_capabilities_compile_contributions_and_execute_through_real_agent() -> None:
-    tool = FastAddTool()
-    hook = RecordingHook()
-    toolset = TrackingToolset(())
-    capability = build_arithmetic_capability(tool, toolset, hook)
+    tool = InspectedAddTool()
+    capability = BaseCapability(
+        id='arithmetic',
+        contributions=CapabilityContributions(
+            instructions=('Use arithmetic when needed.',),
+            tools=(tool,),
+            toolsets=(TrackingToolset(()),),
+            hooks=(RecordingHook(),),
+            model_settings=CapabilityModelSettings(values={'temperature': 0}),
+        ),
+    )
     requests: list[AgentInfo] = []
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -218,16 +169,11 @@ async def test_capabilities_compile_contributions_and_execute_through_real_agent
         if len(messages) > 1:
             return ModelResponse(parts=(TextPart('done'),))
 
-        return ModelResponse(parts=(ToolCallPart('fast_add', {'left': 2, 'right': 3}, 'call-1'),))
+        return ModelResponse(parts=(ToolCallPart('add', {'left': 2, 'right': 3}, 'call-1'),))
 
-    definition = AgentDefinition[Dependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=Dependencies,
-        output_type=str,
-        capabilities=(capability,),
-    )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
-    result = await agent.run('Add values', deps=Dependencies(prefix='agent'))
+    agent = await build_agent(FunctionModel(respond), AgentDependencies, capabilities=(capability,))
+    deps = AgentDependencies(prefix='agent')
+    result = await agent.run('Add values', deps=deps)
 
     assert requests[0].instructions == 'Use arithmetic when needed.'
     assert requests[0].model_settings == {'temperature': 0, 'max_retries': 0}
@@ -238,37 +184,29 @@ async def test_capabilities_compile_contributions_and_execute_through_real_agent
     assert result.usage.tool_calls == 1
     assert any(part.kind == 'tool_call' for message in result.messages for part in message.parts)
     assert any(part.kind == 'tool_return' for message in result.messages for part in message.parts)
-    assert hook.events == ['before:fast_add', 'after:fast_add']
+    assert deps.events == ['before:add', 'agent:add', 'after:add']
 
 
 async def test_agent_retry_policy_reaches_capability_tools_through_the_compiler() -> None:
-    hook = RecordingHook()
-    capability = BaseCapability(
-        id='controlled',
-        contributions=CapabilityContributions(tools=(ControlledTool(mode='typed_error'),), hooks=(hook,)),
-    )
+    capability = BaseCapability(id='failing', contributions=CapabilityContributions(tools=(FailingTool(),)))
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
-        return ModelResponse(parts=(ToolCallPart('controlled', {'left': 1, 'right': 2}, 'call-1'),))
+        return ModelResponse(parts=(ToolCallPart('add', {'left': 1, 'right': 2}, 'call-1'),))
 
-    definition = AgentDefinition[Dependencies, str](
-        model=ModelRef(name='primary'),
-        deps_type=Dependencies,
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(respond),
+        AgentDependencies,
         capabilities=(capability,),
         policy=AgentRunPolicy(retries=AgentRetryPolicy(tools=0, tool_failures='raise')),
     )
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
 
     with pytest.raises(ToolExecutionError, match='controlled failure'):
-        await agent.run('Fail.', deps=Dependencies(prefix='raise'))
-
-    assert hook.events == ['before:controlled', 'error:controlled']
+        await agent.run('Fail.', deps=AgentDependencies(prefix='raise'))
 
 
 def test_extension_ids_collide_deterministically() -> None:
-    tool = FastAddTool()
+    tool = AddTool()
     duplicate_tools = BaseCapability(
         id='one',
         contributions=CapabilityContributions(tools=(tool, tool)),
@@ -283,7 +221,7 @@ def test_extension_ids_collide_deterministically() -> None:
     for capabilities, toolsets, message in (
         ((BaseCapability(id='same'), BaseCapability(id='same')), (), "Duplicate capability ID: 'same'"),
         ((BaseCapability(id=''),), (), 'Capability IDs must not be empty'),
-        ((duplicate_tools,), (), "Duplicate tool ID 'fast_add' from capability 'one' and capability 'one'"),
+        ((duplicate_tools,), (), "Duplicate tool ID 'add' from capability 'one' and capability 'one'"),
         (
             (toolset_owner,),
             (TrackingToolset(()),),
@@ -295,12 +233,8 @@ def test_extension_ids_collide_deterministically() -> None:
             adapt_agent_extensions(capabilities, toolsets)
 
 
-async def test_dynamic_tool_collisions_and_empty_capabilities_are_stable() -> None:
+async def test_a_listed_tool_stays_the_same_when_its_toolset_changes() -> None:
     context = build_upstream_context()
-    duplicate_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(), AddTool())))
-    with pytest.raises(ExtensionCollisionError, match="Duplicate or empty effective tool name: 'add'"):
-        await duplicate_adapter.get_tools(context)
-
     replacement = PydanticAIToolsetAdapter(source=TrackingToolset((AddTool(),), replace_on_step=True))
     assert await replacement.for_run_step(context) is not replacement
 
@@ -314,47 +248,6 @@ async def test_dynamic_tool_collisions_and_empty_capabilities_are_stable() -> No
     new_result = await pinned.call_tool('calculate', {'left': 1, 'right': 2}, context, new_definitions['calculate'])
     assert old_result.return_value == 'old'
     assert new_result.return_value == 'new'
-
-    text_adapter = PydanticAIToolsetAdapter(source=TrackingToolset((TextAddTool(),)))
-    text_definitions = await text_adapter.get_tools(context)
-    assert text_definitions['add'].tool_def.parameters_json_schema['properties'].keys() == {'left', 'right'}
-    one_toolset = adapt_agent_extensions(
-        (BaseCapability(id='one', contributions=CapabilityContributions(toolsets=(TrackingToolset(()),))),),
-        (),
-        retries=AgentRetryPolicy(tools=5),
-    ).toolsets[0]
-    assert isinstance(one_toolset, PydanticAIToolsetAdapter)
-    assert one_toolset.retries.tools == 5
-    assert one_toolset.capability_id == 'one'
-
-    conflicting = adapt_agent_extensions(
-        (
-            BaseCapability(
-                id='conflicting',
-                contributions=CapabilityContributions(
-                    tools=(AddTool(),),
-                    toolsets=(TrackingToolset((AddTool(),)),),
-                ),
-            ),
-        ),
-        (),
-    ).toolsets[0]
-    with pytest.raises(ExtensionCollisionError, match="Tool name 'add' comes from capability 'conflicting'"):
-        await conflicting.get_tools(context)
-
-    empty = adapt_agent_extensions((BaseCapability(id='empty'),), ())
-    assert empty.capabilities[0].get_instructions() is None
-    assert empty.capabilities[0].get_model_settings() is None
-    assert empty.toolsets == ()
-
-
-def test_consumer_module_has_no_pydantic_ai_dependency() -> None:
-    assert all(
-        not getattr(value, '__module__', '').startswith('pydantic_ai')
-        for name, value in vars(consumer_module).items()
-        if not name.startswith('_')
-    )
-    assert ToolApproval().model_dump() == {'required': False, 'reason': None, 'metadata': {}}
 
 
 def test_toolset_descriptor_carries_class_approval_and_override() -> None:

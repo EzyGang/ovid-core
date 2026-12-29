@@ -37,9 +37,11 @@ class RulePath:
     def matches_file(self, path: str) -> bool:
         if self.matches(path):
             return True
+        if self._exact:
+            return False
         # The path can name the folder of the rule in another way, and a deny or ask rule must also see that name.
         renamed = LocatedPath(self._workspace / path).align(LocatedPath(self._folder))
-        return not self._exact and self.matches(format_rule_path(renamed, self._workspace))
+        return self.matches(format_rule_path(renamed, self._workspace))
 
     def can_match_below(self, folder: str) -> bool:
         """Tell whether a file in `folder`, at each depth, can match."""

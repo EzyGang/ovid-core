@@ -1,6 +1,10 @@
+from typing import Any
+
 from pydantic import SecretStr
 
 from ovid_core.authentication.contracts import CredentialStore
+from ovid_core.oauth.models import OAuthTokens
+from ovid_core.oauth.service import OAuthService
 
 
 class StoredCredentialBinding[Credential]:
@@ -12,6 +16,15 @@ class StoredCredentialBinding[Credential]:
 
     async def disconnect(self) -> None:
         await self._store.delete()
+
+
+class LoginCredentialBinding[Tokens: OAuthTokens](StoredCredentialBinding[Tokens]):
+    def __init__(self, *, auth: OAuthService[Tokens, Any], store: CredentialStore[Tokens]) -> None:
+        super().__init__(store)
+        self._auth = auth
+
+    async def disconnect(self) -> None:
+        await self._auth.logout()
 
 
 class StoredAPIKeyBinding(StoredCredentialBinding[SecretStr]):

@@ -19,12 +19,8 @@ from pytest_mock import MockerFixture
 
 import tests.support.integration_consumer as consumer
 from ovid_core import AgentConstructionError, MessageCodec, SkillLibraryConfig, SkillsCapability
-from ovid_core.adapters.pydantic_ai import (
-    adapt_integration_capability,
-    convert_message_from_pydantic,
-    convert_message_to_pydantic,
-)
-from ovid_core.messages import CapabilityLoadCallPart, CapabilityLoadReturnPart, OpaqueResponsePart
+from ovid_core.adapters.pydantic_ai import adapt_integration_capability
+from ovid_core.messages import CapabilityLoadCallPart, CapabilityLoadReturnPart
 from tests.support.agent_helpers import create_agent_factory
 
 
@@ -184,7 +180,7 @@ async def test_skill_library_ignores_a_missing_directory_on_request(tmp_path: Pa
     assert [leaf.id for leaf in await collect_run_leaves(adapt(source))] == ['code-review']
 
 
-async def test_skill_adapter_rejects_invalid_library_and_keeps_invalid_capability_call_opaque(tmp_path: Path) -> None:
+async def test_skill_adapter_rejects_an_invalid_library(tmp_path: Path) -> None:
     source = SkillsCapability[None](
         id='missing-skills',
         config=SkillLibraryConfig(directories=(tmp_path / 'missing',)),
@@ -195,12 +191,3 @@ async def test_skill_adapter_rejects_invalid_library_and_keeps_invalid_capabilit
 
     assert isinstance(failure.value.__cause__, ValueError)
     assert 'Skill library directory does not exist' in str(failure.value.__cause__)
-
-    upstream = ModelResponse(
-        parts=(LoadCapabilityCallPart(args=None, tool_call_id='missing-id'),),
-        usage=RequestUsage(),
-    )
-    normalized = convert_message_from_pydantic(upstream)
-
-    assert [type(part) for part in normalized.parts] == [OpaqueResponsePart]
-    assert convert_message_to_pydantic(normalized).parts == upstream.parts

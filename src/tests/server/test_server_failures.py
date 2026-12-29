@@ -130,21 +130,9 @@ async def test_server_bounds_streamed_bodies_and_normalizes_stream_timeout_and_i
                 },
                 content=b'{}',
             )
-            invalid_stream = await client.post(
-                '/agents/writer/events',
-                headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},
-                content=b'{',
-            )
-            missing_stream = await client.post(
-                '/agents/missing/events',
-                headers={'Authorization': 'Bearer allowed'},
-                json={'prompt': 'Write.'},
-            )
 
     assert streamed.status_code == 413
     assert invalid_length.status_code == 422
-    assert invalid_stream.status_code == 422
-    assert 'event: server_error' in missing_stream.text
 
     async def stream_slow_body() -> AsyncIterator[bytes]:
         await asyncio.sleep(1)

@@ -13,26 +13,11 @@ from starlette.applications import Starlette
 from ovid_core import InMemoryConversationStore, OvidAgent, PersistenceError, ServerConstructionError
 from ovid_core.runtime import ConversationId
 from ovid_core.server import ServerConfig, create_ag_ui_app
-from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.server.server_helpers import allow, build_ag_ui_body, build_registration, open_server_client
 
 
-def _build_ag_ui_request(
-    *,
-    messages: list[dict[str, object]] | None = None,
-    **overrides: object,
-) -> RunAgentInput:
-    payload: dict[str, object] = {
-        'threadId': 'thread-1',
-        'runId': 'client-run',
-        'state': {},
-        'messages': messages if messages is not None else [{'id': 'user', 'role': 'user', 'content': 'Write.'}],
-        'tools': [],
-        'context': [],
-        'forwardedProps': {},
-    }
-    payload.update(overrides)
-
-    return RunAgentInput.model_validate(payload)
+def _build_ag_ui_request(**overrides: object) -> RunAgentInput:
+    return RunAgentInput.model_validate(build_ag_ui_body(**overrides))
 
 
 async def test_ag_ui_starlette_adapter_streams_authoritative_events_and_history() -> None:

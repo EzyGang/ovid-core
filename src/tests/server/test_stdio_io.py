@@ -11,26 +11,23 @@ from ovid_core.runtime import ConversationId
 from ovid_core.server import (
     AgentRunRequest,
     AuthorizationResult,
-    RequestContext,
     ServerConfig,
     StdioCancelRequest,
     StdioCommandRequest,
     StdioInitializeRequest,
     StdioRunRequest,
+    allow_parent_process,
     create_stdio_server,
 )
 from ovid_core.server.stdio_connection import _StdioConnection
 from tests.server.server_helpers import build_registration
-from tests.server.test_stdio_server import _encode_frame
+from tests.support.stdio_frames import encode_request
 
 
 async def test_stdio_launcher_uses_bounded_binary_streams(mocker: MockerFixture) -> None:
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
     config = ServerConfig()
-    server = create_stdio_server(agents=(await build_registration(),), authorize=authorize, config=config)
-    request = f'{StdioInitializeRequest(request_id="init").model_dump_json()}\n'.encode()
+    server = create_stdio_server(agents=(await build_registration(),), authorize=allow_parent_process, config=config)
+    request = encode_request(StdioInitializeRequest(request_id='init'))
     stdin = mocker.Mock()
     stdin.buffer.readline.side_effect = (request, b'')
     stdout = mocker.Mock()
@@ -69,8 +66,8 @@ async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_movi
             writer=write,
             tasks=tasks,
         )
-        await connection.receive(_encode_frame(StdioCommandRequest(request_id='failed', command_id='missing')))
-        await connection.receive(_encode_frame(StdioCommandRequest(request_id='later', command_id='missing')))
+        await connection.receive(encode_request(StdioCommandRequest(request_id='failed', command_id='missing')))
+        await connection.receive(encode_request(StdioCommandRequest(request_id='later', command_id='missing')))
 
     assert [frame['request_id'] for frame in frames] == ['failed', 'later']
     assert [frame['error']['code'] for frame in frames] == ['internal_error', 'command_not_found']
@@ -114,7 +111,7 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
             tasks=tasks,
         )
         await connection.receive(
-            _encode_frame(
+            encode_request(
                 StdioRunRequest(
                     request_id='run',
                     agent_id='writer',
@@ -124,18 +121,11 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
         )
         await blocked.wait()
         cancellation = tasks.create_task(
-            connection.receive(
-                _encode_frame(
-                    StdioCancelRequest(
-                        request_id='cancel',
-                        target_request_id='run',
-                    )
-                )
-            ),
+            connection.receive(encode_request(StdioCancelRequest(request_id='cancel', target_request_id='run'))),
             eager_start=True,
         )
         probe = tasks.create_task(
-            connection.receive(_encode_frame(StdioInitializeRequest(request_id='probe'))),
+            connection.receive(encode_request(StdioInitializeRequest(request_id='probe'))),
             eager_start=True,
         )
         await asyncio.sleep(0)

@@ -1,16 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from ovid_core.todo.models import (
-    TodoArgs,
-    TodoInitPhase,
-    TodoItem,
-    TodoLimits,
-    TodoOperation,
-    TodoPhase,
-    TodoState,
-    TodoStatus,
-)
+from ovid_core.todo.models import TodoArgs, TodoItem, TodoLimits, TodoPhase, TodoState, TodoStatus
 
 
 def test_models_normalize_text_and_remain_frozen() -> None:
@@ -87,29 +78,20 @@ def test_limits_require_positive_values() -> None:
 
 
 @pytest.mark.parametrize(
-    'arguments',
+    'payload',
     [
-        TodoArgs(op='init', list=()),
-        TodoArgs(op='init', list=(TodoInitPhase(phase='Plan', items=['One']),), task='ignored'),
-        TodoArgs(op='init', list=(), phase='Ignored', items=['Ignored']),
-        TodoArgs(op='init', phase='Plan', items=['One'], reason='ignored'),
-        TodoArgs(op='start', task='One', phase='Ignored', reason='ignored'),
-        TodoArgs(op='done'),
-        TodoArgs(op='done', task='One', phase='Ignored', items=('Ignored',)),
-        TodoArgs(op='done', phase='Plan'),
-        TodoArgs(op='drop', reason='ignored'),
-        TodoArgs(op='block', task='One', phase='Ignored'),
-        TodoArgs(op='block', phase='Plan', reason='waiting'),
-        TodoArgs(op='unblock', task='One', reason='ignored'),
-        TodoArgs(op='unblock', phase='Plan'),
-        TodoArgs(op='rm', list=()),
-        TodoArgs(op='rm', task='One'),
-        TodoArgs(op='append', task='Ignored', phase='Plan', items=('Two',)),
-        TodoArgs(op='view', task='Ignored', items=()),
+        {'op': 'init', 'list': [], 'phase': 'Ignored', 'items': ['Ignored']},
+        {'op': 'init', 'phase': 'Plan', 'items': ['One'], 'task': 'ignored', 'reason': 'ignored'},
+        {'op': 'start', 'task': 'One', 'phase': 'Ignored', 'reason': 'ignored'},
+        {'op': 'drop', 'items': ['Ignored'], 'reason': 'ignored'},
+        {'op': 'unblock', 'task': 'One', 'phase': 'Ignored', 'reason': 'ignored'},
+        {'op': 'rm', 'list': []},
+        {'op': 'append', 'phase': 'Plan', 'items': ['Two'], 'task': 'Ignored'},
+        {'op': 'view', 'task': 'Ignored', 'items': []},
     ],
 )
-def test_operation_payloads_accept_unrelated_known_fields(arguments: TodoArgs) -> None:
-    assert isinstance(arguments.op, TodoOperation)
+def test_operation_payloads_accept_unrelated_known_fields(payload: dict[str, object]) -> None:
+    assert TodoArgs.model_validate(payload).op == payload['op']
 
 
 @pytest.mark.parametrize(

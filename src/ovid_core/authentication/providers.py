@@ -1,15 +1,11 @@
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, replace
-from functools import partial
+from dataclasses import dataclass
 
 import httpx2
 from pydantic import SecretStr
 
-from ovid_core.adapters.pydantic_ai import (
-    ClaudeSubscriptionModelFactory,
-    CodexSubscriptionModelFactory,
-    get_available_api_key_model_options,
-)
+from ovid_core.adapters.pydantic_ai import ClaudeSubscriptionModelFactory, CodexSubscriptionModelFactory
+from ovid_core.adapters.pydantic_ai.models import get_api_key_provider_options, get_available_api_key_providers
 from ovid_core.authentication.api_key import APIKeyAuthenticationFlow
 from ovid_core.authentication.bindings import StoredAPIKeyBinding
 from ovid_core.authentication.claude import (
@@ -55,15 +51,9 @@ def create_default_provider_registry(
 ) -> ProviderRegistry:
     excluded = frozenset(excluded_provider_ids)
     api_key_definitions = tuple(
-        replace(
-            create_api_key_provider_definition(
-                options=options,
-                binding=StoredAPIKeyBinding(api_key_store(options.value)),
-            ),
-            load_models=partial(_load_api_key_options, options.value),
-        )
-        for options in get_available_api_key_model_options().providers
-        if options.value not in excluded
+        _create_catalog_provider_definition(provider, StoredAPIKeyBinding(api_key_store(provider)))
+        for provider in get_available_api_key_providers()
+        if provider not in excluded
     )
     defaults = api_key_definitions
     if claude is not None and _CLAUDE_PROVIDER not in excluded:
@@ -107,9 +97,18 @@ def create_api_key_provider_definition(
     )
 
 
-async def _load_api_key_options(provider: str) -> ModelProviderOption:
-    """Read the catalog again, because a price update adds models while the application runs."""
-    return next(options for options in get_available_api_key_model_options().providers if options.value == provider)
+def _create_catalog_provider_definition(provider: str, binding: APIKeyCredentialBinding) -> ProviderDefinition:
+    async def load_models() -> ModelProviderOption:
+        """Read the catalog for each call, because a price update adds models while the application runs."""
+        return get_api_key_provider_options(provider)
+
+    return ProviderDefinition(
+        id=provider,
+        label=provider,
+        flows=(APIKeyAuthenticationFlow(binding=binding),),
+        credentials=binding,
+        load_models=load_models,
+    )
 
 
 def create_codex_subscription_provider_definition(

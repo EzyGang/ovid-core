@@ -1,6 +1,5 @@
 import asyncio
 import json
-from pathlib import Path
 from threading import Event
 from traceback import format_exception
 
@@ -14,24 +13,16 @@ from ovid_core.codex import CodexAuth, KeyringCodexTokenStore
 from tests.support.helpers import make_codex_tokens
 
 
-@pytest.fixture(autouse=True)
-def keyring_home(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('ovid_core.oauth.keyring.Path.home', return_value=tmp_path)
+pytestmark = pytest.mark.usefixtures('keyring_values')
 
 
-@pytest.fixture
-def keyring_values(mocker: MockerFixture) -> dict[tuple[str, str], str]:
-    values: dict[tuple[str, str], str] = {}
-    mocker.patch('keyring.get_password', side_effect=lambda service, account: values.get((service, account)))
-    mocker.patch(
-        'keyring.set_password',
-        side_effect=lambda service, account, value: values.__setitem__((service, account), value),
-    )
-    return values
-
-
-@pytest.mark.asyncio
 async def test_persistent_auth_uses_keyring_store(keyring_values: dict[tuple[str, str], str]) -> None:
+    tokens = make_codex_tokens()
+    await KeyringCodexTokenStore().save(tokens)
+
+    assert list(keyring_values) == [('ovid-core.codex', 'default')]
+    async with CodexAuth.create_persistent() as auth:
+        assert await auth._request_tokens() == tokens
     async with CodexAuth.create_persistent(service='test', account='user') as auth:
         with pytest.raises(CodexAuthError):
             await auth._request_tokens()

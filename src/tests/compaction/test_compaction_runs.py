@@ -16,10 +16,8 @@ from ovid_core.messages import AgentMessage, AppEntryPart, OpaqueRequestPart, Us
 from ovid_core.messages import TextPart as OvidTextPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime.events import CapabilityEvent
-from ovid_core.sessions import CompactionDecision, CompactionRequest, SessionHookRunner
 from ovid_core.usage import RequestUsage
 from tests.support.agent_helpers import RuntimeFactory, create_agent_factory, fail_request
-from tests.support.session_consumer import RecordingSessionHook, build_session_context
 
 
 ENTRY = AppEntryPart(entry_type='bookmark', data={'line': 3})
@@ -220,28 +218,6 @@ async def test_a_capability_that_is_not_automatic_compacts_only_on_request() -> 
     assert [len(messages) for messages in received] == [7]
     assert (compacted.compacted, unchanged.compacted) == (True, False)
     assert unchanged.history == HISTORY[:1]
-
-
-async def test_before_compact_cancel_keeps_the_history_without_a_summary() -> None:
-    calls: list[str] = []
-
-    def summarize(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        calls.append('summary')
-        return _respond_with_summary(messages, info)
-
-    capability = CompactionCapability[None](id='compaction', trigger_tokens=10_000)
-    agent = await create_agent_factory({'primary': FunctionModel(summarize)}).build(_build_definition(capability))
-    cancel = CompactionDecision(cancel=True)
-    runner = SessionHookRunner((RecordingSessionHook('guard', [], compaction=cancel),), timeout_seconds=1)
-
-    result = await runner.compact(
-        build_session_context(*HISTORY),
-        CompactionRequest(history=HISTORY),
-        compact=lambda request: agent.compact(request.history, instructions=request.instructions),
-    )
-
-    assert result is cancel
-    assert calls == []
 
 
 async def test_manual_compaction_needs_a_capability_and_reports_provider_failures() -> None:

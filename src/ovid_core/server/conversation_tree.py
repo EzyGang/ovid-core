@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any, Literal
 
 from pydantic import JsonValue, ValidationError
@@ -8,6 +8,7 @@ from ovid_core.conversation_tree import (
     ContextEntry,
     ConversationEntry,
     ConversationTree,
+    find_workspace_changes,
     get_workspace_tool_names,
     resolve_branch_target,
 )
@@ -87,11 +88,9 @@ class _ConversationTrees:
         registration, _ = await self._authorized(agent_id, context)
 
         tree = await store.load_tree(conversation_id)
-        tool_calls = (
-            (await store.load_journal(conversation_id)).tool_calls
-            if isinstance(store, ConversationJournalStore)
-            else None
-        )
+        changing = None
+        if isinstance(store, ConversationJournalStore):
+            changing = find_workspace_changes((await store.load_journal(conversation_id)).tool_calls)
         on_path = {entry.id for entry in tree.get_path(tree.leaf_id)}
         redactor = registration.agent.redactor
 
@@ -100,7 +99,7 @@ class _ConversationTrees:
             leaf_id=tree.leaf_id,
             origin=tree.origin,
             entries=tuple(
-                _build_item(tree, entry, on_path=entry.id in on_path, tool_calls=tool_calls, redactor=redactor)
+                _build_item(tree, entry, on_path=entry.id in on_path, changing=changing, redactor=redactor)
                 for entry in tree.entries
             ),
         )
@@ -200,7 +199,7 @@ def _build_item(
     entry: ConversationEntry,
     *,
     on_path: bool,
-    tool_calls: Sequence[JournalToolCall] | None,
+    changing: Collection[str] | None,
     redactor: SecretRedactor,
 ) -> ConversationTreeItem:
     message = None if isinstance(entry, ContextEntry) else entry.message
@@ -208,8 +207,8 @@ def _build_item(
     contents = [part.content for part in parts if isinstance(part, UserPromptPart)]
     prompts = [text for content in contents if (text := get_prompt_text(content))]
     texts = [part.content for part in parts if isinstance(part, TextPart)]
-    tools = [part.tool_name for part in parts if isinstance(part, ToolCallPart)]
-    preview = '\n'.join(prompts or texts) or ', '.join(tools)
+    calls = [part for part in parts if isinstance(part, ToolCallPart)]
+    preview = '\n'.join(prompts or texts) or ', '.join(call.tool_name for call in calls)
     if isinstance(entry, ContextEntry):
         preview = 'Context compacted' if tree.is_compaction(entry) else 'Context changed'
 
@@ -222,5 +221,5 @@ def _build_item(
         preview=redactor.redact(preview)[:200],
         created_at=entry.created_at,
         on_path=on_path,
-        workspace_change=None if tool_calls is None else bool(get_workspace_tool_names((entry,), tool_calls)),
+        workspace_change=None if changing is None else any(call.tool_call_id in changing for call in calls),
     )

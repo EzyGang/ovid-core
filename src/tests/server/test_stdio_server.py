@@ -1,8 +1,8 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from dataclasses import replace
-from typing import Protocol, cast
+from typing import cast
 
 import pytest
 from pydantic import JsonValue, TypeAdapter
@@ -20,39 +20,22 @@ from ovid_core.server import (
     ServerConfig,
     StdioCancelRequest,
     StdioCommandRequest,
+    StdioErrorResponse,
     StdioInitializeRequest,
     StdioRunRequest,
+    allow_parent_process,
     create_stdio_server,
 )
-from ovid_core.server.stdio import StdioAgentServer
+from ovid_core.testing import open_stdio_client
 from tests.server.server_helpers import build_registration
 from tests.support.agent_consumer import AgentDependencies
+from tests.support.stdio_frames import StdioFrame, encode_request, feed_server
 
 
-class _MockCall(Protocol):
-    @property
-    def args(self) -> tuple[bytes, ...]: ...
+_PAYLOAD_ADAPTER = TypeAdapter(StdioFrame)
 
 
-class _WriterMock(Protocol):
-    @property
-    def await_args_list(self) -> list[_MockCall]: ...
-
-
-_PAYLOAD_ADAPTER = TypeAdapter(dict[str, JsonValue])
-
-
-def _encode_frame(
-    request: StdioInitializeRequest | StdioRunRequest | StdioCommandRequest | StdioCancelRequest,
-) -> bytes:
-    return f'{request.model_dump_json()}\n'.encode()
-
-
-def _get_payloads(writer: _WriterMock) -> list[dict[str, JsonValue]]:
-    return [_PAYLOAD_ADAPTER.validate_json(call.args[0]) for call in writer.await_args_list]
-
-
-async def test_stdio_streams_runs_discovers_and_dispatches_registered_commands(mocker: MockerFixture) -> None:
+async def test_stdio_streams_runs_discovers_and_dispatches_registered_commands() -> None:
     registration = await build_registration()
     store = InMemoryConversationStore()
     lifecycle: list[str] = []
@@ -89,24 +72,18 @@ async def test_stdio_streams_runs_discovers_and_dispatches_registered_commands(m
         startup=run_startup,
         shutdown=shutdown,
     )
-    writer = await _serve_frames(
+    payloads = await feed_server(
         server,
-        mocker,
-        'command',
-        (
-            _encode_frame(StdioInitializeRequest(request_id='initialize')),
-            _encode_frame(
-                StdioRunRequest(
-                    request_id='run',
-                    agent_id='writer',
-                    request=AgentRunRequest(prompt='Write.', conversation_id=conversation_id),
-                )
-            ),
-            _encode_frame(StdioCommandRequest(request_id='command', command_id='inspect', arguments={'value': 3})),
+        StdioInitializeRequest(request_id='initialize'),
+        StdioRunRequest(
+            request_id='run',
+            agent_id='writer',
+            request=AgentRunRequest(prompt='Write.', conversation_id=conversation_id),
         ),
+        StdioCommandRequest(request_id='command', command_id='inspect', arguments={'value': 3}),
+        'command',
     )
 
-    payloads = _get_payloads(writer)
     initialized = payloads[0]
     run_payloads = [payload for payload in payloads if payload['request_id'] == 'run']
     command_result = next(payload for payload in payloads if payload['request_id'] == 'command')
@@ -127,7 +104,7 @@ async def test_stdio_streams_runs_discovers_and_dispatches_registered_commands(m
     assert len(await store.load(conversation_id)) == 2
 
 
-async def test_stdio_normalizes_invalid_denied_failed_and_oversized_requests(mocker: MockerFixture) -> None:
+async def test_stdio_normalizes_invalid_denied_failed_and_oversized_requests() -> None:
     registration = await build_registration()
 
     async def authorize(_: RequestContext, resource_id: str) -> AuthorizationResult:
@@ -158,21 +135,23 @@ async def test_stdio_normalizes_invalid_denied_failed_and_oversized_requests(moc
         authorize=authorize,
         config=ServerConfig(max_body_bytes=500, request_timeout_seconds=0.01),
     )
-    requests = [
+    names = ('denied', 'fail', 'slow', 'invalid', 'core', 'internal')
+    payloads = await feed_server(
+        server,
         b'not-json\n',
-        _encode_frame(StdioRunRequest(request_id='agent', agent_id='missing', request=AgentRunRequest(prompt='Run.'))),
-        _encode_frame(StdioCommandRequest(request_id='missing', command_id='missing')),
-        *(
-            _encode_frame(StdioCommandRequest(request_id=name, command_id=name, arguments=name))
-            for name in ('denied', 'fail', 'slow', 'invalid', 'core', 'internal')
-        ),
+        StdioRunRequest(request_id='agent', agent_id='missing', request=AgentRunRequest(prompt='Run.')),
+        StdioCommandRequest(request_id='missing', command_id='missing'),
+        *(StdioCommandRequest(request_id=name, command_id=name, arguments=name) for name in names),
+        'internal',
         b'x' * 501,
+    )
+
+    assert [payload['error']['code'] for payload in payloads if payload['request_id'] is None] == [
+        'invalid_request',
+        'request_too_large',
     ]
-    writer = await _serve_frames(server, mocker, 'internal', requests[:-1], ending=requests[-1])
+    errors = {payload['request_id']: payload['error'] for payload in payloads}
 
-    errors = {payload['request_id']: payload['error'] for payload in _get_payloads(writer)}
-
-    assert errors[None]['code'] == 'request_too_large'
     assert errors['agent']['code'] == 'agent_not_found'
     assert errors['missing']['code'] == 'command_not_found'
     assert errors['denied']['code'] == 'forbidden'
@@ -186,20 +165,13 @@ async def test_stdio_normalizes_invalid_denied_failed_and_oversized_requests(moc
 
 async def test_stdio_propagates_cancellation_and_normalizes_agent_failures(mocker: MockerFixture) -> None:
     registration = await build_registration()
-
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
-    server = create_stdio_server(agents=(registration,), authorize=authorize)
+    server = create_stdio_server(agents=(registration,), authorize=allow_parent_process)
     mocker.patch.object(registration.agent, 'stream', side_effect=AgentRunError('safe agent failure'))
-    writer = await _serve_frames(
-        server,
-        mocker,
-        'run',
-        (_encode_frame(StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt='Run.'))),),
-    )
+    request = StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt='Run.'))
 
-    assert _get_payloads(writer)[0]['error'] == {'code': 'agent_run_failed', 'message': 'safe agent failure'}
+    (failure,) = await feed_server(server, request, 'run')
+
+    assert failure['error'] == {'code': 'agent_run_failed', 'message': 'safe agent failure'}
 
     async def wait(_: RequestContext, __: AuthorizationResult, ___: JsonValue) -> JsonValue:
         await asyncio.Event().wait()
@@ -208,10 +180,10 @@ async def test_stdio_propagates_cancellation_and_normalizes_agent_failures(mocke
     cancelled = create_stdio_server(
         agents=(registration,),
         commands=(CommandRegistration(id='wait', description='Wait.', handler=wait),),
-        authorize=authorize,
+        authorize=allow_parent_process,
     )
     cancelled_reader = mocker.AsyncMock(
-        side_effect=(_encode_frame(StdioCommandRequest(request_id='wait', command_id='wait')), b'')
+        side_effect=(encode_request(StdioCommandRequest(request_id='wait', command_id='wait')), b'')
     )
     task = asyncio.create_task(cancelled._serve(reader=cancelled_reader, writer=mocker.AsyncMock()))
     await asyncio.sleep(0)
@@ -272,9 +244,9 @@ async def test_stdio_cancels_only_targeted_run_and_keeps_frames_and_server_intac
     received: list[dict[str, JsonValue]] = []
     try:
         async with asyncio.timeout(5):
-            incoming.put_nowait(_encode_frame(first))
+            incoming.put_nowait(encode_request(first))
             await started.wait()
-            incoming.put_nowait(_encode_frame(first))
+            incoming.put_nowait(encode_request(first))
             while (frame := await outgoing.get())['type'] != 'error':
                 received.append(frame)
             received.append(frame)
@@ -286,8 +258,8 @@ async def test_stdio_cancels_only_targeted_run_and_keeps_frames_and_server_intac
             waiting = StdioRunRequest(
                 request_id='waiting', agent_id='writer', request=AgentRunRequest(prompt='Queued.')
             )
-            incoming.put_nowait(_encode_frame(waiting))
-            incoming.put_nowait(_encode_frame(StdioInitializeRequest(request_id='waiting-ready')))
+            incoming.put_nowait(encode_request(waiting))
+            incoming.put_nowait(encode_request(StdioInitializeRequest(request_id='waiting-ready')))
             while (frame := await outgoing.get())['request_id'] != 'waiting-ready':
                 received.append(frame)
                 assert frame['type'] == 'event'
@@ -296,7 +268,7 @@ async def test_stdio_cancels_only_targeted_run_and_keeps_frames_and_server_intac
             principal = 'other'
             assert calls == 1
             incoming.put_nowait(
-                _encode_frame(StdioCancelRequest(request_id='cancel-waiting', target_request_id='waiting'))
+                encode_request(StdioCancelRequest(request_id='cancel-waiting', target_request_id='waiting'))
             )
             while (frame := await outgoing.get())['type'] != 'error':
                 received.append(frame)
@@ -306,15 +278,15 @@ async def test_stdio_cancels_only_targeted_run_and_keeps_frames_and_server_intac
             assert isinstance(error, dict)
             assert error['code'] == 'run_cancelled'
 
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='wrong', target_request_id='missing')))
-            incoming.put_nowait(_encode_frame(StdioCommandRequest(request_id='queued', command_id='inspect')))
-            incoming.put_nowait(_encode_frame(StdioInitializeRequest(request_id='probe')))
+            incoming.put_nowait(encode_request(StdioCancelRequest(request_id='wrong', target_request_id='missing')))
+            incoming.put_nowait(encode_request(StdioCommandRequest(request_id='queued', command_id='inspect')))
+            incoming.put_nowait(encode_request(StdioInitializeRequest(request_id='probe')))
             while (frame := await outgoing.get())['request_id'] != 'probe':
                 received.append(frame)
                 assert frame['type'] == 'event'
             received.append(frame)
 
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='cancel', target_request_id='first')))
+            incoming.put_nowait(encode_request(StdioCancelRequest(request_id='cancel', target_request_id='first')))
             while (frame := await outgoing.get())['type'] != 'error':
                 received.append(frame)
             received.append(frame)
@@ -338,8 +310,8 @@ async def test_stdio_cancels_only_targeted_run_and_keeps_frames_and_server_intac
             assert frame['request_id'] == 'queued'
             assert frame['result'] == 'ordered'
 
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='stale', target_request_id='first')))
-            incoming.put_nowait(_encode_frame(second))
+            incoming.put_nowait(encode_request(StdioCancelRequest(request_id='stale', target_request_id='first')))
+            incoming.put_nowait(encode_request(second))
             while (frame := await outgoing.get())['type'] != 'run_result':
                 received.append(frame)
             received.append(frame)
@@ -378,56 +350,29 @@ async def test_stdio_pre_stream_cancellation_preserves_owner_and_releases_reques
                 released.set()
         return await registration.dependencies(context, authorization)
 
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
-    incoming: asyncio.Queue[bytes] = asyncio.Queue()
-    outgoing: asyncio.Queue[dict[str, JsonValue]] = asyncio.Queue()
-
-    async def read(_: int) -> bytes:
-        return await incoming.get()
-
-    async def write(payload: bytes) -> None:
-        outgoing.put_nowait(_PAYLOAD_ADAPTER.validate_json(payload))
-
     server = create_stdio_server(
         agents=(replace(registration, dependencies=build_dependencies),),
-        authorize=authorize,
+        authorize=allow_parent_process,
     )
     request = StdioRunRequest(request_id='preparing', agent_id='writer', request=AgentRunRequest(prompt='Run.'))
-    task = asyncio.create_task(server._serve(reader=read, writer=write))
-    try:
-        async with asyncio.timeout(5):
-            incoming.put_nowait(_encode_frame(request))
-            await preparing.wait()
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='cancel', target_request_id='preparing')))
-            frame = await outgoing.get()
-            assert frame['type'] == 'error'
-            assert frame['request_id'] == 'preparing'
-            error = frame['error']
-            assert isinstance(error, dict)
-            assert error['code'] == 'run_cancelled'
-            assert released.is_set()
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='stale', target_request_id='preparing')))
-            incoming.put_nowait(_encode_frame(request))
-            while (frame := await outgoing.get())['type'] == 'event':
-                pass
-            assert frame['type'] == 'run_result'
-            assert frame['request_id'] == 'preparing'
-            incoming.put_nowait(b'')
-            await task
-    finally:
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+
+    async with open_stdio_client(server.run, timeout_seconds=5) as client:
+        await client.send(request)
+        await preparing.wait()
+        await client.send(StdioCancelRequest(request_id='cancel', target_request_id='preparing'))
+        cancelled = await client.wait_for(lambda response: response.request_id == 'preparing')
+        assert released.is_set()
+        await client.send(StdioCancelRequest(request_id='stale', target_request_id='preparing'))
+        completed = await client.request(request)
+
+    assert isinstance(cancelled, StdioErrorResponse)
+    assert cancelled.error.code == 'run_cancelled'
+    assert completed.type == 'run_result'
 
 
 def test_stdio_registration_validation() -> None:
     async def run_command(_: RequestContext, __: AuthorizationResult, arguments: JsonValue) -> JsonValue:
         return arguments
-
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
 
     with pytest.raises(ValueError, match='command registration id'):
         CommandRegistration(id='bad command', description='Bad.', handler=run_command)
@@ -440,34 +385,5 @@ def test_stdio_registration_validation() -> None:
                 CommandRegistration(id='same', description='One.', handler=run_command),
                 CommandRegistration(id='same', description='Two.', handler=run_command),
             ),
-            authorize=authorize,
+            authorize=allow_parent_process,
         )
-
-
-async def _serve_frames(
-    server: StdioAgentServer,
-    mocker: MockerFixture,
-    terminal_id: str,
-    requests: Sequence[bytes],
-    *,
-    ending: bytes = b'',
-) -> _WriterMock:
-    incoming = iter(requests)
-    finished = asyncio.Event()
-
-    async def read(_: int) -> bytes:
-        line = next(incoming, None)
-        if line is not None:
-            return line
-        await finished.wait()
-        return ending
-
-    async def write(payload: bytes) -> None:
-        frame = _PAYLOAD_ADAPTER.validate_json(payload)
-        if frame['request_id'] == terminal_id and frame['type'] in ('run_result', 'command_result', 'error'):
-            finished.set()
-
-    writer = mocker.AsyncMock(side_effect=write)
-    async with asyncio.timeout(3):
-        await server._serve(reader=read, writer=writer)
-    return writer

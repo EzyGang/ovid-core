@@ -1,6 +1,8 @@
+import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from typing import Any
 
 import httpx2
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
@@ -8,10 +10,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import AgentRunPolicy
 from ovid_core.redaction import SecretRedactor
-from ovid_core.server import AgentRegistration, AuthorizationResult, RequestContext
+from ovid_core.server import AgentRegistration, AgentRunRequest, AuthorizationResult, RequestContext
 from ovid_core.server.contracts import ASGIApplication
 from tests.support.agent_consumer import AgentDependencies, build_text_definition
 from tests.support.agent_helpers import create_agent_factory
+
+
+ALLOWED = {'Authorization': 'Bearer allowed'}
 
 
 @asynccontextmanager
@@ -20,6 +25,30 @@ async def open_server_client(app: ASGIApplication) -> AsyncGenerator[httpx2.Asyn
 
     async with httpx2.AsyncClient(transport=transport, base_url='http://test') as client:
         yield client
+
+
+async def post_run(client: httpx2.AsyncClient, request: AgentRunRequest) -> list[dict[str, Any]]:
+    """Send a run to the agent `writer` and return its events."""
+    response = await client.post(
+        '/agents/writer/events',
+        headers={**ALLOWED, 'Content-Type': 'application/json'},
+        content=request.model_dump_json(exclude_none=True),
+    )
+
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+
+
+def build_ag_ui_body(**overrides: object) -> dict[str, object]:
+    return {
+        'threadId': 'thread-1',
+        'runId': 'client-run',
+        'state': {},
+        'messages': [{'id': 'user', 'role': 'user', 'content': 'Write.'}],
+        'tools': [],
+        'context': [],
+        'forwardedProps': {},
+        **overrides,
+    }
 
 
 async def stream_text(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:

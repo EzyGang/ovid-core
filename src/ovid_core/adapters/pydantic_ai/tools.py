@@ -23,7 +23,7 @@ from ovid_core.errors import ExtensionCollisionError, ToolExecutionError
 from ovid_core.policy import AgentRetryPolicy
 from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
-from ovid_core.tools.base import BaseTool, BaseToolset
+from ovid_core.tools.base import BaseTool, BaseToolset, build_json_schema
 from ovid_core.tools.models import ToolApproval
 
 
@@ -205,9 +205,9 @@ def _build_tool_definition(
     return ToolDefinition(
         name=_get_wire_name(tool),
         description=tool.description,
-        parameters_json_schema=tool.args_type.model_json_schema(),
+        parameters_json_schema=build_json_schema(tool.args_type),
         # `{}` is any JSON value. Pydantic AI sends no return schema to the provider without an opt-in.
-        return_schema={} if script_result is None else script_result.model_json_schema(mode='serialization'),
+        return_schema={} if script_result is None else build_json_schema(script_result, 'serialization'),
         # A permission policy asks after the hooks, so the call must start and reach them first.
         kind='unapproved' if approval.required and not has_permissions else 'function',
         metadata=metadata,

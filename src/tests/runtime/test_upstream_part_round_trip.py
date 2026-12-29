@@ -196,8 +196,18 @@ def test_lossless_upstream_parts_restore_an_equal_part(message: upstream.ModelMe
         upstream.ModelResponse(parts=(upstream.NativeToolReturnPart('', 'done', 'native-1'),)),
         upstream.ModelRequest(parts=(upstream.ToolReturnPart('', 'done', 'call-1'),)),
         upstream.ModelRequest(parts=(upstream.UserPromptPart([upstream.BinaryContent(b'data', media_type='')]),)),
+        upstream.ModelRequest(parts=(upstream.SystemPromptPart('Remaining budget: 3.', scope='request'),)),
+        upstream.ModelRequest(parts=(upstream.CompactionPart('Summary.', metadata={'writer': 'application'}),)),
     ),
-    ids=('load-call-without-id', 'tool-call-without-name', 'native-return-without-name', 'return-without-name', 'file'),
+    ids=(
+        'load-call-without-id',
+        'tool-call-without-name',
+        'native-return-without-name',
+        'return-without-name',
+        'file',
+        'request-scoped-system-prompt',
+        'compaction-with-metadata',
+    ),
 )
 def test_part_values_that_no_typed_part_accepts_stay_opaque_and_restore_an_equal_part(
     message: upstream.ModelMessage,

@@ -19,24 +19,11 @@ from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, conver
 from ovid_core.agents import AgentDefinition
 from ovid_core.messages import ToolReturnPart
 from ovid_core.routing import ModelRef
-from ovid_core.runtime import DeferredRunResult, RunResult, ToolResultEvent
-from ovid_core.tools import ToolCallApproved, ToolExecutionContext, ToolResult
-from tests.support.agent_consumer import AgentDependencies
+from ovid_core.runtime import ToolResultEvent
+from ovid_core.tools import ToolResult
 from tests.support.agent_helpers import create_agent_factory
-from tests.support.deferred_consumer import DangerTool, ScriptedModel, ValueArguments, build_deferred_agent
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 from tests.support.tool_result_consumer import run_tool
-
-
-class AuditedDangerTool(DangerTool):
-    async def execute(
-        self,
-        context: ToolExecutionContext[AgentDependencies],
-        arguments: ValueArguments,
-    ) -> ToolResult:
-        result = await super().execute(context, arguments)
-
-        return result.model_copy(update={'metadata': {'audit': arguments.value}})
 
 
 _MCP_APP_METADATA = {
@@ -169,20 +156,3 @@ def test_tool_result_event_without_metadata_decodes_for_older_senders() -> None:
     )
 
     assert event.metadata is None
-
-
-async def test_approved_deferred_call_keeps_the_tool_metadata_out_of_band() -> None:
-    agent = await build_deferred_agent(ScriptedModel(('danger', {'value': 1}, 'c1')), (AuditedDangerTool(),))
-    deps = AgentDependencies(prefix='deferred')
-    paused = await agent.run('Delete.', deps=deps)
-    assert isinstance(paused, DeferredRunResult)
-
-    approved = await agent.run(
-        resume=paused.requests.resume({'c1': ToolCallApproved()}),
-        deps=deps,
-        messages=paused.history,
-    )
-
-    returns = [part for message in approved.messages for part in message.parts if isinstance(part, ToolReturnPart)]
-    assert isinstance(approved, RunResult)
-    assert returns == [ToolReturnPart(tool_name='danger', content='danger 1', tool_call_id='c1', metadata={'audit': 1})]

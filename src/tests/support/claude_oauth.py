@@ -1,10 +1,11 @@
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 import httpx2
 from pydantic import JsonValue
 
-from ovid_core.claude import ClaudeOAuthConfig
+from ovid_core.claude import ClaudeAuth, ClaudeOAuthConfig, MemoryClaudeTokenStore
 from tests.support.helpers import parse_json_body
 
 
@@ -73,3 +74,12 @@ class FakeClaudeServer:
         if str(request.url) == REFRESH_URL:
             return self.refresh(request)
         return self.bootstrap(request)
+
+
+@asynccontextmanager
+async def open_claude_auth(server: FakeClaudeServer, store: MemoryClaudeTokenStore) -> AsyncGenerator[ClaudeAuth]:
+    async with (
+        server.create_client() as client,
+        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
+    ):
+        yield auth

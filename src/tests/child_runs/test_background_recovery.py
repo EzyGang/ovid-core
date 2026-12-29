@@ -91,9 +91,9 @@ async def test_after_a_process_loss_status_shows_lost_and_a_resume_continues_the
     child_id = get_child_conversation_id(conversation_id, 'b1')
     await run_parent(agent, store, conversation_id)
     await child.stalled.wait()
-    lost = mocker.patch('ovid_core.runs.commits._start_commit', return_value=None)
+    lost = mocker.patch('ovid_core.runs.coordinator._persist_stopped_run')
     await service.cancel(conversation_id, child_id)
-    lost.stop()
+    mocker.stop(lost)
 
     restarted, child.stall = create_background_runs(store), False
     resume = build_task_call('Continue.', call_id='p2', resume=str(child_id))

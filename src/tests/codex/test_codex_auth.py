@@ -5,14 +5,8 @@ import httpx2
 import pytest
 
 from ovid_core import CodexAuthError
-from ovid_core.codex import CodexAuth, CodexOAuthConfig
-from tests.support.helpers import (
-    MemoryTokenStore,
-    build_codex_token_response,
-    create_oauth_client,
-    make_codex_tokens,
-    parse_json_body,
-)
+from ovid_core.codex import CodexAuth, CodexOAuthConfig, MemoryCodexTokenStore
+from tests.support.helpers import build_codex_token_response, create_oauth_client, make_codex_tokens, parse_json_body
 
 
 @pytest.mark.asyncio
@@ -38,7 +32,7 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
 
         return build_codex_token_response()
 
-    store = MemoryTokenStore()
+    store = MemoryCodexTokenStore()
     config = CodexOAuthConfig(issuer='https://auth.example', login_timeout_seconds=1)
     async with (
         create_oauth_client(handle_request) as client,
@@ -49,12 +43,12 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
         assert login.user_code == 'ABCD'
         assert 'device-secret' not in repr(login)
         await login.wait()
-        assert store.value == make_codex_tokens()
+        assert await store.load() == make_codex_tokens()
         with pytest.raises(CodexAuthError, match='not pending'):
             await login.wait()
         await auth.logout()
 
-    assert store.value is None
+    assert await store.load() is None
     assert parse_json_body(requests[0]) == {'client_id': config.client_id}
     assert parse_json_body(requests[1]) == {'device_auth_id': 'device-secret', 'user_code': 'ABCD'}
     assert b'code-secret' in requests[-1].content
@@ -69,7 +63,7 @@ async def test_browser_login_validates_state_exchanges_and_persists_tokens() -> 
 
         return build_codex_token_response()
 
-    store = MemoryTokenStore()
+    store = MemoryCodexTokenStore()
     config = CodexOAuthConfig(issuer='https://auth.example', callback_ports=(0,), login_timeout_seconds=1)
     async with (
         create_oauth_client(handle_request) as client,
@@ -95,7 +89,7 @@ async def test_browser_login_validates_state_exchanges_and_persists_tokens() -> 
 
         assert rejected.status_code == 400
         assert callback_response.status_code == 200
-        assert store.value == make_codex_tokens()
+        assert await store.load() == make_codex_tokens()
         with pytest.raises(CodexAuthError, match='not pending'):
             await login.wait()
 

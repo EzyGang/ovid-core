@@ -6,17 +6,14 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCalls
 
 from ovid_core import InMemoryConversationStore
 from ovid_core.runtime import ConversationId
-from ovid_core.server import AgentRunRequest, StdioRunRequest
+from ovid_core.server import AgentRunRequest
 from ovid_core.tools import ToolCallApproved
 from tests.support.deferred_consumer import DangerTool, ScriptedModel
+from tests.support.journal_consumer import build_run_request
 from tests.support.partial_consumer import build_registration, get_shape, open_stdio_session
 
 
 _CONVERSATION_ID = ConversationId.new()
-
-
-def _build_run_request(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
-    return StdioRunRequest(request_id=request_id, agent_id='writer', request=request)
 
 
 async def test_deferred_run_storage_is_unchanged_and_partial_commit_keeps_pending_record() -> None:
@@ -32,15 +29,15 @@ async def test_deferred_run_storage_is_unchanged_and_partial_commit_keeps_pendin
     agent = await build_registration(stream, (DangerTool(),))
     prompt = AgentRunRequest(prompt='Delete.', conversation_id=_CONVERSATION_ID)
 
-    deferred = await open_stdio_session(agent, store, _build_run_request('r1', prompt), 'r1')
+    deferred = await open_stdio_session(agent, store, build_run_request('r1', prompt), 'r1')
     deferred_messages = await store.load(_CONVERSATION_ID)
     record = await store.load_deferred_requests(_CONVERSATION_ID)
     failed = await open_stdio_session(
         agent,
         store,
-        _build_run_request('r2', AgentRunRequest(prompt='Next.', conversation_id=_CONVERSATION_ID)),
+        build_run_request('r2', AgentRunRequest(prompt='Next.', conversation_id=_CONVERSATION_ID)),
         'r2',
-        _build_run_request('r3', AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=_CONVERSATION_ID)),
+        build_run_request('r3', AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=_CONVERSATION_ID)),
         'r3',
     )
 

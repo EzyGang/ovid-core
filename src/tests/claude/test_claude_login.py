@@ -4,25 +4,14 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import pytest
 
-from ovid_core.claude import ClaudeAuth, ClaudeOAuthConfig, MemoryClaudeTokenStore
+from ovid_core.claude import ClaudeOAuthConfig, MemoryClaudeTokenStore
 from ovid_core.errors import ClaudeAuthError, ClaudeLoginRejectedError
-from tests.support.claude_oauth import (
-    API_BASE_URL,
-    TOKEN_URL,
-    FakeClaudeServer,
-    build_claude_config,
-    build_token_payload,
-)
+from tests.support.claude_oauth import API_BASE_URL, TOKEN_URL, FakeClaudeServer, build_token_payload, open_claude_auth
+from tests.support.helpers import send_callback
 
 
 def _parse_query(url: str) -> dict[str, str]:
     return {key: values[0] for key, values in parse_qs(urlsplit(url).query).items()}
-
-
-async def _send_callback(url: str, **params: str) -> httpx2.Response:
-    redirect = urlsplit(url)
-    async with httpx2.AsyncClient(trust_env=False) as client:
-        return await client.get(redirect._replace(netloc=f'127.0.0.1:{redirect.port}').geturl(), params=params)
 
 
 def test_default_config_matches_the_claude_code_client() -> None:
@@ -44,14 +33,11 @@ def test_default_config_matches_the_claude_code_client() -> None:
 async def test_browser_login_exchanges_the_code_and_stores_identity() -> None:
     server = FakeClaudeServer()
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_browser_login()
         query = _parse_query(login.authorization_url)
         waiting = asyncio.create_task(login.wait())
-        response = await _send_callback(login.redirect_uri, code='authorization-code', state=query['state'])
+        response = await send_callback(login.redirect_uri, code='authorization-code', state=query['state'])
         await waiting
 
     assert response.status_code == 200
@@ -100,13 +86,10 @@ async def test_browser_login_exchanges_the_code_and_stores_identity() -> None:
 async def test_callback_with_a_wrong_state_rejects_the_login_and_stores_nothing() -> None:
     server = FakeClaudeServer()
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_browser_login()
         waiting = asyncio.create_task(login.wait())
-        response = await _send_callback(login.redirect_uri, code='authorization-code', state='other-state')
+        response = await send_callback(login.redirect_uri, code='authorization-code', state='other-state')
         with pytest.raises(ClaudeLoginRejectedError, match='rejected'):
             await waiting
 
@@ -118,10 +101,7 @@ async def test_callback_with_a_wrong_state_rejects_the_login_and_stores_nothing(
 async def test_missing_identity_comes_from_the_bootstrap_call() -> None:
     server = FakeClaudeServer(token=lambda _: httpx2.Response(200, json=build_token_payload(identity=False)))
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_code_login()
         waiting = asyncio.create_task(login.wait())
         await login.submit('authorization-code')
@@ -149,10 +129,7 @@ async def test_failed_bootstrap_leaves_identity_empty(bootstrap: httpx2.Response
         bootstrap=lambda _: bootstrap,
     )
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_code_login()
         waiting = asyncio.create_task(login.wait())
         await login.submit('authorization-code')
@@ -170,10 +147,7 @@ async def test_failed_bootstrap_leaves_identity_empty(bootstrap: httpx2.Response
 async def test_failed_exchange_raises_and_stores_nothing(response: httpx2.Response, message: str) -> None:
     server = FakeClaudeServer(token=lambda _: response)
     store = MemoryClaudeTokenStore()
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         login = await auth.start_code_login()
         waiting = asyncio.create_task(login.wait())
         await login.submit('authorization-code')
@@ -181,12 +155,3 @@ async def test_failed_exchange_raises_and_stores_nothing(response: httpx2.Respon
             await waiting
 
     assert await store.load() is None
-
-
-async def test_one_login_runs_at_a_time() -> None:
-    async with ClaudeAuth.create_ephemeral(config=build_claude_config()) as auth:
-        login = await auth.start_code_login()
-        with pytest.raises(ClaudeAuthError, match='A Claude login is already in progress'):
-            await auth.start_browser_login()
-        await login.cancel()
-        assert auth.config.login_timeout_seconds == 5

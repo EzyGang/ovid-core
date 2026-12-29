@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from functools import partial
 
 from pydantic import Field, NonNegativeInt
@@ -84,9 +83,6 @@ async def _list_tasks(
         # An active task has no result, and a wait for it lets an active run start a task that this list does not name.
         active = record.state in ('running', 'deferred')
         result = None if active else await background.collect(parent, record.child_conversation_id)
-        started = record.started_at
-        # A record that an earlier process started has no start time.
-        elapsed = 0 if started is None else ((record.ended_at or datetime.now(UTC)) - started).total_seconds()
         tasks.append(
             TaskItem(
                 id=record.child_conversation_id,
@@ -97,7 +93,7 @@ async def _list_tasks(
                 usage=record.usage,
                 tool_calls=record.tool_calls,
                 last_tool=record.last_tool,
-                elapsed_seconds=int(elapsed),
+                elapsed_seconds=int(record.get_elapsed_seconds() or 0),
                 output=None if result is None else redactor.redact(result.content),
             )
         )

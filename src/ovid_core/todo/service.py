@@ -2,10 +2,9 @@ import asyncio
 from weakref import WeakValueDictionary
 
 from ovid_core.runtime.identifiers import ConversationId
-from ovid_core.todo._reducer_state import validate_todos
 from ovid_core.todo.errors import TodoConflictError
 from ovid_core.todo.models import TodoArgs, TodoLimits, TodoOperation, TodoState
-from ovid_core.todo.reducer import reduce_todos
+from ovid_core.todo.reducer import reduce_todos, validate_todos
 from ovid_core.todo.store import TodoStore
 
 
