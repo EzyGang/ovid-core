@@ -24,13 +24,15 @@ class CallGate[Deps]:
     """Hold a call until nobody has a question about it.
 
     An approval counts only for the arguments that the user saw. When a hook changed them after that, the call asks
-    again, or the policy denies it in a run without a user.
+    again, or the policy denies it in a run without a user. A hook changes a call with a new `ToolCall`, so each call
+    that is not the `original` object has changed arguments.
     """
 
     policy: PermissionPolicy | None
     context: ToolExecutionContext[Deps]
     tool: BaseTool[Deps, Any, Any] | None
     tool_def: ToolDefinition
+    original: ToolCall
     model_arguments: dict[str, Any]
     answered_arguments: dict[str, Any]
 
@@ -44,20 +46,20 @@ class CallGate[Deps]:
         context: ToolExecutionContext[Deps],
         tool: BaseTool[Deps, Any, Any] | None,
         tool_def: ToolDefinition,
+        original: ToolCall,
     ) -> CallGate[Deps]:
         arguments = call.args_as_dict()
         metadata = ctx.tool_call_metadata if isinstance(ctx.tool_call_metadata, dict) else {}
         # A Pydantic AI capability gives no request with its approval. It approves the call as the model sent it.
         answered = metadata.get(ANSWERED_REQUEST_KEY, {}).get('arguments', arguments)
-        return cls(policy, context, tool, tool_def, arguments, answered)
+        return cls(policy, context, tool, tool_def, original, arguments, answered)
 
-    async def check(self, call: ToolCall, *, is_changed: bool, question: RequireApproval | None = None) -> bool:
+    async def check(self, call: ToolCall, *, question: RequireApproval | None = None) -> bool:
         """Raise a denial or a question, or return whether the policy answered a question of the tool.
 
-        `is_changed` tells that a hook replaced the arguments of the model. A `question` is new, so an approval that
-        the call already has does not answer it.
+        A `question` is new, so an approval that the call already has does not answer it.
         """
-        arguments = call.arguments if is_changed else self.model_arguments
+        arguments = self.model_arguments if call is self.original else call.arguments
         is_approved = self.context.approved and question is None and arguments == self.answered_arguments
         if self.context.approved and question is None and not is_approved:
             question = RequireApproval(reason='The arguments changed after the approval')
@@ -72,7 +74,7 @@ class CallGate[Deps]:
         if decision is not None:
             approval = ToolApproval(required=True, reason=decision.reason, metadata=decision.metadata)
             raise ApprovalRequired(
-                {HOOK_APPROVAL_KEY: approval.model_dump(mode='json'), **_build_arguments(call, is_changed)}
+                {HOOK_APPROVAL_KEY: approval.model_dump(mode='json'), **self._describe_changed_arguments(call)}
             )
         return any(resource.asks for resource in access.resources)
 
@@ -82,7 +84,6 @@ class CallGate[Deps]:
         args: ValidatedToolArgs,
         handler: Callable[[ValidatedToolArgs], Awaitable[Result]],
         *,
-        is_changed: bool,
         is_answered: bool,
     ) -> Result:
         """Start the tool. When it raises a question that the policy answers, start it again as an approved call."""
@@ -91,11 +92,14 @@ class CallGate[Deps]:
         except ApprovalRequired as error:
             metadata = error.metadata or {}
             try:
-                await self.check(call, is_changed=is_changed, question=RequireApproval(metadata=metadata))
+                await self.check(call, question=RequireApproval(metadata=metadata))
             except ApprovalRequired:
                 # The request keeps the form that the tool gave it.
-                raise ApprovalRequired({**metadata, **_build_arguments(call, is_changed)}) from error
+                raise ApprovalRequired({**metadata, **self._describe_changed_arguments(call)}) from error
         return await _run_allowed(call.tool_call_id, handler, args)
+
+    def _describe_changed_arguments(self, call: ToolCall) -> dict[str, Any]:
+        return {} if call is self.original else {CALL_ARGUMENTS_KEY: call.arguments}
 
     async def _ask_policy(
         self, policy: PermissionPolicy, call: ToolCall, question: RequireApproval | None, *, is_approved: bool
@@ -132,7 +136,3 @@ async def _run_allowed[Result](
         return await handler(args)
     finally:
         allowed_call.reset(token)
-
-
-def _build_arguments(call: ToolCall, is_changed: bool) -> dict[str, Any]:
-    return {CALL_ARGUMENTS_KEY: call.arguments} if is_changed else {}
