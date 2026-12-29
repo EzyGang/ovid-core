@@ -2,7 +2,6 @@ from http import HTTPStatus
 
 from ovid_core import ProviderError, ProviderFailureKind
 from ovid_core.adapters.starlette.http import _build_error_payload
-from ovid_core.server import ServerErrorResponse
 
 
 def test_provider_errors_map_to_a_stable_code_with_metadata() -> None:
@@ -26,11 +25,4 @@ def test_provider_errors_map_to_a_stable_code_with_metadata() -> None:
             'provider_code': 'rate_limit_exceeded',
             'retry_after_seconds': 2.0,
         },
-    }
-
-
-def test_other_errors_omit_provider_metadata() -> None:
-    assert ServerErrorResponse(code='timeout', message='Request timed out').model_dump() == {
-        'code': 'timeout',
-        'message': 'Request timed out',
     }

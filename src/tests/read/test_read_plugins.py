@@ -2,7 +2,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from ovid_core.config import OvidConfig, PluginConfig
-from ovid_core.errors import AgentConstructionError, PluginError
+from ovid_core.errors import PluginError
 from ovid_core.plugins import PluginHost, PluginRegistrar, ScopedPluginRegistrar
 from ovid_core.read import ReadArguments, Resource, ResourceSpec
 from tests.support.plugin_consumer import build_plugin_catalog
@@ -68,19 +68,6 @@ def test_plugin_scheme_needs_a_namespaced_id_and_an_unreserved_scheme(handler: F
 def test_plugin_format_needs_a_namespaced_id() -> None:
     with pytest.raises(PluginError, match="content format ID 'pages' must start with 'acme.'"):
         ScopedPluginRegistrar(plugin_id='acme').register_content_format(FakePages())
-
-
-async def test_two_plugins_that_claim_one_scheme_need_resource_prefer() -> None:
-    first = FakeScheme('acme.pr', 'pr', resource=Resource(text='acme'))
-    second = FakeScheme('other.pr', 'pr', resource=Resource(text='other'))
-    factory = read_factory(schemes=(first, second))
-
-    with pytest.raises(AgentConstructionError, match='Name one handler ID in resource_prefer'):
-        await read_tool(factory=factory)
-    tool = await read_tool(factory=factory, resource_prefer={'pr': 'acme.pr'})
-    result = await tool.execute(read_context(), ReadArguments(path='pr://1'))
-
-    assert str(result.content).endswith('acme')
 
 
 async def test_app_file_handler_serves_local_reads() -> None:

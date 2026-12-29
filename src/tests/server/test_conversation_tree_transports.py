@@ -17,7 +17,7 @@ from ovid_core.server import (
     create_stdio_server,
 )
 from ovid_core.server.active_runs import _PrincipalOwner
-from ovid_core.server.errors import _ConversationBusyError, _ForkCancelledError
+from ovid_core.server.errors import _ConversationBusyError
 from ovid_core.sessions import BaseSessionHook, ForkDecision, ForkRequest, SessionContext
 from tests.server.server_helpers import allow, build_registration, open_server_client
 from tests.server.tree_helpers import CONTEXT, allow_all, build_prompt_request, build_tree_runtime, load_entry_ids, run
@@ -90,28 +90,18 @@ async def test_http_reports_busy_cancelled_and_unsupported() -> None:
     body = {'entry_id': str(first_response)}
 
     async with open_server_client(app) as client:
-        cancelled = await client.post(f'{path}/branch', headers=_HEADERS, json=body)
+        cancelled = [await client.post(f'{path}/{mode}', headers=_HEADERS, json=body) for mode in ('branch', 'fork')]
     async with open_server_client(plain) as client:
         unsupported = await client.get(f'{path}/tree', headers=_HEADERS)
 
-    assert (cancelled.status_code, cancelled.json()) == (
-        409,
-        {'code': 'fork_cancelled', 'message': 'Branches are locked'},
-    )
-    assert hook.requests == [(4, ForkRequest(entry_id=first_response, mode='branch'))]
+    refusal = (409, {'code': 'fork_cancelled', 'message': 'Branches are locked'})
+    assert [(response.status_code, response.json()) for response in cancelled] == [refusal, refusal]
+    assert hook.requests == [
+        (4, ForkRequest(entry_id=first_response, mode='branch')),
+        (4, ForkRequest(entry_id=first_response, mode='fork')),
+    ]
     assert (await store.load_tree(conversation_id)).leaf_id != first_response
     assert (unsupported.status_code, unsupported.json()['code']) == (501, 'conversation_tree_unsupported')
-
-
-async def test_a_hook_cancel_on_a_fork_creates_no_conversation() -> None:
-    store = InMemoryConversationStore()
-    conversation_id = await _run_two_runs(store)
-    first_response = (await load_entry_ids(store, conversation_id))[1]
-    registration = replace(await build_registration(), session_hooks=(_CancelHook(),))
-    runtime = build_tree_runtime(registration, store)
-
-    with pytest.raises(_ForkCancelledError, match='Branches are locked'):
-        await runtime.trees.fork('writer', conversation_id, first_response, CONTEXT)
 
 
 async def test_an_active_run_or_a_hold_makes_the_conversation_busy() -> None:

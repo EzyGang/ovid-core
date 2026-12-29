@@ -42,6 +42,7 @@ async def test_branch_moves_the_leaf_and_the_next_run_adds_a_second_child() -> N
 
     moved = await runtime.trees.branch('writer', conversation_id, first_response, CONTEXT)
     await run(runtime, build_prompt_request('Third.', conversation_id))
+    third_run_history = await store.load(conversation_id)
     drafted = await runtime.trees.branch('writer', conversation_id, second_prompt, CONTEXT)
     rooted = await runtime.trees.branch('writer', conversation_id, first_prompt, CONTEXT)
     unchanged = await runtime.trees.branch('writer', conversation_id, first_prompt, CONTEXT)
@@ -51,29 +52,16 @@ async def test_branch_moves_the_leaf_and_the_next_run_adds_a_second_child() -> N
     assert (moved.leaf_id, moved.moved, moved.abandoned_workspace_tools) == (first_response, True, ())
     assert children[0] == second_prompt
     assert len(children) == 2
-    assert (drafted.leaf_id, drafted.draft, drafted.moved) == (first_response, 'Second.', True)
-    assert (rooted.leaf_id, rooted.draft) == (None, 'First.')
-    assert not unchanged.moved
-    assert await store.load(conversation_id) == ()
-
-
-async def test_branch_to_the_first_response_keeps_the_third_run_only() -> None:
-    store = InMemoryConversationStore()
-    runtime = build_tree_runtime(await build_registration(), store)
-    conversation_id = ConversationId.new()
-    await run(runtime, build_prompt_request('First.', conversation_id))
-    await run(runtime, build_prompt_request('Second.', conversation_id))
-    first_response = (await load_entry_ids(store, conversation_id))[1]
-
-    await runtime.trees.branch('writer', conversation_id, first_response, CONTEXT)
-    await run(runtime, build_prompt_request('Third.', conversation_id))
-
-    assert [labels for _, _, labels in get_shape(await store.load(conversation_id))] == [
+    assert [labels for _, _, labels in get_shape(third_run_history)] == [
         ('user_prompt:First.',),
         ('text:Hello server',),
         ('user_prompt:Third.',),
         ('text:Hello server',),
     ]
+    assert (drafted.leaf_id, drafted.draft, drafted.moved) == (first_response, 'Second.', True)
+    assert (rooted.leaf_id, rooted.draft) == (None, 'First.')
+    assert not unchanged.moved
+    assert await store.load(conversation_id) == ()
 
 
 async def test_a_client_request_id_of_an_abandoned_branch_stays_used() -> None:
