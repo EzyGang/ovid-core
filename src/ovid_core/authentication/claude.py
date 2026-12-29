@@ -7,32 +7,22 @@ from typing import ClassVar, Literal
 import httpx2
 from pydantic import SecretStr
 
-from ovid_core.authentication.bindings import StoredCredentialBinding
-from ovid_core.authentication.contracts import AuthenticationFlowSession, CredentialStore
+from ovid_core.authentication.bindings import LoginCredentialBinding
+from ovid_core.authentication.contracts import AuthenticationFlowSession
 from ovid_core.authentication.models import (
     AuthenticationInteraction,
     BrowserAuthorizationAuthenticationInteraction,
     ConfirmationRequestedAuthenticationInteraction,
     FailedAuthenticationInteraction,
 )
-from ovid_core.authentication.oauth import (
-    cancel_login,
-    deliver_callback,
-    get_finished_interaction,
-    get_task_interaction,
-)
+from ovid_core.authentication.oauth import LoginSession, deliver_callback, get_finished_interaction
 from ovid_core.claude import CLAUDE_LOGIN_WARNING, ClaudeAuth, ClaudeBrowserLogin, ClaudeCodeLogin, ClaudeTokens
 from ovid_core.claude.tokens import CLAUDE_ERRORS
 from ovid_core.errors import AuthenticationError
 
 
-class ClaudeCredentialBinding(StoredCredentialBinding[ClaudeTokens]):
-    def __init__(self, *, auth: ClaudeAuth, store: CredentialStore[ClaudeTokens]) -> None:
-        super().__init__(store)
-        self._auth = auth
-
-    async def disconnect(self) -> None:
-        await self._auth.logout()
+class ClaudeCredentialBinding(LoginCredentialBinding[ClaudeTokens]):
+    pass
 
 
 @dataclass(slots=True)
@@ -63,14 +53,13 @@ def create_claude_code_authentication_flow(*, auth: ClaudeAuth) -> ClaudeAuthent
     )
 
 
-class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](ABC):
+class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](LoginSession[Login], ABC):
     _manual_input: ClassVar[Literal['callback_url', 'authorization_code']]
 
     def __init__(self, *, auth: ClaudeAuth) -> None:
+        super().__init__()
         self._auth = auth
         self._state: Literal['new', 'confirming', 'authorizing', 'cancelled'] = 'new'
-        self._login: Login | None = None
-        self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> AuthenticationInteraction:
         if self._state != 'new':
@@ -81,23 +70,22 @@ class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](
     async def poll(self) -> AuthenticationInteraction | None:
         if self._state == 'cancelled':
             return FailedAuthenticationInteraction(reason='cancelled')
-        return get_task_interaction(self._task)
+        return await super().poll()
 
     async def submit(self, value: SecretStr) -> AuthenticationInteraction:
         if self._state == 'confirming':
             return await self._confirm(value.get_secret_value())
-        login = self._login
-        task = self._task
-        if login is None or task is None or task.done() or self._state != 'authorizing':
+        if self._active is None or self._active[1].done() or self._state != 'authorizing':
             raise AuthenticationError('Authentication session is not waiting for input')
 
+        login, task = self._active
         await self._deliver(login, value.get_secret_value())
         await asyncio.wait({task})
         return get_finished_interaction(task)
 
     async def cancel(self) -> None:
         self._state = 'cancelled'
-        await cancel_login(self._login, self._task)
+        await super().cancel()
 
     async def _confirm(self, value: str) -> AuthenticationInteraction:
         if value != 'accept':
@@ -105,8 +93,7 @@ class _ClaudeAuthenticationSession[Login: ClaudeBrowserLogin | ClaudeCodeLogin](
 
         login = await self._start_login()
         self._state = 'authorizing'
-        self._login = login
-        self._task = asyncio.create_task(login.wait())
+        self._wait_for(login)
         return BrowserAuthorizationAuthenticationInteraction(
             url=login.authorization_url, manual_input=self._manual_input
         )

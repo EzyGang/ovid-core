@@ -75,7 +75,7 @@ The contract is:
 8. Methods return typed models and preserve phase and task order.
 9. A backend never silently falls back to process memory.
 
-`InMemoryTodoStore` uses one async lock and isolates records by `ConversationId`. It is process-local and makes no durability claim. Applications own custom store and remote-client lifecycle.
+`InMemoryTodoStore` keeps the state in an in-memory `ConversationStateStore` and isolates records by `ConversationId`. It is process-local and makes no durability claim. Applications own custom store and remote-client lifecycle.
 
 `StateBackedTodoStore(state, namespace='ovid.todo')` keeps the todo phases in a [`ConversationStateStore`](persistence.md#conversation-state). It uses the state revision as the todo revision. It changes `PersistenceConflictError` to `TodoConflictError` and other `PersistenceError` failures to `TodoStoreError`. An invalid stored value also raises `TodoStoreError`. The durability of the todo state is the durability of the state store.
 

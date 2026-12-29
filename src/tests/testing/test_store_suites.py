@@ -93,17 +93,8 @@ class TestMemoryTokenStore(CodexTokenSuite):
         return MemoryCodexTokenStore()
 
 
+@pytest.mark.usefixtures('keyring_values')
 class TestKeyringTokenStore(CodexTokenSuite):
-    @pytest.fixture(autouse=True)
-    def replace_keyring(self, mocker: MockerFixture, tmp_path: Path) -> None:
-        values: dict[tuple[str, str], str] = {}
-        mocker.patch('ovid_core.oauth.keyring.Path.home', return_value=tmp_path)
-        mocker.patch('keyring.get_password', side_effect=lambda service, account: values.get((service, account)))
-        mocker.patch(
-            'keyring.set_password',
-            side_effect=lambda service, account, value: values.__setitem__((service, account), value),
-        )
-
     async def open_store(self) -> KeyringCodexTokenStore:
         return KeyringCodexTokenStore(service='test', account='user')
 

@@ -38,7 +38,8 @@ async def test_two_handlers_for_one_key_fail_the_build_unless_resource_prefer_na
     factory = read_factory(schemes=(first,))
     capability = HandlerCapability(schemes=(second,), formats=(FakePages(), FakePages(id='other.pages')))
 
-    with pytest.raises(AgentConstructionError, match=r"'acme.pr', 'other.pr' all claim 'pr'"):
+    message = r"'acme.pr', 'other.pr' all claim 'pr'.*Name one handler ID in resource_prefer"
+    with pytest.raises(AgentConstructionError, match=message):
         await read_tool(capability, factory=factory)
     with pytest.raises(AgentConstructionError, match=r"'pages', 'other.pages' all claim 'application/pdf'"):
         await read_tool(capability, factory=factory, resource_prefer={'pr': 'other.pr'})

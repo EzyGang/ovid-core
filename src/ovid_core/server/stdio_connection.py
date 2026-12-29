@@ -5,6 +5,7 @@ from typing import Any, cast
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from ovid_core._cancellation import run_to_completion
 from ovid_core.errors import CredentialError
 from ovid_core.runtime.events import AgentEvent
 from ovid_core.runtime.identifiers import RunId
@@ -235,12 +236,7 @@ class _StdioConnection:
     async def _write_response(self, response: StdioResponse) -> None:
         payload = f'{response.model_dump_json()}\n'.encode()
         async with self._write_lock:
-            frame = asyncio.ensure_future(self._writer(payload))
-            try:
-                await asyncio.shield(frame)
-            except asyncio.CancelledError:
-                await frame
-                raise
+            await run_to_completion(self._writer(payload))
 
 
 def _build_request_context(request_id: str, path: str) -> RequestContext:

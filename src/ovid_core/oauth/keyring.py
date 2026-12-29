@@ -9,6 +9,7 @@ from filelock import FileLock, Timeout
 from keyring.errors import KeyringError
 from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
+from ovid_core._cancellation import run_to_completion
 from ovid_core.models import BaseModel
 from ovid_core.oauth.codec import _build_clear_record
 from ovid_core.oauth.errors import OAuthErrors
@@ -50,12 +51,7 @@ class KeyringTokenStore[Tokens: BaseModel]:
         return await self._mutate(tokens, expected_revision)
 
     async def _mutate(self, tokens: Tokens | None, expected_revision: int | None = None) -> bool:
-        task = asyncio.create_task(asyncio.to_thread(self._replace, tokens, expected_revision))
-        try:
-            return await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await task
-            raise
+        return await run_to_completion(asyncio.to_thread(self._replace, tokens, expected_revision))
 
     @contextmanager
     def _hold_lock(self) -> Generator[None]:

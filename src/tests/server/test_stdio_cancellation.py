@@ -14,17 +14,19 @@ from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import (
     AgentRunRequest,
     AuthorizationResult,
-    RequestContext,
     ServerConfig,
     StdioCancelRequest,
+    StdioErrorResponse,
     StdioInitializeRequest,
     StdioRunRequest,
+    allow_parent_process,
     create_stdio_server,
 )
 from ovid_core.server.active_runs import _ConnectionOwner
 from ovid_core.server.stdio_connection import _StdioConnection
+from ovid_core.testing import open_stdio_client
 from tests.server.server_helpers import build_registration
-from tests.server.test_stdio_server import _encode_frame
+from tests.support.stdio_frames import encode_request, feed_server
 
 
 @pytest.mark.parametrize('persistence,termination', [(False, b''), (False, b'x' * 501), (True, b'')])
@@ -54,9 +56,6 @@ async def test_stdio_input_termination_cancels_before_shutdown(
         del conversation_id, messages
         await wait()
 
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
     async def shutdown() -> None:
         lifecycle.append('shutdown')
 
@@ -67,29 +66,14 @@ async def test_stdio_input_termination_cancels_before_shutdown(
     store.append = mocker.AsyncMock(side_effect=append)
     server = create_stdio_server(
         agents=(registration,),
-        authorize=authorize,
+        authorize=allow_parent_process,
         store=store if persistence else None,
         shutdown=shutdown,
         config=ServerConfig(max_body_bytes=500),
     )
     request = StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt='Wait.'))
-    first = True
 
-    async def read(_: int) -> bytes:
-        nonlocal first
-        if first:
-            first = False
-            return _encode_frame(request)
-        await blocked.wait()
-        return termination
-
-    frames: list[dict[str, Any]] = []
-
-    async def write(payload: bytes) -> None:
-        frames.append(json.loads(payload))
-
-    async with asyncio.timeout(3):
-        await server._serve(reader=read, writer=write)
+    frames = await feed_server(server, request, blocked, termination)
 
     assert lifecycle == ['cancelled', 'shutdown']
     events = [frame['event']['kind'] for frame in frames if frame['type'] == 'event']
@@ -108,12 +92,9 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
         blocked.set()
         await asyncio.Event().wait()
 
-    async def authorize(_: RequestContext, __: str) -> AuthorizationResult:
-        return AuthorizationResult(allowed=True)
-
     mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
-    server = create_stdio_server(agents=(registration,), authorize=authorize)
+    server = create_stdio_server(agents=(registration,), authorize=allow_parent_process)
     cancel = server._runtime.cancel_owned
     attempts = 0
 
@@ -125,49 +106,24 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
         await cancel(run_id, owner)
 
     mocker.patch.object(server._runtime, 'cancel_owned', side_effect=fail_once)
-    incoming: asyncio.Queue[bytes] = asyncio.Queue()
-    outgoing: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    run = StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt='Wait.'))
 
-    async def read(_: int) -> bytes:
-        return await incoming.get()
+    async with open_stdio_client(server.run, timeout_seconds=3) as client:
+        await client.send(run)
+        await blocked.wait()
+        failed = await client.request(StdioCancelRequest(request_id='failed-cancel', target_request_id='run'))
+        probe = await client.request(StdioInitializeRequest(request_id='probe'))
+        await client.send(StdioCancelRequest(request_id='cancel', target_request_id='run'))
+        cancelled = await client.wait_for(
+            lambda response: response.request_id == 'run' and response.type in ('error', 'run_result')
+        )
 
-    async def write(payload: bytes) -> None:
-        outgoing.put_nowait(json.loads(payload))
-
-    task = asyncio.create_task(server._serve(reader=read, writer=write))
-    try:
-        async with asyncio.timeout(3):
-            incoming.put_nowait(
-                _encode_frame(
-                    StdioRunRequest(
-                        request_id='run',
-                        agent_id='writer',
-                        request=AgentRunRequest(prompt='Wait.'),
-                    )
-                )
-            )
-            await blocked.wait()
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='failed-cancel', target_request_id='run')))
-            incoming.put_nowait(_encode_frame(StdioInitializeRequest(request_id='probe')))
-            while (frame := await outgoing.get())['type'] == 'event':
-                pass
-            assert frame['request_id'] == 'failed-cancel'
-            assert frame['error']['code'] == 'internal_error'
-            assert 'private cancellation failure' not in json.dumps(frame)
-            frame = await outgoing.get()
-            assert frame['request_id'] == 'probe'
-            assert frame['type'] == 'initialized'
-            incoming.put_nowait(_encode_frame(StdioCancelRequest(request_id='cancel', target_request_id='run')))
-            while (frame := await outgoing.get())['type'] == 'event':
-                pass
-            assert frame['request_id'] == 'run'
-            assert frame['error']['code'] == 'run_cancelled'
-            incoming.put_nowait(b'')
-            await task
-    finally:
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+    assert isinstance(failed, StdioErrorResponse)
+    assert failed.error.code == 'internal_error'
+    assert 'private cancellation failure' not in failed.model_dump_json()
+    assert probe.type == 'initialized'
+    assert isinstance(cancelled, StdioErrorResponse)
+    assert cancelled.error.code == 'run_cancelled'
 
 
 async def test_run_scheduling_failure_releases_queue_and_completed_request_id(mocker: MockerFixture) -> None:
@@ -189,7 +145,7 @@ async def test_run_scheduling_failure_releases_queue_and_completed_request_id(mo
         writer=write,
         tasks=tasks,
     )
-    request = _encode_frame(
+    request = encode_request(
         StdioRunRequest(
             request_id='run',
             agent_id='missing',

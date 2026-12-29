@@ -13,7 +13,8 @@ from ovid_core.oauth.service import OAuthService
 
 class ClaudeAuth(OAuthService[ClaudeTokens, ClaudeOAuthConfig]):
     _errors = CLAUDE_ERRORS
-    _keyring_service = 'ovid-core.claude'
+    _config_type = ClaudeOAuthConfig
+    _keyring_store_type = KeyringClaudeTokenStore
 
     async def start_browser_login(self) -> ClaudeBrowserLogin:
         return await self._start_browser_login(
@@ -25,14 +26,6 @@ class ClaudeAuth(OAuthService[ClaudeTokens, ClaudeOAuthConfig]):
             return ClaudeCodeLogin(auth=self, expected_revision=revision)
 
         return await self._start_login(create)
-
-    @classmethod
-    def _get_default_config(cls) -> ClaudeOAuthConfig:
-        return ClaudeOAuthConfig()
-
-    @classmethod
-    def _create_keyring_store(cls, *, service: str, account: str) -> KeyringClaudeTokenStore:
-        return KeyringClaudeTokenStore(service=service, account=account)
 
     def _build_authorization_url(self, redirect_uri: str, pkce: PkceSecrets) -> str:
         query = urlencode(
@@ -55,12 +48,6 @@ class ClaudeAuth(OAuthService[ClaudeTokens, ClaudeOAuthConfig]):
 
     async def _refresh_tokens(self, tokens: ClaudeTokens) -> ClaudeTokens:
         return await refresh_tokens(self._client, self._config, tokens)
-
-    def _is_expiring_soon(self, tokens: ClaudeTokens) -> bool:
-        return tokens.is_expiring_soon(self._config.refresh_window_seconds)
-
-    def _is_expired(self, tokens: ClaudeTokens) -> bool:
-        return tokens.is_expiring_soon(0)
 
 
 class ClaudeBrowserLogin(BrowserLogin[ClaudeTokens]):

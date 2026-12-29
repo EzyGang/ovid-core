@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 import httpx2
 from pydantic import ValidationError
 
-from ovid_core.codex._oauth import exchange_authorization_code
+from ovid_core.codex._oauth import exchange_code
 from ovid_core.codex.models import (
     CodexOAuthConfig,
     CodexTokens,
@@ -58,9 +58,9 @@ class _DeviceLoginFlow:
     async def complete(self, authorization: _DeviceAuthorization) -> CodexTokens:
         device_tokens = await self._poll(authorization)
 
-        return await exchange_authorization_code(
-            http_client=self._client,
-            config=self._config,
+        return await exchange_code(
+            self._client,
+            self._config,
             code=device_tokens.authorization_code,
             redirect_uri=urljoin(self._config.issuer, '/deviceauth/callback'),
             code_verifier=device_tokens.code_verifier,

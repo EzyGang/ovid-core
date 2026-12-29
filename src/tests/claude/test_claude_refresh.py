@@ -7,7 +7,13 @@ import pytest
 
 from ovid_core.claude import ClaudeAuth, ClaudeOAuthConfig, ClaudeTokens, ClaudeTokenSnapshot, MemoryClaudeTokenStore
 from ovid_core.errors import ClaudeAuthError, ErrorCode
-from tests.support.claude_oauth import REFRESH_URL, FakeClaudeServer, build_claude_config, build_token_payload
+from tests.support.claude_oauth import (
+    REFRESH_URL,
+    FakeClaudeServer,
+    build_claude_config,
+    build_token_payload,
+    open_claude_auth,
+)
 from tests.support.helpers import make_claude_tokens
 
 
@@ -20,10 +26,7 @@ async def _create_store(tokens: ClaudeTokens) -> MemoryClaudeTokenStore:
 async def test_expiring_token_is_refreshed_once_and_rotates_the_refresh_token() -> None:
     server = FakeClaudeServer()
     store = await _create_store(make_claude_tokens(expired=True))
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         first, second = await asyncio.gather(auth._request_tokens(), auth._request_tokens())
 
     assert first == second
@@ -51,10 +54,7 @@ async def test_fresh_token_is_used_without_refresh_and_refresh_keeps_missing_fie
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(200, json=payload))
     original = make_claude_tokens().model_copy(update={'refresh_expires_at': 123.0})
     store = await _create_store(original)
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         assert await auth._request_tokens() == original
         forced = await auth._request_tokens(force_refresh=True)
         assert await auth._get_credential_revision() == 2
@@ -68,10 +68,7 @@ async def test_fresh_token_is_used_without_refresh_and_refresh_keeps_missing_fie
 async def test_refresh_without_identity_uses_the_bootstrap_call() -> None:
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(200, json=build_token_payload(identity=False)))
     store = await _create_store(make_claude_tokens(expired=True, account_id=None))
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         tokens = await auth._request_tokens()
 
     assert tokens.account_id == 'bootstrap-account'
@@ -85,10 +82,7 @@ async def test_invalid_scope_answer_retries_once_without_scope() -> None:
         refresh=lambda _: next(answers, httpx2.Response(200, json=build_token_payload(suffix='refreshed')))
     )
     store = await _create_store(make_claude_tokens(expired=True))
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         await auth._request_tokens()
 
     first, second = server.get_bodies(REFRESH_URL)
@@ -122,10 +116,7 @@ async def test_writer_that_saved_first_wins_without_a_second_refresh() -> None:
 async def test_invalid_grant_ends_the_login() -> None:
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(400, json={'error': 'invalid_grant'}))
     store = await _create_store(make_claude_tokens(expired=True))
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         with pytest.raises(ClaudeAuthError, match=r'^The Claude subscription login ended\. Log in again\.$') as ended:
             await auth._request_tokens()
         with pytest.raises(ClaudeAuthError, match='authentication is required'):
@@ -172,10 +163,7 @@ async def test_failed_refresh_of_an_expired_token_keeps_the_stored_tokens(
     server = FakeClaudeServer(refresh=lambda _: response)
     original = make_claude_tokens().model_copy(update={'expires_at': time.time() - 1})
     store = await _create_store(original)
-    async with (
-        server.create_client() as client,
-        ClaudeAuth(store=store, http_client=client, config=build_claude_config()) as auth,
-    ):
+    async with open_claude_auth(server, store) as auth:
         with pytest.raises(ClaudeAuthError, match='Claude token refresh failed') as failure:
             await auth._request_tokens()
         assert await auth.is_login_rejected() == (code is ErrorCode.PROVIDER_AUTH)

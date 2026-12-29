@@ -1,5 +1,4 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Literal
@@ -15,9 +14,9 @@ from ovid_core.journal import RunStartedEntry
 from ovid_core.messages import AgentMessage
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId, RunId
-from ovid_core.server import AgentRunRequest, ServerConfig, StdioRunRequest, create_agent_app
-from tests.server.server_helpers import allow, open_server_client
-from tests.support.journal_consumer import PlainHistoryStore
+from ovid_core.server import AgentRunRequest, ServerConfig, create_agent_app
+from tests.server.server_helpers import allow, open_server_client, post_run
+from tests.support.journal_consumer import PlainHistoryStore, build_run_request
 from tests.support.partial_consumer import StdioStep, build_registration, open_stdio_session
 
 
@@ -69,18 +68,8 @@ def _build_request(conversation_id: ConversationId, key: str | None, *, resume: 
     return AgentRunRequest(prompt=prompt, resume=resume, conversation_id=conversation_id, client_request_id=key)
 
 
-def _build_stdio_request(request_id: str, request: AgentRunRequest) -> StdioRunRequest:
-    return StdioRunRequest(request_id=request_id, agent_id='writer', request=request)
-
-
 async def _read_http_terminal(client: httpx2.AsyncClient, request: AgentRunRequest) -> Payload:
-    response = await client.post(
-        '/agents/writer/events',
-        headers={'Authorization': 'Bearer allowed', 'Content-Type': 'application/json'},
-        content=request.model_dump_json(exclude_none=True),
-    )
-    data = [line.removeprefix('data: ') for line in response.text.splitlines() if line.startswith('data: ')]
-    terminal: Payload = json.loads(data[-1])
+    terminal = (await post_run(client, request))[-1]
     del terminal['kind']
 
     return terminal
@@ -100,7 +89,7 @@ async def _collect_terminals(
 
     steps: list[StdioStep] = []
     for index, request in enumerate(requests):
-        steps += [_build_stdio_request(f'r{index}', request), f'r{index}']
+        steps += [build_run_request(f'r{index}', request), f'r{index}']
     frames = await open_stdio_session(agent, store, *steps)
 
     return [payload for frame in frames if isinstance(payload := frame.get('result', frame.get('error')), dict)]
@@ -165,7 +154,7 @@ async def test_same_key_after_a_stopped_run_with_a_partial_commit_names_resume(t
     )
 
     runs = (await store.load_journal(conversation_id)).runs
-    assert failed['code'] == 'agent_run_failed'
+    assert (failed['code'], failed['message']) == ('agent_run_failed', 'Agent run failed')
     assert 'run_id' not in failed
     assert (again['code'], again['run_id']) == ('duplicate_request', str(runs[0].run_id))
     assert 'resume' in str(again['message'])
@@ -219,9 +208,9 @@ async def test_same_key_while_a_stopped_stdio_run_still_commits_returns_busy_wit
     frames = await open_stdio_session(
         await build_registration(model.stream),
         store,
-        _build_stdio_request('r0', _build_request(conversation_id, 'k1')),
+        build_run_request('r0', _build_request(conversation_id, 'k1')),
         'r0',
-        _build_stdio_request('r1', _build_request(conversation_id, 'k1')),
+        build_run_request('r1', _build_request(conversation_id, 'k1')),
         'r1',
         store.release.set,
         config=ServerConfig(shutdown_grace_seconds=1),

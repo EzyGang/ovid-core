@@ -60,9 +60,6 @@ class ScopedPluginRegistrar:
         self._plugin_id = plugin_id
         self._configuration = configuration
         self._staged = PluginRegistrar()
-        self._pending: list[Callable[[PluginRegistrar], None]] = []
-        self._capability_ids: list[str] = []
-        self._service_configurator_ids: list[str] = []
         self._capability_types: list[type[BaseCapability[Any]]] = []
         self._skill_directories: list[Path] = []
         self._session_hooks: list[BaseSessionHook] = []
@@ -72,15 +69,11 @@ class ScopedPluginRegistrar:
         self._shutdown: list[PluginCallback] = []
 
     def register_capability(self, capability: BaseCapability[Any] | CapabilityFactory) -> None:
-        identifier = self._require_namespace(capability.id, kind='capability')
-        requirements = capability.requirements
-        builder = partial(self._build, capability)
-        self._stage(
-            lambda registrar: registrar.register_capability_factory(
-                id=identifier, requirements=requirements, factory=builder
-            )
+        self._staged.register_capability_factory(
+            id=self._require_namespace(capability.id, kind='capability'),
+            requirements=capability.requirements,
+            factory=partial(self._build, capability),
         )
-        self._capability_ids.append(identifier)
 
     def register_capability_type(self, capability_type: type[BaseCapability[Any]]) -> None:
         name = capability_type.get_serialization_name()
@@ -109,21 +102,17 @@ class ScopedPluginRegistrar:
         self._content_formats.append(handler)
 
     def register_service_provider(self, *, id: str, factory: ServiceProviderBuilder) -> None:
-        identifier = self._require_namespace(id, kind='service provider')
-        self._stage(
-            lambda registrar: registrar.register_service_provider_factory(
-                id=identifier, factory=partial(self._build_service, factory)
-            )
+        self._staged.register_service_provider_factory(
+            id=self._require_namespace(id, kind='service provider'),
+            factory=partial(self._build_service, factory),
         )
 
     def register_service_configurator(self, *, id: str, provider_id: str, factory: ServiceConfiguratorBuilder) -> None:
-        identifier = self._require_namespace(id, kind='service configurator')
-        self._stage(
-            lambda registrar: registrar.register_service_configurator_factory(
-                id=identifier, provider_id=provider_id, factory=partial(self._build_service, factory)
-            )
+        self._staged.register_service_configurator_factory(
+            id=self._require_namespace(id, kind='service configurator'),
+            provider_id=provider_id,
+            factory=partial(self._build_service, factory),
         )
-        self._service_configurator_ids.append(identifier)
 
     def register_session_hooks(self, *hooks: BaseSessionHook) -> None:
         self._session_hooks.extend(hooks)
@@ -135,13 +124,12 @@ class ScopedPluginRegistrar:
         self._shutdown.append(callback)
 
     def commit(self, registrar: PluginRegistrar) -> PluginActivation:
-        for register in self._pending:
-            register(registrar)
+        registrar._add_factories(self._staged)
 
         return PluginActivation(
             plugin_id=self._plugin_id,
-            capability_ids=tuple(self._capability_ids),
-            service_configurator_ids=tuple(self._service_configurator_ids),
+            capability_ids=tuple(self._staged._capabilities),
+            service_configurator_ids=tuple(self._staged._configurators),
             capability_types=tuple(self._capability_types),
             skill_directories=tuple(self._skill_directories),
             session_hooks=tuple(self._session_hooks),
@@ -150,10 +138,6 @@ class ScopedPluginRegistrar:
             startup=tuple(self._startup),
             shutdown=tuple(self._shutdown),
         )
-
-    def _stage(self, register: Callable[[PluginRegistrar], None]) -> None:
-        register(self._staged)
-        self._pending.append(register)
 
     def _require_namespace(self, identifier: str, *, kind: str) -> str:
         prefix = f'{self._plugin_id}.'

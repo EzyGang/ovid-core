@@ -14,7 +14,7 @@ from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
-from tests.support.helpers import MemoryTokenStore, create_oauth_client, make_codex_tokens, make_jwt
+from tests.support.helpers import create_codex_store, create_oauth_client, make_codex_tokens, make_jwt
 
 
 _CATALOG = {'models': [{'slug': 'gpt-5-codex', 'base_instructions': 'codex-instructions'}]}
@@ -71,7 +71,7 @@ async def _run_codex(responses: list[httpx2.Response], requests: list[httpx2.Req
     config = ModelConfig(provider='codex-subscription', model='gpt-5-codex')
     async with (
         create_oauth_client(lambda _request: httpx2.Response(500)) as client,
-        CodexAuth(store=MemoryTokenStore(_TOKENS), http_client=client) as auth,
+        CodexAuth(store=await create_codex_store(_TOKENS), http_client=client) as auth,
     ):
         factory = CodexSubscriptionModelFactory(
             auth=auth, backend_transport=httpx2.MockTransport(handle_backend_request)

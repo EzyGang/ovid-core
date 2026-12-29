@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import PositiveInt
 
-from ovid_core.child_runs.background_child import PREVIEW_CHARS, BackgroundChild
+from ovid_core.child_runs.background_child import BackgroundChild
 from ovid_core.child_runs.background_limits import BackgroundLimits
 from ovid_core.child_runs.background_reports import BackgroundReports, ReportGroup
 from ovid_core.child_runs.messages import ParentRelays
@@ -125,15 +125,7 @@ class BackgroundChildRuns:
         group = (context.run.run_id, context.run.run_step)
         self._reports.add(group, child)
         child.task = asyncio.create_task(self._run(child, running, group))
-        started = ChildRunStarted(
-            child_conversation_id=conversation_id,
-            child_run_id=child.run.run_id,
-            profile=profile.name,
-            title=title,
-            depth=1,
-            prompt=context.redactor.redact(prompt)[:PREVIEW_CHARS],
-            background=True,
-        )
+        started = child.run.build_started(depth=1, prompt=context.redactor.redact(prompt), background=True)
         await context.emit('child_run.started', started.model_dump(mode='json'))
 
         return started

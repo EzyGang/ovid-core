@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal, Protocol, Self, runtime_checkable
 
 from pydantic import Field, JsonValue, NonNegativeInt, PositiveInt
@@ -21,6 +21,9 @@ from ovid_core.usage.models import Usage
 
 type ChildRunOutcome = RunEndOutcome | Literal['started']
 type BackgroundChildState = Literal['running'] | RunEndOutcome
+
+PREVIEW_CHARS = 4_096
+PROMPT_CHARS = 200
 
 
 @runtime_checkable
@@ -169,6 +172,11 @@ class BackgroundChildRecord(BaseModel):
     last_tool: str | None
     started_at: datetime | None
     ended_at: datetime | None
+
+    def get_elapsed_seconds(self) -> float | None:
+        if self.started_at is None:
+            return None
+        return ((self.ended_at or datetime.now(UTC)) - self.started_at).total_seconds()
 
 
 class ChildPendingCall(_ChildToolCall):

@@ -1,5 +1,6 @@
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from functools import partial
+from importlib.util import find_spec
 from inspect import signature
 from typing import Any, cast
 
@@ -19,7 +20,22 @@ from ovid_core.config.models import ModelConfig
 from ovid_core.credentials.resolvers import ProviderAPIKeyResolver
 from ovid_core.errors import CredentialError, ModelResolutionError
 from ovid_core.routing.models import KnownModel, ModelHandle
-from ovid_core.routing.options import ModelSelectionOptions, build_model_selection_options
+from ovid_core.routing.options import ModelProviderOption, ModelSelectionOptions, build_model_selection_options
+
+
+# The import of these SDKs takes seconds, so the list of providers only checks that they are installed.
+_SLOW_PROVIDER_SDKS = {
+    'anthropic': 'anthropic',
+    'bedrock': 'boto3',
+    'cohere': 'cohere',
+    'google': 'google.genai',
+    'google-cloud': 'google.genai',
+    'google-interactions': 'google.genai',
+    'groq': 'groq',
+    'huggingface': 'huggingface_hub',
+    'mistral': 'mistralai',
+    'xai': 'xai_sdk',
+}
 
 
 class DefaultModelFactory:
@@ -126,32 +142,62 @@ def get_known_models() -> tuple[KnownModel, ...]:
 
 
 def get_available_api_key_models() -> tuple[KnownModel, ...]:
-    grouped: dict[str, list[str]] = {}
-    for model in get_known_models():
-        grouped.setdefault(model.provider, []).append(model.model)
-
     available: list[KnownModel] = []
-    for provider, known in grouped.items():
-        # A decision model answers typed questions and writes no text, but its profile does not tell this.
-        if provider == 'test' or provider.endswith('-decisions'):
-            continue
-        try:
-            provider_class = infer_provider_class(provider)
-        except ImportError, ValueError:
-            continue
-        if 'api_key' not in signature(provider_class).parameters:
-            continue
-        available.extend(
-            KnownModel(provider=provider, model=name)
-            for name in (*known, *find_newer_models(provider=provider, known=known))
-            if (provider_class.model_profile(name) or {}).get('supports_tools', True)
-        )
-
+    for provider, known in _group_agent_models().items():
+        available.extend(_find_api_key_models(provider=provider, known=known))
     return tuple(available)
 
 
 def get_available_api_key_model_options() -> ModelSelectionOptions:
     return build_model_selection_options(models=get_available_api_key_models())
+
+
+def get_available_api_key_providers() -> tuple[str, ...]:
+    """Return the providers of `get_available_api_key_model_options` in the same order, but load no slow SDK."""
+    return tuple(
+        sorted(provider for provider, known in _group_agent_models().items() if _is_available(provider, known))
+    )
+
+
+def get_api_key_provider_options(provider: str) -> ModelProviderOption:
+    models = _find_api_key_models(provider=provider, known=_group_agent_models()[provider])
+    return build_model_selection_options(models=models).providers[0]
+
+
+def _group_agent_models() -> dict[str, list[str]]:
+    grouped: dict[str, list[str]] = {}
+    for model in get_known_models():
+        # A decision model answers typed questions and writes no text, but its profile does not tell this.
+        if model.provider != 'test' and not model.provider.endswith('-decisions'):
+            grouped.setdefault(model.provider, []).append(model.model)
+    return grouped
+
+
+def _is_available(provider: str, known: Collection[str]) -> bool:
+    sdk = _SLOW_PROVIDER_SDKS.get(provider.removeprefix('gateway/'))
+    if sdk is None:
+        return bool(_find_api_key_models(provider=provider, known=known))
+
+    try:
+        return find_spec(sdk) is not None
+    except ImportError:
+        # The parent package of a nested module is not installed.
+        return False
+
+
+def _find_api_key_models(*, provider: str, known: Collection[str]) -> tuple[KnownModel, ...]:
+    try:
+        provider_class = infer_provider_class(provider)
+    except ImportError, ValueError:
+        return ()
+    if 'api_key' not in signature(provider_class).parameters:
+        return ()
+
+    return tuple(
+        KnownModel(provider=provider, model=name)
+        for name in (*known, *find_newer_models(provider=provider, known=known))
+        if (provider_class.model_profile(name) or {}).get('supports_tools', True)
+    )
 
 
 def get_available_model_options(*, additional_models: Iterable[KnownModel] = ()) -> ModelSelectionOptions:

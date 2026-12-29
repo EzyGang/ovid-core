@@ -5,6 +5,8 @@ b5xkD
 # Different optional HTTP/AG-UI adapters and lifecycle contracts.
 LhLtT
 # Different provider session factories; no shared session implementation in these declarations.
-g37zd
+BrI93
 # Independent StrEnum declarations (provider failures, todo statuses, todo operations) with different values.
 c7Km0
+# Two public plugin registrations with different arguments; each only names the fields that it passes on.
+TNvFH

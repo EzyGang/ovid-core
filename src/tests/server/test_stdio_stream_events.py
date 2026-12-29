@@ -1,8 +1,7 @@
-import asyncio
 import json
 from collections.abc import AsyncIterator
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, DeltaToolCall, FunctionModel
 
@@ -16,13 +15,12 @@ from ovid_core.server import (
     RequestContext,
     StdioEventResponse,
     StdioRunRequest,
+    allow_parent_process,
     create_stdio_server,
 )
 from tests.support.agent_helpers import create_agent_factory
 from tests.support.progress_consumer import BuildTool, BuildToolset
-
-
-_FRAME_ADAPTER = TypeAdapter(dict[str, JsonValue])
+from tests.support.stdio_frames import feed_server
 
 
 async def _respond(
@@ -34,10 +32,6 @@ async def _respond(
         return
     yield {0: DeltaThinkingPart(content='Build first.')}
     yield {1: DeltaToolCall(name='build', json_args=json.dumps({'target': 'app'}), tool_call_id='call-1')}
-
-
-async def _authorize(_: RequestContext, __: str) -> AuthorizationResult:
-    return AuthorizationResult(allowed=True, principal='stdio-user')
 
 
 async def _build_dependencies(_: RequestContext, __: AuthorizationResult) -> None:
@@ -53,27 +47,10 @@ async def _collect_frames() -> list[dict[str, JsonValue]]:
     )
     agent = await create_agent_factory({'primary': FunctionModel(stream_function=_respond)}).build(definition)
     registration = AgentRegistration(id='builder', description='Build.', agent=agent, dependencies=_build_dependencies)
-    server = create_stdio_server(agents=(registration,), authorize=_authorize)
+    server = create_stdio_server(agents=(registration,), authorize=allow_parent_process)
     request = StdioRunRequest(request_id='r1', agent_id='builder', request=AgentRunRequest(prompt='Build.'))
-    pending = [f'{request.model_dump_json()}\n'.encode()]
-    frames: list[dict[str, JsonValue]] = []
-    finished = asyncio.Event()
 
-    async def read(_: int) -> bytes:
-        if pending:
-            return pending.pop()
-        await finished.wait()
-        return b''
-
-    async def write(payload: bytes) -> None:
-        frame = _FRAME_ADAPTER.validate_json(payload)
-        frames.append(frame)
-        if frame['type'] in ('run_result', 'error'):
-            finished.set()
-
-    async with asyncio.timeout(5):
-        await server._serve(reader=read, writer=write)
-    return frames
+    return await feed_server(server, request, 'r1')
 
 
 async def test_stdio_frames_carry_thinking_progress_and_capability_events_that_decode_again() -> None:

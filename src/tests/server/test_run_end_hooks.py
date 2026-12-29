@@ -16,7 +16,7 @@ from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import AgentRegistration, AgentRunRequest, ServerConfig, StdioCancelRequest, create_ag_ui_app
 from ovid_core.sessions import BaseSessionHook, RunEnd, SessionContext
-from tests.server.server_helpers import allow, open_server_client
+from tests.server.server_helpers import ALLOWED, allow, build_ag_ui_body, open_server_client
 from tests.server.tree_helpers import CONTEXT, build_prompt_request, build_tree_runtime, load_entry_ids, run
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.deferred_consumer import DangerTool
@@ -234,17 +234,8 @@ async def test_ag_ui_reports_the_stored_end(model: str, outcome: str) -> None:
     app = create_ag_ui_app(
         agents=(await _build_registration(model, hook),), authorize=allow, store=InMemoryConversationStore()
     )
-    body = {
-        'threadId': 'thread-1',
-        'runId': 'client-run',
-        'state': {},
-        'messages': [{'id': 'user', 'role': 'user', 'content': 'Write.'}],
-        'tools': [],
-        'context': [],
-        'forwardedProps': {},
-    }
 
     async with open_server_client(app) as client:
-        await client.post('/agents/writer', headers={'Authorization': 'Bearer allowed'}, json=body)
+        await client.post('/agents/writer', headers=ALLOWED, json=build_ag_ui_body())
 
     assert hook.outcomes == [outcome]

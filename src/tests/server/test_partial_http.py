@@ -1,10 +1,7 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator, Callable
-from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-import httpx2
 import pytest
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage
@@ -16,7 +13,7 @@ from ovid_core.messages import AgentMessage
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, ServerConfig, create_ag_ui_app, create_agent_app
-from tests.server.server_helpers import allow, open_server_client
+from tests.server.server_helpers import ALLOWED, allow, build_ag_ui_body, open_server_client, post_run
 from tests.support.deferred_consumer import SafeTool
 from tests.support.partial_consumer import (
     AppendOnlyStore,
@@ -28,27 +25,7 @@ from tests.support.partial_consumer import (
 )
 
 
-_HEADERS = {'Authorization': 'Bearer allowed'}
-_AG_UI_BODY = {
-    'threadId': 'thread-1',
-    'runId': 'client-run',
-    'state': {},
-    'messages': [{'id': 'user', 'role': 'user', 'content': 'Write.'}],
-    'tools': [],
-    'context': [],
-    'forwardedProps': {},
-}
 _AG_UI_CONVERSATION_ID = ConversationId(root=uuid5(NAMESPACE_URL, 'ovid-ag-ui:writer:thread-1'))
-
-
-async def _post(client: httpx2.AsyncClient, request: AgentRunRequest) -> list[dict[str, Any]]:
-    response = await client.post(
-        '/agents/writer/events',
-        headers={**_HEADERS, 'Content-Type': 'application/json'},
-        content=request.model_dump_json(exclude_none=True),
-    )
-
-    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
 
 
 async def test_native_http_partial_commit_finishes_before_next_run_on_conversation(mocker: MockerFixture) -> None:
@@ -81,12 +58,12 @@ async def test_native_http_partial_commit_finishes_before_next_run_on_conversati
     conversation_id = ConversationId.new()
 
     async with open_server_client(app) as client:
-        first = asyncio.create_task(_post(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id)))
+        first = asyncio.create_task(post_run(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id)))
         await entered.wait()
-        busy = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
+        busy = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
         release.set()
         failed = await first
-        following = await _post(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
+        following = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
 
     assert busy == [
         {
@@ -114,7 +91,7 @@ async def test_ag_ui_persists_partial_transcript(store_type: Callable[[], Conver
     store = store_type()
     app = create_ag_ui_app(agents=(await build_registration(stream, (SafeTool(),)),), authorize=allow, store=store)
     async with open_server_client(app) as client:
-        response = await client.post('/agents/writer', headers=_HEADERS, json=_AG_UI_BODY)
+        response = await client.post('/agents/writer', headers=ALLOWED, json=build_ag_ui_body())
 
     assert '"type":"RUN_ERROR"' in response.text
     assert get_shape(await store.load(_AG_UI_CONVERSATION_ID)) == [
@@ -135,7 +112,7 @@ async def test_ag_ui_cancellation_during_tool_persists_partial_transcript() -> N
     app = create_ag_ui_app(agents=(await build_registration(stream, (tool,)),), authorize=allow, store=store)
 
     async with open_server_client(app) as client:
-        request = asyncio.create_task(client.post('/agents/writer', headers=_HEADERS, json=_AG_UI_BODY))
+        request = asyncio.create_task(client.post('/agents/writer', headers=ALLOWED, json=build_ag_ui_body()))
         await tool.started.wait()
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -163,11 +140,11 @@ async def test_only_the_run_timeout_ends_a_run(transport: str, config: ServerCon
     agents = (await build_registration(stream),)
     if transport == 'http':
         async with open_server_client(create_agent_app(agents=agents, authorize=allow, config=config)) as client:
-            last = (await _post(client, AgentRunRequest(prompt='Wait.')))[-1]
+            last = (await post_run(client, AgentRunRequest(prompt='Wait.')))[-1]
         assert last['kind'] == ('run_result' if completes else 'server_error')
         return
 
     async with open_server_client(create_ag_ui_app(agents=agents, authorize=allow, config=config)) as client:
-        response = await client.post('/agents/writer', headers=_HEADERS, json=_AG_UI_BODY)
+        response = await client.post('/agents/writer', headers=ALLOWED, json=build_ag_ui_body())
     assert ('"type":"RUN_FINISHED"' in response.text) is completes
     assert ('"type":"RUN_ERROR"' in response.text) is not completes

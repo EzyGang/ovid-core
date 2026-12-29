@@ -1,5 +1,4 @@
 import asyncio
-from collections.abc import Awaitable, Callable
 from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
@@ -9,19 +8,11 @@ from pytest_mock import MockerFixture
 
 from ovid_core import CodexAuthError
 from ovid_core.codex import CodexAuth, CodexOAuthConfig
-from tests.support.helpers import build_codex_token_response, create_oauth_client
+from tests.support.helpers import build_codex_token_response, create_oauth_client, send_callback
 
 
-async def send_browser_callback(
-    login_url: str,
-    callback: Callable[[str, str], Awaitable[httpx2.Response]],
-) -> httpx2.Response:
-    authorization = urlsplit(login_url)
-    query = parse_qs(authorization.query)
-    redirect = urlsplit(query['redirect_uri'][0])
-    callback_url = redirect._replace(netloc=f'127.0.0.1:{redirect.port}').geturl()
-
-    return await callback(callback_url, query['state'][0])
+def _get_state(authorization_url: str) -> str:
+    return parse_qs(urlsplit(authorization_url).query)['state'][0]
 
 
 @pytest.mark.asyncio
@@ -42,11 +33,7 @@ async def test_browser_callback_failures_are_terminal(params: dict[str, str], me
         login = await auth.start_browser_login()
         wait_task = asyncio.create_task(login.wait())
 
-        async def submit(redirect_uri: str, state: str) -> httpx2.Response:
-            async with httpx2.AsyncClient(trust_env=False) as callback_client:
-                return await callback_client.get(redirect_uri, params={'state': state, **params})
-
-        response = await send_browser_callback(login.authorization_url, submit)
+        response = await send_callback(login.redirect_uri, state=_get_state(login.authorization_url), **params)
         with pytest.raises(CodexAuthError, match=message):
             await wait_task
 
@@ -79,11 +66,9 @@ async def test_browser_login_timeout_bounds_stalled_token_exchange() -> None:
         login = await auth.start_browser_login()
         wait_task = asyncio.create_task(login.wait())
 
-        async def submit(redirect_uri: str, state: str) -> httpx2.Response:
-            async with httpx2.AsyncClient(trust_env=False) as callback_client:
-                return await callback_client.get(redirect_uri, params={'code': 'code', 'state': state})
-
-        callback_task = asyncio.create_task(send_browser_callback(login.authorization_url, submit))
+        callback_task = asyncio.create_task(
+            send_callback(login.redirect_uri, code='code', state=_get_state(login.authorization_url))
+        )
         with pytest.raises(CodexAuthError, match='timed out'):
             await wait_task
         response = await callback_task
@@ -99,14 +84,11 @@ async def test_browser_callback_rejects_invalid_http_and_paths() -> None:
         CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
-        authorization = urlsplit(login.authorization_url)
-        query = parse_qs(authorization.query)
-        redirect = urlsplit(query['redirect_uri'][0])
-        callback_url = redirect._replace(netloc=f'127.0.0.1:{redirect.port}').geturl()
+        redirect = urlsplit(login.redirect_uri)
 
         async with httpx2.AsyncClient(trust_env=False) as callback_client:
             missing = await callback_client.get(f'http://127.0.0.1:{redirect.port}/wrong')
-            missing_state = await callback_client.get(callback_url, params={'code': 'code'})
+            missing_state = await send_callback(login.redirect_uri, code='code')
 
         reader, writer = await asyncio.open_connection('127.0.0.1', cast(int, redirect.port))
         writer.write(b'POST /auth/callback HTTP/1.1\r\nHost: localhost\r\n\r\n')
@@ -133,8 +115,7 @@ async def test_browser_callback_is_released_when_login_is_cancelled() -> None:
         CodexAuth.create_ephemeral(http_client=client, config=config) as auth,
     ):
         login = await auth.start_browser_login()
-        query = parse_qs(urlsplit(login.authorization_url).query)
-        target = f'/auth/callback?code=code&state={query["state"][0]}'
+        target = f'/auth/callback?code=code&state={_get_state(login.authorization_url)}'
         callback_task = asyncio.create_task(login._source._process_target(target))
         await asyncio.sleep(0)
         await login.cancel()
@@ -153,11 +134,9 @@ async def test_browser_exchange_failure_updates_callback() -> None:
         login = await auth.start_browser_login()
         wait_task = asyncio.create_task(login.wait())
 
-        async def submit(redirect_uri: str, state: str) -> httpx2.Response:
-            async with httpx2.AsyncClient(trust_env=False) as callback_client:
-                return await callback_client.get(redirect_uri, params={'code': 'code', 'state': state})
-
-        callback_task = asyncio.create_task(send_browser_callback(login.authorization_url, submit))
+        callback_task = asyncio.create_task(
+            send_callback(login.redirect_uri, code='code', state=_get_state(login.authorization_url))
+        )
         with pytest.raises(CodexAuthError, match='status 500'):
             await wait_task
         response = await callback_task
@@ -176,7 +155,7 @@ async def test_browser_callback_uses_fallback_port_and_reports_exhaustion() -> N
     try:
         async with CodexAuth.create_ephemeral(config=CodexOAuthConfig(callback_ports=(port, 0))) as auth:
             login = await auth.start_browser_login()
-            assert urlsplit(parse_qs(urlsplit(login.authorization_url).query)['redirect_uri'][0]).port != port
+            assert urlsplit(login.redirect_uri).port != port
             await login.cancel()
 
         async with CodexAuth.create_ephemeral(config=CodexOAuthConfig(callback_ports=(port,))) as auth:

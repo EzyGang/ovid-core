@@ -16,7 +16,7 @@ from ovid_core.authentication import (
     StoredAPIKeyBinding,
 )
 from ovid_core.errors import AuthenticationError
-from tests.authentication.test_authentication import MemoryStore, build_provider_loader, build_provider_option
+from tests.support.credentials import MemoryStore, build_provider_loader, build_provider_option
 
 
 FAILED = FailedAuthenticationInteraction(reason='provider_error')

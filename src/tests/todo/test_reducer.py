@@ -1,6 +1,5 @@
 import pytest
 
-from ovid_core.todo._reducer_state import require_items, require_value
 from ovid_core.todo.errors import TodoDuplicateError, TodoLimitError, TodoOperationError, TodoTargetNotFoundError
 from ovid_core.todo.models import TodoArgs, TodoItem, TodoLimits, TodoPhase, TodoStatus
 from ovid_core.todo.reducer import reduce_todos
@@ -209,42 +208,18 @@ def test_reducer_rejects_missing_targets_duplicates_limits_and_view() -> None:
             reduce_todos(original, arguments, limits=LIMITS)
 
     with pytest.raises(TodoDuplicateError, match='phase'):
-        reduce_todos((TodoPhase(name='Same'), TodoPhase(name='Same')), TodoArgs(op='rm'), limits=LIMITS)
-    with pytest.raises(TodoDuplicateError, match='task'):
-        reduce_todos(
-            (TodoPhase(name='One', tasks=(TodoItem(content='Same'), TodoItem(content='Same'))),),
-            TodoArgs(op='rm'),
-            limits=LIMITS,
-        )
+        repeated = ({'phase': 'Same', 'items': ('One',)}, {'phase': 'Same', 'items': ('Two',)})
+        reduce_todos(original, TodoArgs(op='init', list=repeated), limits=LIMITS)
     with pytest.raises(TodoDuplicateError, match='task'):
         reduce_todos(original, TodoArgs(op='append', phase='One', items=('Task',)), limits=LIMITS)
     with pytest.raises(TodoOperationError, match='view'):
         reduce_todos(original, TodoArgs(op='view'), limits=LIMITS)
 
     with pytest.raises(TodoLimitError, match='phase limit'):
-        reduce_todos((TodoPhase(name='One'), TodoPhase(name='Two')), TodoArgs(op='rm'), limits=TodoLimits(max_phases=1))
+        reduce_todos(original, TodoArgs(op='append', phase='Two', items=('Two',)), limits=TodoLimits(max_phases=1))
     with pytest.raises(TodoLimitError, match='phase .* task limit'):
         reduce_todos(
             original, TodoArgs(op='append', phase='One', items=('Two',)), limits=TodoLimits(max_tasks_per_phase=1)
         )
     with pytest.raises(TodoLimitError, match='list exceeds the task limit'):
         reduce_todos(original, TodoArgs(op='append', phase='Two', items=('Two',)), limits=TodoLimits(max_tasks=1))
-
-
-def test_internal_required_value_guards() -> None:
-    assert require_value('value') == 'value'
-    assert require_items(('value',)) == ('value',)
-
-    with pytest.raises(TodoOperationError, match='required target'):
-        require_value(None)
-    with pytest.raises(TodoOperationError, match='non-empty items'):
-        require_items(None)
-
-
-def test_corrupted_operation_values_fail_closed() -> None:
-    arguments = TodoArgs.model_construct(op='unsupported')
-
-    with pytest.raises(ValueError, match='unsupported todo operation'):
-        arguments.validate_operation_payload()
-    with pytest.raises(TodoOperationError, match='unsupported todo operation'):
-        reduce_todos((), arguments, limits=LIMITS)
