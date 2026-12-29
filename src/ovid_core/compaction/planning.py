@@ -2,7 +2,8 @@ import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import accumulate
+from itertools import accumulate, groupby
+from operator import attrgetter
 from typing import Literal
 
 from pydantic import JsonValue, NonNegativeInt
@@ -97,7 +98,11 @@ def plan_prune(
         )
     ]
     edits = _build_edits(chosen, messages, stubs, estimate=estimate, min_tokens=rules.min_result_tokens)
-    reclaimed = sum(edit.tokens - estimate(_prune_message(messages[edit.message_index], (edit,))) for edit in edits)
+    # One message holds the results of parallel calls, so its saving counts once for all its edits.
+    reclaimed = sum(
+        sizes[index] - estimate(_prune_message(messages[index], tuple(group)))
+        for index, group in groupby(edits, key=attrgetter('message_index'))
+    )
     if not edits or (gate == 'pressure' and reclaimed < rules.min_reclaim_tokens):
         return PrunePlan(tokens_before=tokens)
 
