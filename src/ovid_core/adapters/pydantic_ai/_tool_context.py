@@ -5,12 +5,12 @@ from pydantic_ai import RunContext as PydanticRunContext
 
 from ovid_core.adapters.pydantic_ai._code_mode import current_code_parent
 from ovid_core.adapters.pydantic_ai._deferred_tools import ANSWERED_REQUEST_KEY
-from ovid_core.errors import ToolExecutionError
+from ovid_core.adapters.pydantic_ai.usage import convert_aggregate_usage_from_pydantic
+from ovid_core.errors import ProviderError, ToolExecutionError
 from ovid_core.redaction import SecretRedactor
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.tools.base import ToolEventSink, ToolExecutionContext
-from ovid_core.usage.models import Usage
 
 
 _JSON_VALUE_ADAPTER = TypeAdapter(JsonValue)
@@ -49,26 +49,14 @@ def build_run_context_from_pydantic[Deps](ctx: PydanticRunContext[Deps]) -> RunC
     if ctx.run_id is None or ctx.conversation_id is None:
         raise ToolExecutionError('Pydantic AI did not supply run identity')
 
-    upstream = ctx.usage
     try:
-        usage = Usage(
-            request_count=upstream.requests,
-            tool_calls=upstream.tool_calls,
-            input_tokens=upstream.input_tokens,
-            output_tokens=upstream.output_tokens,
-            cache_read_tokens=upstream.cache_read_tokens,
-            cache_write_tokens=upstream.cache_write_tokens,
-            input_audio_tokens=upstream.input_audio_tokens,
-            output_audio_tokens=upstream.output_audio_tokens,
-            cache_audio_read_tokens=upstream.cache_audio_read_tokens,
-        )
         return RunContext(
             deps=ctx.deps,
             run_id=RunId.model_validate(ctx.run_id),
             conversation_id=ConversationId.model_validate(ctx.conversation_id),
-            usage=usage,
+            usage=convert_aggregate_usage_from_pydantic(ctx.usage),
             run_step=ctx.run_step,
             inactive_capabilities=frozenset(ctx.capabilities.keys() - ctx.active_capability_ids),
         )
-    except ValidationError as error:
+    except (ValidationError, ProviderError) as error:
         raise ToolExecutionError('Pydantic AI supplied invalid tool execution context') from error

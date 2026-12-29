@@ -12,7 +12,7 @@ from ovid_core import ToolExecutionError, ToolRetryError
 from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter, wrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai._deferred_tools import StaticApprovalRecorder
 from ovid_core.adapters.pydantic_ai._journal import TranscriptJournalCapability
-from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability
+from ovid_core.adapters.pydantic_ai._usage_tracking import UsageTrackingCapability
 from ovid_core.errors import ToolApprovalRequired
 from ovid_core.mcp import MCPServerConfig, MCPStdioTransportConfig, MCPValues, create_mcp_capability
 from ovid_core.persistence import RunJournal
@@ -184,7 +184,7 @@ def test_journal_capability_runs_inside_usage_tracking_and_outside_other_capabil
         run_id=RunId.new(),
         leading=(),
     )
-    usage = UsageTrackingCapability[None](tracker=None, recorder=RunUsageRecorder(tracker=None))
+    usage = UsageTrackingCapability[None](tracker=None)
     other = AbstractCapability[None]()
 
     combined = CombinedCapability[None]([other, journal, StaticApprovalRecorder[None](), usage])

@@ -22,7 +22,7 @@ from starlette.responses import StreamingResponse
 
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
 from ovid_core.adapters.pydantic_ai._agent_runtime import PydanticAIAgentRuntime, _raise_as
-from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability, build_usage_limits
+from ovid_core.adapters.pydantic_ai._usage_tracking import UsageTrackingCapability, build_usage_limits
 from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic, convert_messages_to_pydantic
 from ovid_core.adapters.pydantic_ai.results import (
     RunTranscript,
@@ -72,7 +72,7 @@ class PydanticAIAGUIRun[Deps, Output]:
             manage_system_prompt='server',
         )
         self._messages = tuple(convert_message_from_pydantic(message) for message in self._adapter.messages)
-        self._recorder = RunUsageRecorder(tracker=None)
+        self._tracking = UsageTrackingCapability[Deps](tracker=None)
         self._partial: PartialRunResult | None = None
         self._redactor = agent.redactor
 
@@ -89,7 +89,6 @@ class PydanticAIAGUIRun[Deps, Output]:
         messages: tuple[AgentMessage, ...],
         conversation_id: ConversationId,
     ) -> AsyncIterator[NativeEvent]:
-        capability = UsageTrackingCapability(tracker=None, recorder=self._recorder)
         run_id = RunId.new()
         events = self._adapter.run_stream_native(
             message_history=convert_messages_to_pydantic(messages),
@@ -97,7 +96,7 @@ class PydanticAIAGUIRun[Deps, Output]:
             run_id=str(run_id),
             deps=deps,
             usage_limits=build_usage_limits(self._runtime.policy),
-            capabilities=(capability,),
+            capabilities=(self._tracking,),
         )
 
         deferred = False
@@ -113,7 +112,7 @@ class PydanticAIAGUIRun[Deps, Output]:
                     error=normalized,
                     run_id=run_id,
                     conversation_id=conversation_id,
-                    usage=self._recorder.usage,
+                    usage=self._tracking.usage,
                     transcript=RunTranscript(),
                 )
                 _raise_as(error, normalized)
@@ -137,7 +136,7 @@ class PydanticAIAGUIRun[Deps, Output]:
     ) -> None:
         try:
             normalized = convert_result_from_pydantic(result)
-            await self._recorder.record(normalized.usage)
+            await self._tracking.record(normalized.usage)
             normalized = normalized.model_copy(update={'messages': (*self._messages, *normalized.messages)})
             await on_complete(normalized)
         except asyncio.CancelledError:

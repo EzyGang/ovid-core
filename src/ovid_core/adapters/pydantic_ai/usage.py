@@ -3,18 +3,7 @@ from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 from pydantic_ai.usage import RunUsage as PydanticRunUsage
 
 from ovid_core.errors import ProviderError
-from ovid_core.usage.models import RequestUsage, Usage
-
-
-_TOKEN_FIELDS = (
-    'input_tokens',
-    'output_tokens',
-    'cache_read_tokens',
-    'cache_write_tokens',
-    'input_audio_tokens',
-    'output_audio_tokens',
-    'cache_audio_read_tokens',
-)
+from ovid_core.usage.models import TOKEN_FIELDS, RequestUsage, Usage
 
 
 def convert_request_usage_from_pydantic(
@@ -24,7 +13,7 @@ def convert_request_usage_from_pydantic(
     model_name: str | None,
 ) -> RequestUsage:
     details = {key: item for key, item in value.details.items() if item is not None}
-    payload = {field: getattr(value, field) for field in _TOKEN_FIELDS}
+    payload = {field: getattr(value, field) for field in TOKEN_FIELDS}
     payload['provider_details'] = {provider_namespace: details} if details else {}
     payload['model_name'] = model_name
 
@@ -51,7 +40,7 @@ def convert_aggregate_usage_from_pydantic(value: PydanticRunUsage) -> Usage:
             {
                 'request_count': value.requests,
                 'tool_calls': value.tool_calls,
-                **{field: getattr(value, field) for field in _TOKEN_FIELDS},
+                **{field: getattr(value, field) for field in TOKEN_FIELDS},
             }
         )
     except ValidationError as error:

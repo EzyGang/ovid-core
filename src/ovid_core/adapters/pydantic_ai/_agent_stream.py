@@ -77,7 +77,7 @@ class PydanticAIStream[Output](AgentStream[Output]):
             error=error,
             run_id=self._run.run_id,
             conversation_id=self._run.conversation_id,
-            usage=self._run.recorder.usage,
+            usage=self._run.tracking.usage,
             transcript=self._run.transcript,
         )
 

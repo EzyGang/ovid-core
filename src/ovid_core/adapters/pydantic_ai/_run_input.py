@@ -18,7 +18,7 @@ from ovid_core.adapters.pydantic_ai._deferred_tools import (
 from ovid_core.adapters.pydantic_ai._interrupted_replay import InterruptedRunReplay
 from ovid_core.adapters.pydantic_ai._journal import TranscriptJournalCapability
 from ovid_core.adapters.pydantic_ai._steering import SteeringCapability
-from ovid_core.adapters.pydantic_ai._usage_tracking import RunUsageRecorder, UsageTrackingCapability
+from ovid_core.adapters.pydantic_ai._usage_tracking import UsageTrackingCapability
 from ovid_core.adapters.pydantic_ai._user_content import convert_user_content_to_pydantic
 from ovid_core.adapters.pydantic_ai.messages import convert_messages_to_pydantic
 from ovid_core.adapters.pydantic_ai.results import RunTranscript, convert_result_from_pydantic
@@ -39,7 +39,7 @@ class RunInput[Deps]:
     results: DeferredToolResults | None
     run_id: RunId
     conversation_id: ConversationId
-    recorder: RunUsageRecorder
+    tracking: UsageTrackingCapability[Deps]
     approvals: StaticApprovalRecorder[Deps]
     steering: SteeringCapability[Deps]
     capabilities: tuple[AbstractCapability[Deps], ...]
@@ -54,7 +54,7 @@ class RunInput[Deps]:
         run_id, conversation_id = _resolve_identities(messages, options['run_id'], options['conversation_id'])
         replay = InterruptedRunReplay[Deps](messages) if isinstance(resume, InterruptedRunResume) else None
         history, transcript = _build_transcript(options, replay, run_id, conversation_id)
-        recorder = RunUsageRecorder(tracker=options['usage_tracker'])
+        tracking = UsageTrackingCapability[Deps](tracker=options['usage_tracker'])
         approvals = StaticApprovalRecorder[Deps]()
         steering = SteeringCapability[Deps](options['pending'])
         journal = options['journal']
@@ -63,7 +63,6 @@ class RunInput[Deps]:
             if journal is None
             else (TranscriptJournalCapability[Deps](journal=journal, run_id=run_id, leading=transcript.leading),)
         )
-        usage = UsageTrackingCapability[Deps](tracker=options['usage_tracker'], recorder=recorder)
 
         return cls(
             prompt=prompt if prompt is None or isinstance(prompt, str) else convert_user_content_to_pydantic(prompt),
@@ -73,10 +72,10 @@ class RunInput[Deps]:
             else None,
             run_id=run_id,
             conversation_id=conversation_id,
-            recorder=recorder,
+            tracking=tracking,
             approvals=approvals,
             steering=steering,
-            capabilities=(usage, approvals, steering, *journaling, *(() if replay is None else (replay,))),
+            capabilities=(tracking, approvals, steering, *journaling, *(() if replay is None else (replay,))),
             transcript=transcript,
         )
 

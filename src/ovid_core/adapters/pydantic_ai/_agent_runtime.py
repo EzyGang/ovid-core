@@ -66,7 +66,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                         capabilities=run.capabilities,
                     )
                 normalized = run.convert_result(result, redactor=self._redactor)
-                await run.recorder.record(normalized.usage)
+                await run.tracking.record(normalized.usage)
             except Exception as error:
                 _raise_normalized(error)
 
@@ -120,7 +120,7 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
         if stream is None or not stream.complete:
             return
 
-        await run.recorder.record(stream.result.usage)
+        await run.tracking.record(stream.result.usage)
 
 
 @contextmanager
