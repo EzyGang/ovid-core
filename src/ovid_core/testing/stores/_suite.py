@@ -4,8 +4,6 @@ from contextlib import asynccontextmanager, contextmanager
 from typing import ClassVar
 from unittest import SkipTest
 
-from ovid_core.persistence import ConversationStore
-
 
 class StoreSuite[Store](ABC):
     """The cases of one store contract, as async `test_*` methods without a dependency on a test runner.
@@ -37,7 +35,7 @@ class StoreSuite[Store](ABC):
             raise SkipTest(f'{type(self).__name__} sets durable = False: the store loses its data when it closes')
 
 
-def require_protocol[Protocol](store: ConversationStore, protocol: type[Protocol], *, missing: str) -> Protocol:
+def require_protocol[Store, Protocol](store: Store, protocol: type[Protocol], *, missing: str) -> Protocol:
     if isinstance(store, protocol):
         return store
 

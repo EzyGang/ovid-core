@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pydantic import Field
 
@@ -28,6 +28,14 @@ class TokenStore[Tokens: BaseModel](Protocol):
     async def compare_and_swap(self, expected_revision: int, tokens: Tokens) -> bool: ...
 
 
+@runtime_checkable
+class ConditionalDeleteTokenStore[Tokens: BaseModel](TokenStore[Tokens], Protocol):
+    """A store that can delete one revision. Without it, a login that the provider ended stays in the store."""
+
+    @abstractmethod
+    async def compare_and_delete(self, expected_revision: int) -> bool: ...
+
+
 class MemoryTokenStore[Tokens: BaseModel]:
     def __init__(self) -> None:
         self._tokens: Tokens | None = None
@@ -52,4 +60,10 @@ class MemoryTokenStore[Tokens: BaseModel]:
             return False
         self._tokens = tokens
         self._revision += 1
+        return True
+
+    async def compare_and_delete(self, expected_revision: int) -> bool:
+        if self._revision != expected_revision:
+            return False
+        await self.delete()
         return True

@@ -99,6 +99,18 @@ Every committed `save()` or `delete()` advances the revision, including deletion
 A conflict returns `False` without changing stored state.
 Custom stores must enforce these guarantees across all writers, not only one service instance.
 
+A store can also implement `ConditionalDeleteTokenStore` from `ovid_core.oauth`, which adds one method:
+
+```python
+async def compare_and_delete(self, expected_revision: int) -> bool: ...
+```
+
+It deletes the tokens and advances the revision only when `expected_revision` matches.
+A conflict returns `False` without changing stored state.
+The service uses it to delete a login that the provider ended, so it never deletes the newer login of another process.
+Without this method, the ended login stays in the store and its provider has the `rejected` state.
+The memory store and the keyring store implement it.
+
 The memory store updates state atomically within the event loop.
 The keyring store holds a process-shared lock for the same service and account during every read or mutation.
 It stores revision and tokens in one record and retains a token-free record after deletion.
@@ -188,6 +200,8 @@ Applications do not need to handle tokens during normal use.
 - keeps an unexpired access token after a failed refresh and waits 10 seconds before the next refresh attempt
 - saves rotating tokens only if their original revision remains current
 - discards obsolete refresh results and honors replacement or deletion
+- finishes a started refresh and saves its tokens before a cancellation returns, because a provider can accept a refresh token only once
+- stops a refresh after 30 seconds, so a login server that does not answer cannot hold a cancellation for a longer time
 - retries one request after a `401`
 - deletes stored tokens through `logout()`
 

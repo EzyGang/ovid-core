@@ -113,7 +113,12 @@ These rules apply to a refresh:
 - Concurrent requests in one service cause one refresh.
 - The service saves the new tokens with compare-and-swap. When another writer saved first, the service uses the stored tokens and does not refresh again.
 - An `invalid_scope` answer causes one more refresh without `scope`.
-- An `invalid_grant` answer ends the login, except when the description is `account_on_hold`. The service deletes the stored tokens, so the provider state becomes `disconnected`. It raises `ClaudeAuthError` with the text "The Claude subscription login ended. Log in again."
+- A cancelled request finishes a started refresh and saves its tokens before the cancellation returns. A refresh ends after 30 seconds at the latest.
+- An `invalid_grant` answer ends the login, except when the description is `account_on_hold`.
+  Another process can have used the refresh token first, so the service waits up to 5 seconds for a newer revision in the store and uses its tokens.
+  Without a newer revision, the service deletes the refused revision, so the provider state becomes `disconnected`.
+  A store without [`compare_and_delete`](codex.md#custom-storage) keeps the tokens, and the provider state becomes `rejected`.
+  The service raises `ClaudeAuthError` with the text "The Claude subscription login ended. Log in again."
 - Other failures keep the stored tokens.
   When the access token has not expired, the service returns it and does not try a new refresh for 10 seconds.
   When the access token has expired, or the request asks for a forced refresh, the service raises `ClaudeAuthError`.
@@ -125,7 +130,8 @@ A Claude login ends about 30 days after the interactive login, and a refresh doe
 
 ## Storage
 
-A custom store implements `ClaudeTokenStore`, with the same methods and revision rules as `CodexTokenStore`:
+A custom store implements `ClaudeTokenStore`, with the same methods and revision rules as `CodexTokenStore`.
+It can also implement [`compare_and_delete`](codex.md#custom-storage):
 
 ```python
 class ClaudeTokenStore(Protocol):
