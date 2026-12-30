@@ -37,12 +37,21 @@ async def _load_stored_resume(
         raise _DeferredToolsUnavailableError
 
     record = await store.load_deferred_requests(conversation_id)
-    pending = {call.tool_call_id for call in find_pending_tool_calls(messages)}
-    calls = tuple(call for call in record.calls if call.tool_call_id in pending) if record is not None else ()
-    if not calls or len(calls) != len(pending):
+    requests = None if record is None else _select_open_requests(record, messages)
+    if requests is None:
         raise DeferredToolAnswerError('The conversation has no stored pending tool calls to answer')
 
-    return DeferredToolRequests(calls=calls).resume(request.answers)
+    return requests.resume(request.answers)
+
+
+def _select_open_requests(
+    record: DeferredToolRequests, messages: tuple[AgentMessage, ...]
+) -> DeferredToolRequests | None:
+    """Return the stored calls that have no result yet. A pending call without a record makes an answer impossible."""
+    pending = {call.tool_call_id for call in find_pending_tool_calls(messages)}
+    calls = tuple(call for call in record.calls if call.tool_call_id in pending)
+
+    return DeferredToolRequests(calls=calls) if calls and len(calls) == len(pending) else None
 
 
 def _build_stopped_partial(

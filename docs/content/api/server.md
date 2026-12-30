@@ -652,7 +652,7 @@ rename_command = register_command(
 
 ### Command sets
 
-Core has builders for three sets of commands. Pass their results to `commands`:
+Core has builders for four sets of commands. Pass their results to `commands`:
 
 ```python
 server = create_stdio_server(
@@ -660,6 +660,7 @@ server = create_stdio_server(
     authorize=allow_parent_process,
     commands=(
         *build_authentication_commands(service),
+        *build_deferred_commands(store),
         *build_task_commands(background, redactor),
         *build_mcp_commands(
             load_servers=load_servers, token_stores=token_stores, credential_resolver=EnvironmentCredentialResolver()
@@ -683,6 +684,16 @@ It cannot decide about one provider or one MCP server, so use the command sets o
 | `auth-submit` | `session_id`, `value` | `AuthenticationSessionUpdate` |
 | `auth-cancel` | `session_id` | `status: AuthenticationStatus` |
 | `auth-disconnect` | `provider` | `status: AuthenticationStatus` |
+
+`build_deferred_commands(store)` takes a [`DeferredToolRequestStore`](persistence.md):
+
+| Command ID | Arguments | Result |
+| --- | --- | --- |
+| `deferred-calls-list` | `conversation_id` | `requests`, with the value of `requests` in the result of the paused run, or `null` when no call waits |
+
+A client uses it after a restart, or after a branch or a fork, to show the open calls again.
+It then sends a run request with `answers`.
+`load_open_requests(store, conversation_id)` gives the same calls to an application in process.
 
 `build_task_commands(background, redactor)` takes the [`BackgroundChildRuns`](child_runs.md#service) of the application, or `None` for a server without background tasks:
 
