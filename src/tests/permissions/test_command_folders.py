@@ -15,6 +15,7 @@ from tests.support.permission_consumer import run_command
         ('cd .. && make', ('.', '..'), None),
         ('cd $X && make', ('.', None), None),
         ('cd C:/other && rm build', ('.', 'C:/other'), None),
+        ('cd C:other && rm build', ('.', 'C:other'), None),
         ('cd docs && rm build', ('.', 'docs'), 'allow'),
         ('cd .. && rm build', ('.', '..'), None),
         # A reader that gives no folder shows only that the text changes it.
