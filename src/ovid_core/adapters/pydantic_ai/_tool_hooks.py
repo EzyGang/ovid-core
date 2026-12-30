@@ -187,7 +187,7 @@ class _HookedCall[Deps]:
             try:
                 decision = await hook.handle_before_tool(hooked.context, hooked.call)
             except Exception as error:
-                raise _build_hook_denial(hook) from error
+                raise self._build_hook_denial(hook, error) from error
             if isinstance(decision, Deny):
                 raise SkipToolExecution(ToolDenied(decision.message))
             if isinstance(decision, RequireApproval) and not self.context.approved:
@@ -212,7 +212,7 @@ class _HookedCall[Deps]:
             try:
                 await hook.handle_tool_start(self.context, self.call)
             except Exception as error:
-                raise _build_hook_denial(hook) from error
+                raise self._build_hook_denial(hook, error) from error
 
     async def run_after_hooks[Result](self, value: Result) -> Result | ToolReturn[Any]:
         """Give each `handle_after_tool` the current result. A rewrite replaces the whole result."""
@@ -255,6 +255,10 @@ class _HookedCall[Deps]:
 
         return ToolExecutionError(message) if self.retries.tool_failures == 'raise' else ToolFailed(message)
 
+    def _build_hook_denial(self, hook: BaseToolHook[Deps], error: Exception) -> SkipToolExecution:
+        """Build the denial with the text of a `ToolExecutionError`, because a hook writes that text for the model."""
+        message = f'Tool call denied: hook {type(hook).__name__} failed.'
+        if isinstance(error, ToolExecutionError):
+            message = f'{message} {self.context.redactor.redact(str(error))}'[: self.retries.error_max_chars]
 
-def _build_hook_denial(hook: BaseToolHook[Any]) -> SkipToolExecution:
-    return SkipToolExecution(ToolDenied(f'Tool call denied: hook {type(hook).__name__} failed.'))
+        return SkipToolExecution(ToolDenied(message))
