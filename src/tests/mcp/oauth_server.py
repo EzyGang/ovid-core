@@ -3,7 +3,7 @@ import base64
 import hashlib
 import secrets
 import socket
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
@@ -35,6 +35,9 @@ class FakeOAuthServer:
     access_tokens: set[str] = field(default_factory=set)
     refresh_tokens: set[str] = field(default_factory=set)
     grants: list[str] = field(default_factory=list)
+    token_requested: asyncio.Event = field(default_factory=asyncio.Event)
+    can_answer_token: asyncio.Event = field(default_factory=asyncio.Event)
+    before_refusal: Callable[[], Awaitable[None]] | None = None
 
     @property
     def issuer(self) -> str:
@@ -105,8 +108,15 @@ class FakeOAuthServer:
             assert base64.urlsafe_b64encode(verifier).decode().rstrip('=') == grant['challenge']
             assert form['redirect_uri'] == grant['redirect_uri']
         elif self.refuse_refresh or form['refresh_token'] not in self.refresh_tokens:
+            if self.before_refusal is not None:
+                await self.before_refusal()
             return JSONResponse({'error': 'invalid_grant'}, status_code=400)
-        return JSONResponse(self._issue_tokens())
+        else:
+            self.refresh_tokens.remove(str(form['refresh_token']))
+        answer = JSONResponse(self._issue_tokens())
+        self.token_requested.set()
+        await self.can_answer_token.wait()
+        return answer
 
     def _issue_tokens(self) -> dict[str, str | int]:
         access, refresh = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
@@ -180,6 +190,7 @@ async def serve_fake_oauth_server() -> AsyncGenerator[FakeOAuthServer]:
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))
     fake = FakeOAuthServer(base_url=f'http://127.0.0.1:{sock.getsockname()[1]}')
+    fake.can_answer_token.set()
     routes = [
         Route('/.well-known/oauth-protected-resource/mcp', fake.protected_resource),
         Route('/.well-known/oauth-authorization-server', fake.metadata),
@@ -195,5 +206,6 @@ async def serve_fake_oauth_server() -> AsyncGenerator[FakeOAuthServer]:
     try:
         yield fake
     finally:
+        fake.can_answer_token.set()
         server.should_exit = True
         await task

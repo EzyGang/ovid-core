@@ -1637,6 +1637,8 @@ A connection never opens a browser:
 
 - It sends the stored access token.
 - It refreshes the token after expiry or after a `401` answer.
+- It finishes a started refresh and saves the token also when the run is cancelled. A refresh ends after 30 seconds at the latest.
+- After a `401` answer, it reads the store again and uses a token that another process saved.
 - When it cannot refresh, it raises `MCPSignInRequiredError`. The message names the server ID and the `/mcp login <id>` step.
 
 A server that needs sign-in does not stop a run. The run starts without the tools of that server.
