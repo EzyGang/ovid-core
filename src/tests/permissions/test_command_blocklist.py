@@ -19,6 +19,7 @@ def read(text: str) -> CommandReading:
     (
         ('ls && rm /', 'no-root (removes the root)'),
         ('GIT  Push origin --force', '`git  push*--force` (deny pattern)'),
+        ('/usr/bin/git -C lib push --force', '`git  push*--force` (deny pattern)'),
         ('git push --force origin', None),
         ('ls', None),
         ('aba', None),
@@ -52,6 +53,7 @@ def test_a_text_that_nobody_can_read_is_blocked_without_an_entry() -> None:
         ('rm x', False),
         ('git $X', True),
         ('git status $X', False),
+        ('/usr/bin/git -C lib $X', True),
         ('git push', True),
         ('make $X', True),
         ('make all', False),

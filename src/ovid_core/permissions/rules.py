@@ -7,13 +7,14 @@ from typing import ClassVar, Literal
 from pydantic import Field
 
 from ovid_core.models import BaseModel
+from ovid_core.permissions._commands import list_spelled_parts, list_spellings
 from ovid_core.permissions._globs import can_globs_overlap, is_glob_match, split_command_glob
 from ovid_core.permissions._paths import fold_path_text, is_workspace_path, resolve_rule_path
 from ovid_core.permissions._patterns import RulePath, build_folder_scope
 from ovid_core.permissions.blocklist import CommandBlocklist
 from ovid_core.permissions.grants import Grants, is_path_granted
 from ovid_core.tools.access import CallAccess, CommandAccess, PathAccess
-from ovid_core.tools.commands import CertainCommand
+from ovid_core.tools.commands import CertainCommand, PossibleCommand
 
 
 type Verdict = Literal['allow', 'ask', 'deny']
@@ -107,7 +108,7 @@ class PermissionRules:
             if (path is None or (scope is not None and path.matches(scope))) and not _is_file_permission(rule)
         ]
         # The deny and ask rules also see the whole command and each payload, the same as the command blocklist.
-        found = [_find_rule(patterns, item.texts) for item in command.reading.possible or ()]
+        found = [_find_rule(patterns, item) for item in command.reading.possible or ()]
         # A grant applies only in the workspace that stored it, so it never allows a command outside of it.
         granted = grants if is_workspace_path(folder) else frozenset()
         certain = command.reading.certain
@@ -121,12 +122,13 @@ class PermissionRules:
             return True
         if self._blocklist is not None and self._blocklist.can_block(command):
             return False
+        spellings = list_spelled_parts(command)
         for segments, rule in patterns:
             if rule.verdict == 'allow':
                 if is_glob_match(segments, command.text):
                     return True
             # A deny or ask rule before the allow rule wins when some value of an expansion matches it.
-            elif can_globs_overlap(segments, [_fold(rule, part) for part in command.known_parts]):
+            elif any(can_globs_overlap(segments, [_fold(rule, part) for part in parts]) for parts in spellings):
                 return False
         return False
 
@@ -161,10 +163,14 @@ def _is_file_permission(rule: PermissionRule) -> bool:
     return rule.verdict == 'allow' and rule.path is not None and rule.tool is None and rule.match is None
 
 
-def _find_rule(patterns: _CommandPatterns, texts: Sequence[str]) -> PermissionRule | None:
-    return next(
-        (rule for segments, rule in patterns if any(is_glob_match(segments, _fold(rule, text)) for text in texts)), None
-    )
+def _find_rule(patterns: _CommandPatterns, command: PossibleCommand) -> PermissionRule | None:
+    spellings = list_spellings(command)
+    for segments, rule in patterns:
+        # An allow rule covers only the written form, because another program can have the same name.
+        texts = command.texts if rule.verdict == 'allow' else spellings
+        if any(is_glob_match(segments, _fold(rule, text)) for text in texts):
+            return rule
+    return None
 
 
 def _fold(rule: PermissionRule, text: str) -> str:

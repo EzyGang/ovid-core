@@ -2,6 +2,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from ovid_core.permissions._commands import list_spelled_parts, list_spellings
 from ovid_core.permissions._globs import can_globs_overlap, is_glob_match, split_command_glob
 from ovid_core.tools.commands import CertainCommand, CommandReading, PossibleCommand, ShellWord
 
@@ -42,9 +43,10 @@ class CommandBlocklist:
         for name, entry in self.entries.items():
             if any(map(entry.matches, reading.possible)):
                 return self._format_denial(name, entry.description)
+        texts = [text.lower() for item in reading.possible for text in list_spellings(item)] if self.patterns else []
         for pattern in self.patterns:
             segments = split_command_glob(pattern.lower())
-            if any(is_glob_match(segments, text.lower()) for item in reading.possible for text in item.texts):
+            if any(is_glob_match(segments, text) for text in texts):
                 return self._format_denial(f'`{pattern}`', 'deny pattern')
         return None
 
@@ -55,9 +57,11 @@ class CommandBlocklist:
             program=command.program,
             arguments=tuple(value for word in command.words[1:] for value in self._list_values(word)),
         )
-        possible = [part.lower() for part in command.known_parts]
+        possible = [[part.lower() for part in parts] for parts in list_spelled_parts(command)]
         return any(entry.matches(item) for entry in self.entries.values()) or any(
-            can_globs_overlap(split_command_glob(pattern.lower()), possible) for pattern in self.patterns
+            can_globs_overlap(split_command_glob(pattern.lower()), parts)
+            for pattern in self.patterns
+            for parts in possible
         )
 
     def _format_denial(self, entry: str, description: str) -> str:

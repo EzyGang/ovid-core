@@ -71,6 +71,36 @@ def test_the_first_rule_that_matches_decides_each_command(
 
 
 @pytest.mark.parametrize(
+    ('text', 'verdict'),
+    (
+        ('/bin/rm x', 'deny'),
+        ('rm.exe x', 'deny'),
+        ("'C:\\Tools\\RM.EXE' x", 'deny'),
+        ('git -C . push', 'deny'),
+        ('git -c user.name=x --no-pager --git-dir=.git --work-tree . push -f', 'deny'),
+        ('/usr/bin/git push', 'deny'),
+        ('/usr/bin/git $X', None),
+        ('git -C lib $X', None),
+        ('git -C lib log $X', 'allow'),
+        ('git -C push log', 'allow'),
+        ('git -C', 'allow'),
+        ('tool -C . push', 'allow'),
+        ('./ls x', None),
+    ),
+)
+def test_a_deny_rule_sees_each_spelling_of_a_program_and_an_allow_rule_only_the_written_one(
+    tmp_path: Path, text: str, verdict: Verdict | None
+) -> None:
+    rules = (
+        PermissionRule(match='rm *', verdict='deny'),
+        PermissionRule(match='git push*', verdict='deny'),
+        *(PermissionRule(match=match, verdict='allow') for match in ('git *', '/usr/bin/git *', 'tool *', 'ls *')),
+    )
+
+    assert decide(tmp_path, rules, 'bash', run_command(text)) == verdict
+
+
+@pytest.mark.parametrize(
     ('rule', 'expected'),
     (
         (PermissionRule(path='docs/**', verdict='allow'), None),

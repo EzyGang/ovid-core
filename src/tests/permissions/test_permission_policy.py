@@ -111,7 +111,7 @@ def test_the_blocklist_and_a_deny_rule_deny_in_each_mode_and_after_an_approval(
     policy = PermissionPolicy(workspace=tmp_path, mode=mode, rules=rules, blocklist=BLOCKLIST)
     requests = (
         build_request(run_command('ls && halt'), is_approved=True),
-        build_request(run_command('git push origin'), is_approved=True),
+        build_request(run_command('/usr/bin/git -C lib push origin'), is_approved=True),
         build_request(UNKNOWN, tool='closed', source='mcp', capability_id='demo', is_approved=True),
     )
 
