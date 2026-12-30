@@ -1,8 +1,6 @@
-import json
 from typing import Any, cast
 
 from pydantic_ai.capabilities import AbstractCapability, ImageGeneration, Thinking, ToolSearch, XSearch
-from pydantic_core import to_jsonable_python
 
 from ovid_core.adapters.pydantic_ai._code_mode import CodeModeAdapter
 from ovid_core.adapters.pydantic_ai._deferred_tools import adapt_deferred_answer_capability
@@ -11,6 +9,7 @@ from ovid_core.adapters.pydantic_ai.capabilities import _unwrap_pydantic_ai_capa
 from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.mcp import adapt_mcp_capability
+from ovid_core.adapters.pydantic_ai.messages import convert_message_from_pydantic
 from ovid_core.adapters.pydantic_ai.output_limits import ToolOutputLimitsAdapter
 from ovid_core.adapters.pydantic_ai.pruning import ContextPruningAdapter
 from ovid_core.adapters.pydantic_ai.skills import adapt_skills_capability
@@ -34,6 +33,7 @@ from ovid_core.capabilities.integrations import (
 from ovid_core.capabilities.output_limits import ToolOutputLimitsCapability
 from ovid_core.compaction.capability import CompactionCapability
 from ovid_core.compaction.pruning import ContextPruningCapability
+from ovid_core.compaction.summarizing import estimate_context_tokens
 from ovid_core.errors import AgentConstructionError
 from ovid_core.mcp.capability import MCPServerCapability
 from ovid_core.redaction import SecretRedactor
@@ -128,8 +128,7 @@ def _build_openai_compaction(config: OpenAICompactionCapabilityConfig) -> Abstra
         message_count_threshold=config.message_count_threshold,
         trigger=(
             lambda messages: (
-                len(json.dumps(to_jsonable_python(messages), ensure_ascii=False, separators=(',', ':')).encode()) // 4
-                > estimated_threshold
+                estimate_context_tokens(tuple(map(convert_message_from_pydantic, messages))) > estimated_threshold
             )
         )
         if estimated_threshold is not None
