@@ -11,6 +11,9 @@ from ovid_core.errors import AuthenticationError
 from ovid_core.oauth.errors import OAuthErrors
 
 
+_CANCELLED_ANSWER = (503, 'Login cancelled. Return to the application.')
+
+
 @dataclass(frozen=True, slots=True)
 class CodeSubmission:
     code: str
@@ -19,6 +22,8 @@ class CodeSubmission:
     iss: str | None = None
 
     def finish(self, *, success: bool) -> None:
+        if self.response.done():
+            return
 
         status = 200 if success else 500
         message = (
@@ -32,6 +37,7 @@ class CodeSubmissions:
         self._errors = errors
         self._submissions: asyncio.Queue[CodeSubmission | AuthenticationError] = asyncio.Queue()
         self._pending: set[asyncio.Future[tuple[int, str]]] = set()
+        self._closed = False
 
     async def wait_for_submission(self) -> CodeSubmission:
         result = await self._submissions.get()
@@ -45,6 +51,9 @@ class CodeSubmissions:
         self._submissions.put_nowait(error)
 
     async def submit(self, code: str, *, state: str | None = None, iss: str | None = None) -> tuple[int, str]:
+        if self._closed:
+            return _CANCELLED_ANSWER
+
         response = asyncio.get_running_loop().create_future()
         self._pending.add(response)
         self._submissions.put_nowait(CodeSubmission(code=code, response=response, state=state, iss=iss))
@@ -54,9 +63,10 @@ class CodeSubmissions:
             self._pending.discard(response)
 
     async def close(self) -> None:
+        self._closed = True
         for response in self._pending:
             if not response.done():
-                response.set_result((503, 'Login cancelled. Return to the application.'))
+                response.set_result(_CANCELLED_ANSWER)
         self.fail(self._errors('login was cancelled'))
 
 
@@ -73,6 +83,7 @@ class LoopbackCallbackServer(CodeSubmissions):
         self._server = server
         self._reject_state_mismatch = reject_state_mismatch
         self._state: str | None = None
+        self._reading: set[asyncio.Task[None]] = set()
         self.redirect_uri = redirect_uri
 
     @classmethod
@@ -108,19 +119,33 @@ class LoopbackCallbackServer(CodeSubmissions):
         return await self._process_target(parse_redirect_url(url, redirect_uri=self.redirect_uri, errors=self._errors))
 
     async def close(self) -> None:
-
         self._server.close()
-        await self._server.wait_closed()
         await super().close()
+        for task in self._reading:
+            task.cancel()
+        # This waits for each open connection, so each of them must have an answer or a cancelled reader before.
+        await self._server.wait_closed()
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if self._closed:
+            writer.close()
+            return
+
         try:
-            target = await _read_request_target(reader)
+            target = await self._read_target(reader)
             status, message = await self._process_target(target)
         except ValueError:
             status, message = 400, 'Invalid login callback.'
 
         await _write_response(writer, status=status, message=message)
+
+    async def _read_target(self, reader: asyncio.StreamReader) -> str:
+        task = cast(asyncio.Task[None], asyncio.current_task())
+        self._reading.add(task)
+        try:
+            return await _read_request_target(reader)
+        finally:
+            self._reading.discard(task)
 
     async def _process_target(self, target: str) -> tuple[int, str]:
         parsed = urlsplit(target)

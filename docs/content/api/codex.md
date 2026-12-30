@@ -131,6 +131,7 @@ The application decides how to display or open `authorization_url`.
 - cancellation
 
 Use `await login.cancel()` when the user abandons login.
+It answers an open browser request, and it does not wait for a browser that sends no complete request.
 
 The default callback ports are `1455` and `1457`.
 OpenAI must allow each configured callback port.
