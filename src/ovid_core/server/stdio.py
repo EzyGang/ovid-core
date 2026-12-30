@@ -88,8 +88,10 @@ class StdioAgentServer:
                     self._disconnected()
                 if forwarding is not None:
                     forwarding.cancel()
-                async with asyncio.timeout(self._config.shutdown_grace_seconds):
+                deadline = asyncio.get_running_loop().time() + self._config.shutdown_grace_seconds
+                async with asyncio.timeout_at(deadline):
                     await self._runtime.close()
+                await connection.close_commands(deadline)
 
 
 create_stdio_server = StdioAgentServer
