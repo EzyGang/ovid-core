@@ -13,7 +13,7 @@ class RestrictedFolders:
     """Folders where each call that reaches a path in them asks the user, in every approval mode.
 
     A search also asks when its root holds a restricted folder, because it reads into the folder. This also applies to a
-    command that searches or copies a folder with everything in it.
+    command that reads or changes a folder with everything in it.
     A command asks for each path that its text can name. A call that its tool does not describe completely, such as the
     call of an MCP tool, asks for each text in its arguments that names a path in the folder.
     A path that a program or an expansion makes at run time stays hidden, so this check is no security boundary.
