@@ -719,6 +719,8 @@ It cannot decide about one provider or one MCP server, so use the command sets o
 
 The `state` is `connected`, `failed` or `needs_sign_in`.
 The `target` of a server is its command, or its host and port. It contains no argument, path or query.
+`mcp-login-start` and `mcp-logout` report `command_failed` for an unknown `server_id`, and the message names the configured servers.
+`mcp-debug` returns the state `failed` with the same message.
 
 ### Server event hub
 
