@@ -119,7 +119,7 @@ The first step that answers wins:
 1. An entry of the `blocklist` denies the call.
 2. A `deny` rule denies the call.
 3. An approval of the user for exactly this call lets it run.
-4. A restricted folder asks, also when a rule, a grant or the mode allows the call.
+4. A restricted folder asks, also when a rule, a grant or the mode allows the call. A command that nobody can read also asks here when a `deny` rule can cover it.
 5. A question of a hook or of the tool itself, or an `ask` rule, asks.
 6. An `allow` rule or a stored grant lets the call run.
 7. The mode lets the call run.

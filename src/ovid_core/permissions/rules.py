@@ -43,12 +43,13 @@ class PermissionRule(BaseModel):
     path: str | None = Field(default=None, min_length=1)
     verdict: Verdict
 
+    def format_fields(self) -> str:
+        fields = (f'{name} = {json.dumps(value)}' for name, value in self.model_dump(exclude_none=True).items())
+        return f'{{ {", ".join(fields)} }}'
+
     def format_denial(self) -> str:
-        fields = ', '.join(
-            f'{name} = {json.dumps(value)}' for name, value in self.model_dump(exclude_none=True).items()
-        )
         return (
-            f'Call denied by the {self.label} {{ {fields} }}.\n'
+            f'Call denied by the {self.label} {self.format_fields()}.\n'
             'Do not run it again in another form.\n'
             'If the task needs it, ask the user to do it or to change the rule.'
         )
@@ -99,6 +100,17 @@ class PermissionRules:
             if decision is not None:
                 return decision
         return next(iter(found), ('allow', None)) if all(is_allowed for _, is_allowed in checked) else None
+
+    def find_unchecked_denial(self, tool: str, access: CallAccess) -> PermissionRule | None:
+        """Return the first `deny` rule that a command can break because its reader cannot follow the text."""
+        if all(command.reading.possible is not None for command in access.commands):
+            return None
+        rules = (rule for rule in self._rules if rule.tool in (None, tool))
+        first = next(
+            (rule for rule in rules if rule.verdict == 'deny' or (rule.match is None and rule.path is None)), None
+        )
+        # A rule for the whole call before the `deny` rule already decides over each command.
+        return first if first is not None and first.verdict == 'deny' else None
 
     def _check_command(self, rules: _Rules, tool: str, command: CommandAccess, grants: Grants) -> _Checked:
         folders = resolve_command_folders(command, self._workspace)
