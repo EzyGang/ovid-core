@@ -10,7 +10,7 @@ The domain has four parts:
 | `ovid_native.snapshots.models` | `SnapshotStore`, the protocol for a store, and `RunSnapshot`, the record of one snapshot |
 | `ovid_native.snapshots.git` | `GitSnapshotStore`, a store in a separate Git repository, and `DEFAULT_IGNORE_PATTERNS` |
 | `ovid_native.snapshots.hook` | `SnapshotHook`, which takes the snapshots of each run, and `can_change_files` |
-| `ovid_native.snapshots.undo` | `undo_last_turn`, which restores the files of the last turn, `build_undo_command`, which makes a server command of it, and `plan_undo` for an undo of your own |
+| `ovid_native.snapshots.undo` | `undo_last_turn`, which restores the files of the last turn, `build_undo_command`, which makes a server command of it, `plan_undo` and `apply_undo` for an undo of your own, and `plan_redo` for the way back |
 
 Installation does not take snapshots.
 The application creates a store, keeps the records of the snapshots, and adds the hook to an agent definition.
@@ -72,6 +72,9 @@ async def run_and_undo(factory: AgentFactory, definition: AgentDefinition[None, 
 `undo_last_turn(hook, records, conversation_id)` takes the last turn that changed files, and restores these files:
 
 - It changes nothing when one of the files also changed outside the runs of the turn. The result then has these files in `conflicts`.
+- It also takes back what the user changed in these files during a run, because a snapshot cannot tell who changed a file. This is not a conflict.
+- It first keeps the present files as a snapshot. `backup_id` of the result is the ID of this snapshot.
+- It names in `skipped` the changed paths that it left as they are, for example a cloned repository.
 - It removes the records of the turn, so the next call undoes the turn before it.
 - An empty result tells that no turn is left.
 - It raises `AgentRunError` while the `after` snapshot of the last run is not recorded.
@@ -109,6 +112,7 @@ An agent without a server has no session. Call `finish_run(conversation_id, run_
 Only a run with a `before` snapshot gets an `after` snapshot.
 
 A failure of the `before` snapshot denies the tool call, so no change occurs without a snapshot.
+The denial contains the reason.
 A failure of the `after` snapshot raises `SnapshotError` from `finish_run`, and the application decides if it stops the run.
 In a server, the session hook runner logs this failure.
 Without an available store, the runs continue without snapshots.
@@ -138,15 +142,48 @@ The result has these fields:
 
 A run without an `after` snapshot compares with the workspace now.
 A change after such a run is not a conflict, because the store cannot separate the changes of the user from the changes of the run.
+For the same reason, a change of the user during a run is not a conflict.
 
-Pass `snapshot_id` and `paths` to `store.restore()` to do the undo.
-A path that the snapshot does not hold is removed.
+Pass the plan to `apply_undo(store, root=..., plan=...)` to do the undo.
+It restores the files also when the plan has conflicts, so look at `conflicts` first.
+It returns the plan that is done:
+
+- `backup_id` is the snapshot of the workspace directly before the restore.
+- `paths` contains the restored paths. A path that did not exist at the time of the snapshot is removed.
+- `skipped` contains the paths that stay as they are, because the store cannot restore them.
+
+`restore` of the Git store checks all targets before the first change, for example the write access to each folder.
+When a restore fails later, `apply_undo` puts the files back and raises `SnapshotError`.
+
+## Take an undo back
+
+Keep the result of `undo_last_turn` or `apply_undo` in your storage.
+`plan_redo(store, root=..., undone=...)` makes a plan that restores the files from directly before this undo:
+
+```python
+from pathlib import Path
+
+from ovid_native.snapshots.models import SnapshotStore
+from ovid_native.snapshots.undo import UndoPlan, apply_undo, plan_redo
+
+
+async def redo(store: SnapshotStore, root: Path, undone: UndoPlan) -> UndoPlan:
+    plan = await plan_redo(store, root=root, undone=undone)
+    if plan.conflicts:
+        return plan
+    return await apply_undo(store, root=root, plan=plan)
+```
+
+Each file that changed after the undo is a conflict.
+The plan is empty when the undo restored no file.
 
 ## Configure the Git store
 
 `GitSnapshotStore` keeps the snapshots of many workspaces in one bare Git repository below its folder.
 It never writes to the repository of the project.
-Each workspace has its own ref and its own index, so a snapshot reads only the changed files.
+Each workspace has its own ref, and each process has its own index of the workspace, so a snapshot reads only the changed files.
+Several processes can use one store for the same folder at the same time.
+A process that starts takes over the index of an ended process, and removes the other ones.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -158,14 +195,22 @@ Each workspace has its own ref and its own index, so a snapshot reads only the c
 | `ref_prefix` | `refs/snapshots` | The start of the ref names |
 
 The store always excludes its own folder.
-The `.gitignore` files of the workspace apply too, so an undo does not restore ignored files.
-A new pattern does not remove a file that the index of the workspace already holds.
+The ignore rules of the project apply too, so an undo does not restore ignored files:
+
+- The `.gitignore` files of the workspace apply.
+- In a repository, the `.gitignore` files from the top of the repository down to the workspace and the file `.git/info/exclude` also apply.
+- A rule from outside the workspace that ignores the complete workspace does not apply. Otherwise, a snapshot would be empty.
+- `ignore_patterns` are stronger than the rules from outside the workspace, and weaker than the `.gitignore` files in it.
+
+A snapshot keeps its rules. An undo never removes a file that these rules ignored, also when a run changed the rules.
+A new pattern does not remove a file that the snapshots of this process already hold. It applies when the next process starts.
 
 The store uses only a `git` program that is installed outside the workspace, from an absolute entry of the `PATH`.
 `is_available(root)` is `False` when it finds no such program.
 Each other failure raises `SnapshotError` from `ovid_native.snapshots.errors`.
 A cancelled call waits until its Git processes stop.
-Do not start two calls for the same workspace at the same time, because Git locks the index.
+The calls of one store run one after the other.
+Do not use two stores with the same folder in one process at the same time, because they share an index.
 
 ## Isolation from the project
 
@@ -180,14 +225,16 @@ The store does not start a program that the project or the user configures for G
 ## Limits
 
 - A snapshot holds only the current commit ID of a nested repository, not its files. An undo does not change these files.
-- An undo cannot remove a nested repository that the run created. `restore` raises `SnapshotError` for its path.
-- A snapshot fails when the workspace contains a nested repository without a commit.
+- An undo does not remove a nested repository that the run created. `restore` skips its path and returns it.
+- A snapshot skips a file or folder that Git cannot read, for example without read permission, and a nested repository without a commit. An undo does not change it.
+- An undo skips a file whose present content the store cannot hold, for example a file that is ignored now.
 - Git still reads the ignore file and the attributes file of the user, for example `~/.config/git/ignore`. These files cannot start a program.
 - The line ending rules in the `.gitattributes` files of the workspace apply to restored files.
-- The store never deletes old snapshots.
+- The store never deletes old snapshots. `git gc` in the repository of the store keeps them.
 
 ## Write your own store
 
 Implement the `SnapshotStore` protocol to keep the snapshots in another place.
 `SnapshotHook` and `plan_undo` accept each implementation.
+`restore` can return the paths that it did not restore. `None` tells that it restored all of them.
 Raise `SnapshotError` when the store cannot do its work.
