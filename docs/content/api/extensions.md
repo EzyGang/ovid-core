@@ -618,7 +618,9 @@ The adapter fails closed:
 - An exception in `handle_after_tool` or `handle_tool_error` fails the call. The message is `Tool call failed: hook <hook class> failed.`
 - The adapter does not catch `asyncio.CancelledError`.
 
-The messages do not contain the exception text.
+A denial also contains the text of a `ToolExecutionError`, because the hook writes this text for the model.
+The adapter redacts the text and limits its length to `error_max_chars`.
+The messages do not contain the text of another exception.
 After a failed `handle_after_tool`, the original result does not go to the model.
 In the `'raise'` failure mode, a failed `handle_after_tool` or `handle_tool_error` raises `ToolExecutionError` with the message.
 

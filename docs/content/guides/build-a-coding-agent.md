@@ -182,6 +182,7 @@ async def serve(
     model_factory: ModelFactory | None = None,
 ) -> None:
     """Serve the agent for the project in `root` on stdin and stdout."""
+    root = root.resolve()
     async with NativeWorkspaceSession(root=root) as workspace:
         agent = await build_agent(
             AgentFactory(config=config, model_factory=model_factory),
@@ -402,6 +403,7 @@ curl -fo coding_agent/store.py https://raw.githubusercontent.com/EzyGang/ovid-na
 @@
 -    """Serve the agent for the project in `root` on stdin and stdout."""
 +    """Serve the agent for the project in `root` on stdin and stdout. `state` keeps what must survive a restart."""
+     root = root.resolve()
 +    store = SqliteStore(state / 'conversations.db')
      async with NativeWorkspaceSession(root=root) as workspace:
 @@
@@ -489,11 +491,14 @@ The client sends the command when you type `/undo`:
          result = await run(server, AgentRunRequest(prompt=prompt, conversation_id=conversation_id))
 ```
 
-The command changes nothing when you edited one of the files during or after these runs. It then returns these files as `conflicts`.
+The command changes nothing when you edited one of the files after these runs. It then returns these files as `conflicts`.
+A snapshot cannot tell who changed a file during a run, so the undo also takes back your edits from that time.
+Before each undo, the command keeps the present files as the snapshot `backup_id` of its result.
 
 **You decide:**
 
 - What the user can do with a conflict. [`plan_undo`](../native/snapshots.md#plan-an-undo) gives you the parts for another behavior, for example an undo of several turns.
+- How the user takes an undo back. [`plan_redo`](../native/snapshots.md#take-an-undo-back) plans it from the result of the undo.
 - What the model knows about the undo. Its messages still describe the changes, so tell it in the next prompt.
 
 ## 7. Run commands
