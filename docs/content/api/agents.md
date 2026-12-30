@@ -300,11 +300,16 @@ Use these methods for a text that your application shows itself:
 | `redact(text)` | Replaces the values in a text |
 | `redact_json(value)` | Replaces the values in each string and each object key |
 | `redact_cut(text, start=False, end=False)` | Also replaces a part of a value, of 6 or more characters, at an edge that a limit cut |
+| `find_label(text)` | Returns the first label in the text that stands for a value of this redactor, or `None` |
 | `redact_file(path)` | Replaces the values in a UTF-8 file. Only the owner can read the new file. |
 
 `StreamRedactor(redactor)` redacts a text that arrives in pieces.
 `feed(text)` returns the redacted text that is safe to show, and `flush()` returns the held end.
 `redact_message(message, redactor)` from `ovid_core.messages.redaction` returns a copy of an `AgentMessage` for a display.
+
+The model sees the label and not the value, so a text that it writes can contain the label.
+Before a tool of yours writes such a text over a file, use `find_label` to refuse a label that the file does not contain already.
+Otherwise the file loses the value. The file tools of Ovid Native do this check.
 
 Redact a text before you cut it.
 A cut can leave a part of a secret that no search finds.

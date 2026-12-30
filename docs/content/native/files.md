@@ -271,7 +271,8 @@ A new file uses the line endings of the content.
 `write_file` makes missing parent folders when `EditPolicy.create_parent_directories` is `True`, which is the default.
 
 An existing file keeps its permissions.
-An existing text file also keeps its byte order mark and its line endings.
+An existing text file also keeps its byte order mark and the line ending of each line that the content keeps.
+A new line gets the line ending of the line that it replaces, or of its neighbor.
 An existing file without a line break gets the line endings of the content.
 
 `write_file` also overwrites a file that is not UTF-8 text or that is larger than `max_observation_file_bytes`.
@@ -287,7 +288,22 @@ The model-facing `write` tool takes only the `path` and `content` of a `Workspac
 Its result text ends with `Created PATH.` for a new file or `Overwrote the existing file PATH.` for an existing file.
 A script call of `write` returns the [script result of an edit](#edit-from-a-script).
 
+### Secret labels
+
+The [redactor](../api/agents.md#secret-redaction) of the agent shows a label such as `[secret: OPENAI_API_KEY]` to the model in place of a secret value.
+A model that writes the label back to the file would remove the value.
+
+The tools `write` and `edit` refuse a new text with a label of a secret that the redactor knows.
+They raise `WorkspaceWriteError`, and nothing changes. The error names the label, and it tells the model to edit only other lines.
+A label that the file contains already is permitted. A label that belongs to no secret of the redactor is permitted too.
+
+An edit of other lines keeps the bytes of the secret, because each edit uses the file on the disk and not the text of the model.
+Direct calls of `workspace.files` have no redactor, so they do not do this check. An edit tool of an `EditModeProvider` and a shell command do not do it either.
+
 ## Select an edit mode
+
+Each edit mode keeps the line ending of each line that the edit does not change, also in a file with different line endings.
+A changed line gets the line ending of the line that it replaces. An added line gets the line ending of its neighbor.
 
 ### Replace
 
@@ -307,6 +323,7 @@ result = await workspace.files.replace(
 Replace requires one exact match unless `replace_all=True`.
 Policy disables fuzzy recovery by default.
 When enabled, fuzzy recovery requires one candidate at or above the configured threshold.
+A line break at the end of `old_string` ends its last line. It does not add a line to the search.
 The operation must have rendered every intersecting source line.
 Each line must remain unchanged.
 
@@ -608,6 +625,10 @@ Recovery uses the file digests, not the progress lines.
 When the edit ends, it deletes the record and each blob that no other record names.
 An edit that fails in a live process also deletes its record.
 `WorkspacePartialCommitError` then reports the changed and pending paths.
+
+A Hashline remove or move that fails puts the original back at its path, also on a disk without hard links, for example exFAT.
+When another file took the path in the meantime, the original stays in its `.ovid-hashline-*` folder.
+The pending entry of the error then names this place, for example `src/a.py (the file is now src/.ovid-hashline-1/source)`.
 
 Call `recover()` once when the workspace opens, before the first edit.
 It takes the exclusive workspace write lock, thus no live edit can run.

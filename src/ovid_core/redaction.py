@@ -76,6 +76,12 @@ class SecretRedactor:
 
         return text
 
+    def find_label(self, text: str) -> str | None:
+        """Return the first label in the text that stands for a known value. A text with it does not have the value."""
+        places = ((text.find(label), label) for label in set(self._known.labels.values()))
+
+        return min((place for place in places if place[0] >= 0), default=(0, None))[1]
+
     def redact_file(self, path: Path) -> None:
         """Replace a UTF-8 file with its redacted text. The new file is readable only by the owner."""
         stream = StreamRedactor(self)
