@@ -12,7 +12,7 @@ from ovid_core.authentication.models import (
     SubmitAuthenticationRequest,
 )
 from ovid_core.credentials.resolvers import CredentialResolver
-from ovid_core.errors import AuthenticationError, OvidCoreError
+from ovid_core.errors import AgentRunError, OvidCoreError
 from ovid_core.mcp.errors import MCPSignInRequiredError
 from ovid_core.mcp.models import MCPExposure, MCPHTTPTransportConfig, MCPServerConfig
 from ovid_core.mcp.sign_in import MCPSignInService, MCPTokenStoreFactory
@@ -88,7 +88,7 @@ class _MCPServers:
     async def probe_one(self, request: MCPServerRequest) -> MCPServerStatus:
         try:
             server = await self.find(request.server_id)
-        except AuthenticationError as error:
+        except AgentRunError as error:
             summary = MCPServerSummary(
                 id=request.server_id, transport='stdio', target='not configured', exposure='direct', oauth=False
             )
@@ -96,9 +96,13 @@ class _MCPServers:
         return await self._probe(server)
 
     async def find(self, server_id: str) -> MCPServerConfig:
-        server = next((server for server in await self.load() if server.id == server_id), None)
+        servers = await self.load()
+        server = next((server for server in servers if server.id == server_id), None)
         if server is None:
-            raise AuthenticationError('MCP server is not configured')
+            known = ', '.join(server.id for server in servers)
+            configured = f'The configured servers are: {known}' if known else 'No MCP server is configured'
+            # The client gets the text of an `AgentRunError`, and an `AuthenticationError` reads as a failed login.
+            raise AgentRunError(f'MCP server {server_id} is not configured. {configured}.')
         return server
 
     async def _probe(self, server: MCPServerConfig) -> MCPServerStatus:
