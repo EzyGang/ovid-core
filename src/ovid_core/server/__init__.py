@@ -24,6 +24,9 @@ from ovid_core.server.contracts import LifecycleCallback as LifecycleCallback
 from ovid_core.server.contracts import ReadinessCallback as ReadinessCallback
 from ovid_core.server.contracts import RequestContext as RequestContext
 from ovid_core.server.contracts import allow_parent_process as allow_parent_process
+from ovid_core.server.deferred_commands import OpenToolRequests as OpenToolRequests
+from ovid_core.server.deferred_commands import build_deferred_commands as build_deferred_commands
+from ovid_core.server.deferred_commands import load_open_requests as load_open_requests
 from ovid_core.server.event_hub import ApplicationEvent as ApplicationEvent
 from ovid_core.server.event_hub import ServerEventHub as ServerEventHub
 from ovid_core.server.mcp_commands import build_mcp_commands as build_mcp_commands
