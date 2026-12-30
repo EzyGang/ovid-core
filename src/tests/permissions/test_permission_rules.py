@@ -71,6 +71,22 @@ def test_the_first_rule_that_matches_decides_each_command(
 
 
 @pytest.mark.parametrize(
+    ('rule', 'expected'),
+    (
+        (PermissionRule(path='docs/**', verdict='allow'), None),
+        (PermissionRule(tool='bash', path='docs/**', verdict='allow'), 'allow'),
+        (PermissionRule(match='rm *', path='docs/**', verdict='allow'), 'allow'),
+        (PermissionRule(path='docs/**', verdict='ask'), 'ask'),
+        (PermissionRule(path='docs/**', verdict='deny'), 'deny'),
+    ),
+)
+def test_an_allow_rule_for_files_covers_no_command(
+    tmp_path: Path, rule: PermissionRule, expected: Verdict | None
+) -> None:
+    assert decide(tmp_path, (rule,), 'bash', run_command('rm -rf ../src', folder='docs')) == expected
+
+
+@pytest.mark.parametrize(
     ('tool', 'access', 'verdict'),
     (
         ('edit', write_files('docs/a.md', 'src/lib/a.rs'), 'allow'),

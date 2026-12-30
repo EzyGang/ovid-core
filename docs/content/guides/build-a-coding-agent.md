@@ -725,6 +725,7 @@ A `PermissionPolicy` replaces this with a mode, rules and restricted folders:
 
 The policy is a part of the shared definition, so it also applies to the second agent.
 `rule_names` gives `shell_start` the rules of `shell`. Without it, the rule against `git push` does not cover a background command.
+The rule for `docs/**` covers the file tools. A command in that folder still asks, because it can also change files in other places.
 
 ```diff title="coding_agent/server.py"
  from ovid_core.config import OvidConfig

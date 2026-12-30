@@ -153,6 +153,7 @@ A tool with `ToolApproval(required=True)` asks when neither a rule nor the mode 
 - A call with several commands or paths needs an `allow` for each of them.
 - A `deny` or `ask` rule ignores letter case. An `allow` rule keeps it.
 - A `deny` or `ask` rule also sees the command behind `sudo` or in `bash -c`. An `allow` rule covers only a command whose program is certain.
+- An `allow` rule with only a `path` covers files and no command. A command in that folder can also change files in other places. Add `tool` or `match` to allow the commands in a folder.
 - A search asks when a file of a `deny` or `ask` rule can be in its folder.
 - A rule that nobody can check, because the tool does not describe the call, asks.
 

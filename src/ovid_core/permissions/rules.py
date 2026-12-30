@@ -29,7 +29,9 @@ class PermissionRule(BaseModel):
     `tool` names a tool, and `None` covers each tool. In the patterns, `*` matches each text, also `/`.
     `match` is a pattern for one command. `path` is a pattern for a file that the call reads or writes, relative to the
     workspace or absolute. For a command, `path` matches the folder where it runs, because no rule can see the files
-    that a command reaches. A rule without both covers each call of the tool.
+    that a command reaches. An `allow` rule with only a `path` covers no command: a command in that folder can also
+    change files in other places. Add `tool` or `match` to allow commands in a folder.
+    A rule without `match` and `path` covers each call of the tool.
     """
 
     label: ClassVar[str] = 'permission rule'
@@ -102,7 +104,7 @@ class PermissionRules:
         patterns = [
             (split_command_glob(_fold(rule, rule.match or '*')), rule)
             for rule, path in rules
-            if path is None or (scope is not None and path.matches(scope))
+            if (path is None or (scope is not None and path.matches(scope))) and not _is_file_permission(rule)
         ]
         # The deny and ask rules also see the whole command and each payload, the same as the command blocklist.
         found = [_find_rule(patterns, item.texts) for item in command.reading.possible or ()]
@@ -153,6 +155,10 @@ def _check_call(rules: _Rules, access: CallAccess) -> _Checked:
         if not access.complete and rule.verdict != 'allow':
             return (('ask', rule),), False
     return (), False
+
+
+def _is_file_permission(rule: PermissionRule) -> bool:
+    return rule.verdict == 'allow' and rule.path is not None and rule.tool is None and rule.match is None
 
 
 def _find_rule(patterns: _CommandPatterns, texts: Sequence[str]) -> PermissionRule | None:
