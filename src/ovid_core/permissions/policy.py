@@ -48,7 +48,7 @@ class PermissionPolicy:
     The application passes each choice and stores each answer. The order for each call is the blocklist, a `deny` rule,
     a restricted folder, an `ask` rule, an `allow` rule or a grant, the mode, and then an answer for the session.
     The user answers a call in a restricted folder, also when a rule, a grant or the mode allows it. The same applies to
-    a command that a `deny` rule cannot check.
+    a command that a `deny` rule or the blocklist cannot check.
     An approved call still meets the blocklist and the `deny` rules.
 
     The modes differ in what asks, after the rules and the grants:
@@ -120,13 +120,21 @@ class PermissionPolicy:
             reason = request.approval.reason if request.approval.required else f'Restricted folder: {folder}'
             fact, metadata = f'{folder} is a restricted folder', {'restricted_folder': folder}
             return self._ask_in_each_mode(request, reason=reason, fact=fact, metadata=metadata)
-        rule = self._rules.find_unchecked_denial(self._get_rule_name(call), described)
-        if rule is not None:
-            fact = f'nobody can tell whether the command breaks the {rule.label} {rule.format_fields()}'
+        fact = self._find_risk(self._get_rule_name(call), described)
+        if fact is not None:
             return self._ask_in_each_mode(request, reason=f'{fact[0].upper()}{fact[1:]}', fact=fact, metadata={})
         if request.question is None and self._is_allowed(request, verdict):
             return None
         return self._ask(request, can_reuse_answer=verdict != 'ask')
+
+    def _find_risk(self, tool: str, access: CallAccess) -> str | None:
+        """Return why a `deny` rule or the blocklist cannot check a command of the call."""
+        rule = self._rules.find_unchecked_denial(tool, access)
+        if rule is not None:
+            return f'nobody can tell whether the command breaks the {rule.label} {rule.format_fields()}'
+        if self._blocklist is None:
+            return None
+        return next(filter(None, (self._blocklist.find_question(item.reading) for item in access.commands)), None)
 
     def _is_allowed(self, request: PermissionRequest, verdict: Verdict | None) -> bool:
         if self._mode == 'yolo':

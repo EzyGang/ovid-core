@@ -13,13 +13,13 @@ from ovid_core.permissions import (
     PermissionRule,
     SessionAnswers,
 )
-from ovid_core.tools import CallAccess, CommandAccess, DeferredToolRequest, PathAccess, ResourceAccess, ToolApproval
-from ovid_core.tools.commands import CommandReading
+from ovid_core.tools import CallAccess, DeferredToolRequest, PathAccess, ResourceAccess, ToolApproval
 from tests.support.permission_consumer import (
     CONVERSATION,
     HARMLESS,
     UNKNOWN,
     build_request,
+    describe,
     read_files,
     run_command,
     write_files,
@@ -31,14 +31,7 @@ STATIC = ToolApproval(required=True, reason='Needs review', metadata={'risk': 'h
 PAGE = CallAccess(complete=True, resources=(ResourceAccess(scheme='https', url='https://x.test', asks=True),))
 NOTE = CallAccess(complete=True, resources=(ResourceAccess(scheme='note', url='note://1'),))
 BLOCKLIST = CommandBlocklist(entries={'halt': BlockedCommand('stops', lambda command: command.program == 'halt')})
-UNREADABLE = CallAccess(commands=(CommandAccess(reading=CommandReading(incomplete_reason='too deep')),))
 QUESTION = RequireApproval(reason='The hook asks', metadata={'source': 'hook'})
-
-
-def describe(decision: Deny | RequireApproval | None) -> str:
-    if decision is None:
-        return 'run'
-    return 'deny' if isinstance(decision, Deny) else 'ask'
 
 
 @pytest.mark.parametrize(
@@ -237,56 +230,6 @@ def test_only_a_mode_that_stores_answers_offers_a_grant(tmp_path: Path, mode: Ap
 
     assert isinstance(decision, RequireApproval)
     assert ('grant' in decision.metadata) == offered
-
-
-@pytest.mark.parametrize(('target', 'answer'), (('{outside}', 'ask'), ('build', 'run')))
-def test_a_grant_covers_a_command_only_in_a_workspace_folder_after_cd(tmp_path: Path, target: str, answer: str) -> None:
-    target = target.format(outside=tmp_path)
-    request = build_request(run_command(f'cd {target} && make', folders=('.', target)))
-    grants = frozenset({('tool', f'cd {target}'), ('tool', 'make')})
-
-    decision = PermissionPolicy(workspace=tmp_path / 'workspace').decide(request, grants)
-
-    assert describe(decision) == answer
-    assert not isinstance(decision, RequireApproval) or 'grant' not in decision.metadata
-
-
-@pytest.mark.parametrize('mode', MODES)
-def test_a_command_that_a_deny_rule_cannot_check_asks_in_each_mode_and_is_denied_without_a_user(
-    tmp_path: Path, mode: ApprovalMode
-) -> None:
-    answers = SessionAnswers()
-    answers.remember(
-        CONVERSATION, DeferredToolRequest(tool_call_id='1', tool_name='tool', arguments={}, kind='approval')
-    )
-    rules = (PermissionRule(match='git push*', verdict='deny'),)
-    policy = PermissionPolicy(workspace=tmp_path, mode=mode, rules=rules, answers=answers)
-    refusing = PermissionPolicy(workspace=tmp_path, mode=mode, rules=rules, refusal='No user.')
-
-    asked, denied = policy.decide(build_request(UNREADABLE)), refusing.decide(build_request(UNREADABLE))
-
-    fact = 'obody can tell whether the command breaks the permission rule { match = "git push*", verdict = "deny" }'
-    assert asked == RequireApproval(reason=f'N{fact}')
-    assert isinstance(denied, Deny)
-    assert denied.message.startswith(f'Call denied: n{fact}, and a non-interactive session')
-    assert policy.decide(build_request(UNREADABLE, is_approved=True)) is None
-
-
-@pytest.mark.parametrize(
-    'rule',
-    (
-        PermissionRule(verdict='allow'),
-        PermissionRule(match='git push*', verdict='ask'),
-        PermissionRule(tool='other', match='git push*', verdict='deny'),
-    ),
-)
-def test_an_unreadable_command_runs_in_yolo_mode_when_no_deny_rule_can_cover_it(
-    tmp_path: Path, rule: PermissionRule
-) -> None:
-    rules = (rule, *((PermissionRule(match='x', verdict='deny'),) if rule.verdict == 'allow' else ()))
-    policy = PermissionPolicy(workspace=tmp_path, mode='yolo', rules=rules)
-
-    assert policy.decide(build_request(UNREADABLE)) is None
 
 
 def test_a_mixed_access_is_no_workspace_change(tmp_path: Path) -> None:

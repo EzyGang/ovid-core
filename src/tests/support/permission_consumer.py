@@ -3,7 +3,7 @@ from itertools import zip_longest
 
 from pydantic import JsonValue
 
-from ovid_core.hooks import RequireApproval, ToolCall, ToolCallSource
+from ovid_core.hooks import Deny, RequireApproval, ToolCall, ToolCallSource
 from ovid_core.permissions import PermissionRequest
 from ovid_core.runtime import ConversationId
 from ovid_core.tools import CallAccess, CommandAccess, PathAccess, ToolApproval, ToolExecutionContext
@@ -84,6 +84,12 @@ def build_request(
         question=question,
         is_approved=is_approved,
     )
+
+
+def describe(decision: Deny | RequireApproval | None) -> str:
+    if decision is None:
+        return 'run'
+    return 'deny' if isinstance(decision, Deny) else 'ask'
 
 
 class DescribedTool(RecordingTool):

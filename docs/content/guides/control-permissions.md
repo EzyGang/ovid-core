@@ -119,7 +119,7 @@ The first step that answers wins:
 1. An entry of the `blocklist` denies the call.
 2. A `deny` rule denies the call.
 3. An approval of the user for exactly this call lets it run.
-4. A restricted folder asks, also when a rule, a grant or the mode allows the call. A command that nobody can read also asks here when a `deny` rule can cover it.
+4. A restricted folder asks, also when a rule, a grant or the mode allows the call. A command that nobody can read also asks here when a `deny` rule can cover it. A command with an unknown value that can match a blocklist entry asks too.
 5. A question of a hook or of the tool itself, or an `ask` rule, asks.
 6. An `allow` rule or a stored grant lets the call run.
 7. The mode lets the call run.
@@ -229,6 +229,12 @@ blocklist = CommandBlocklist(
 
 `matches` gets each command that the text can run, also behind a launcher such as `sudo`.
 A text that the reader cannot follow is blocked too.
+
+`unknown_values` lists the values to try for a variable or a substitution whose value nobody knows, for example `/`:
+
+- No rule and no grant allows a command when an entry or a pattern matches with one of them.
+- When a complete argument is unknown and an entry matches, the command asks in each mode. `rm -rf "$DIR"` asks, and `rm -rf "$DIR/build"` does not.
+- Set `asks_for_unknown=False` in a `BlockedCommand` that would ask for normal commands, for example an entry for `kill -1`.
 Ovid Core has no entries of its own.
 
 ## Keep the answers of the user
