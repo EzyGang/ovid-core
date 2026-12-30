@@ -8,6 +8,12 @@ from pydantic import Field
 from ovid_core.models import BaseModel
 
 
+_FOLDER_TEXT = (
+    'The folder where the command runs, relative to the folder of the call. None when the reader does not tell it. '
+    'Then a check uses the folder of the call only when the text has no command such as `cd`.'
+)
+
+
 class ShellWord(BaseModel):
     """A word after quote removal.
 
@@ -47,12 +53,14 @@ class PossibleCommand(BaseModel):
     arguments: tuple[str, ...] = Field(description='The arguments, then each redirect as its operator and its target.')
     words: tuple[ShellWord, ...] = Field(default=(), description='The words as written, with the assignments.')
     redirects: tuple[FileRedirect, ...] = ()
+    folder: str | None = Field(default=None, description=_FOLDER_TEXT)
 
 
 class CertainCommand(BaseModel):
     """A command whose program is known for sure, for a check that allows. An argument can have an expansion."""
 
     words: tuple[ShellWord, ...] = Field(min_length=1)
+    folder: str | None = Field(default=None, description=_FOLDER_TEXT)
 
     @property
     def program(self) -> str:

@@ -1,4 +1,5 @@
 import shlex
+from itertools import zip_longest
 
 from pydantic import JsonValue
 
@@ -24,20 +25,27 @@ def read_words(text: str) -> tuple[ShellWord, ...]:
     )
 
 
-def run_command(text: str, *, folder: str = '.', paths: tuple[str, ...] = ()) -> CallAccess:
-    """Return the access of a command. In `text`, `&&` separates commands, and `sudo` makes a command uncertain."""
+def run_command(
+    text: str, *, folder: str = '.', folders: tuple[str | None, ...] = (), paths: tuple[str, ...] = ()
+) -> CallAccess:
+    """Return the access of a command. In `text`, `&&` separates commands, and `sudo` makes a command uncertain.
+
+    `folders` holds the folder of each command, for a reader that tells it.
+    """
     parts = [read_words(part) for part in text.split('&&')]
+    places = tuple(zip_longest(parts, folders))
     possible = tuple(
         PossibleCommand(
             texts=(' '.join(word.text for word in words),),
             program=get_program(words[0].text),
             arguments=tuple(word.text for word in words[1:]),
             words=words,
+            folder=place,
         )
-        for words in parts
+        for words, place in places
     )
     is_certain = not any(words[0].text == 'sudo' for words in parts)
-    certain = tuple(CertainCommand(words=words) for words in parts) if is_certain else ()
+    certain = tuple(CertainCommand(words=words, folder=place) for words, place in places) if is_certain else ()
     reading = CommandReading(possible=possible, certain=certain)
     return CallAccess(complete=True, commands=(CommandAccess(folder=folder, reading=reading, paths=paths),))
 

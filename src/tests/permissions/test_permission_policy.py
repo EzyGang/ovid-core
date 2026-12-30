@@ -237,6 +237,18 @@ def test_only_a_mode_that_stores_answers_offers_a_grant(tmp_path: Path, mode: Ap
     assert ('grant' in decision.metadata) == offered
 
 
+@pytest.mark.parametrize(('target', 'answer'), (('{outside}', 'ask'), ('build', 'run')))
+def test_a_grant_covers_a_command_only_in_a_workspace_folder_after_cd(tmp_path: Path, target: str, answer: str) -> None:
+    target = target.format(outside=tmp_path)
+    request = build_request(run_command(f'cd {target} && make', folders=('.', target)))
+    grants = frozenset({('tool', f'cd {target}'), ('tool', 'make')})
+
+    decision = PermissionPolicy(workspace=tmp_path / 'workspace').decide(request, grants)
+
+    assert describe(decision) == answer
+    assert not isinstance(decision, RequireApproval) or 'grant' not in decision.metadata
+
+
 def test_a_mixed_access_is_no_workspace_change(tmp_path: Path) -> None:
     mixed = CallAccess(
         complete=True,

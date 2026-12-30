@@ -264,6 +264,7 @@ Each `PossibleCommand` has these fields:
 - `texts` holds the command as written and from its program on, for a pattern.
 - `words` holds the words as `ShellWord` values with their expansions.
 - `redirects` holds the files that the command opens.
+- `folder` is the folder where the command runs, relative to the folder of the call. It changes after `cd` and `pushd`, and a subshell keeps its change. `None` means that the text does not show the folder.
 
 `possible` is `None` for a text that is nested too deeply or can start too many programs. `incomplete_reason` tells why.
 The shell can still run such a text. Deny it or ask the user.
@@ -281,6 +282,7 @@ An argument of a `CertainCommand` can still have an expansion, for example `ls *
 
 - `exact_text` is the only text that the command can have, or `None` with an expansion. Compare it with a stored answer of the user.
 - `text` has a NUL character for each unknown word, so only a wildcard of a pattern covers it.
+- `folder` is the same as in a `PossibleCommand`.
 - `known_parts` holds the text around the unknown words. An unknown word can become an option that a deny rule must see.
 
 Allow a call only when `certain` is not empty and each command in it is allowed.

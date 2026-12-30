@@ -19,7 +19,7 @@ class PathAccess(BaseModel):
 
 
 class CommandAccess(BaseModel):
-    """A shell command that a call runs.
+    """A shell command that a call runs. It starts in `folder`, and a `cd` in it can change the folder.
 
     `paths` holds each path that a word or a redirect of the command can name. A path that a program or an expansion
     makes at run time is not there.
