@@ -225,6 +225,7 @@ The rules compare the name that the model sees, so change them when you change a
 
 `read_command(text)` reads a text, and it returns a `CommandReading` of `ovid_core.tools.commands`.
 It runs nothing. It blocks its thread, so call it with `asyncio.to_thread`.
+`variables` takes the known values of environment variables, for example `read_command(text, variables={'OUT': '/srv/out'})`.
 `await describe_shell_call(arguments)` from `ovid_native.shell.access` reads the arguments of a call in a worker thread.
 It returns the `CallAccess` that the shell tools give to a permission policy. Use it in a shell tool of your own.
 `CommandAccess.paths` in it lists each path that a word or a redirect of the command shows, also after `@`, `=` or `:`.
@@ -251,8 +252,9 @@ print(reading.certain)
 
 `possible` contains more commands than the shell runs. It finds a command in these places:
 
-- after a launcher such as `sudo`, `env`, `xargs`, `timeout` or `nohup`, and after an option that the reader does not know
-- in the text of `bash -c`, `eval`, `trap` or `su -c`, to a depth of three
+- after a launcher such as `sudo`, `env`, `xargs`, `timeout`, `nohup` or `wsl`, and after an option that the reader does not know
+- in the text of `bash -c`, `eval`, `trap`, `su -c`, `powershell` or `cmd /c`, to a depth of three
+- with each value that the text or `variables` gives a variable, for example `rm -rf /` in `T=/; rm -rf "$T"`
 - in a substitution, a function, a loop or a here-document of a shell
 - in the commands of `find`, with the search folders as arguments
 - after `cd`, with the folder before each relative argument
@@ -265,7 +267,11 @@ Each `PossibleCommand` has these fields:
 - `texts` holds the command as written and from its program on, for a pattern.
 - `words` holds the words as `ShellWord` values with their expansions.
 - `redirects` holds the files that the command opens.
-- `folder` is the folder where the command runs, relative to the folder of the call. It changes after `cd` and `pushd`, and a subshell keeps its change. `None` means that the text does not show the folder.
+- `has_input` tells that a pipe or a here-text gives the command its input.
+- `folder` is the folder where the command runs, relative to the folder of the call. It changes after `cd` and `pushd`, and a change in a subshell ends with the subshell. `None` means that the text does not show the folder.
+
+A variable keeps its name in a word when nobody knows its value, or when it has more than 16 values.
+`describe_shell_call` knows the `env` argument of the call and each variable of the process that holds an absolute path.
 
 `possible` is `None` for a text that is nested too deeply or can start too many programs. `incomplete_reason` tells why.
 The shell can still run such a text. Deny it or ask the user.
