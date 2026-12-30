@@ -24,6 +24,7 @@ The tools do these things for you:
 - The tools `shell` and `shell_start` ask for approval, until you pass another `approval`.
 - A command does not get the API keys of the model providers. `ShellEnvironment.removed` lists the variables.
 - The redactor of the agent removes known secrets from the output, the saved output, the events and the reports. This includes a secret at a cut or between two reads.
+- A cancelled or failed call of `shell` deletes its saved output.
 - A command has a time limit, and its output has a size limit.
 - The end of a command stops its processes. The close of `ShellJobs` stops each background command.
 
@@ -181,6 +182,7 @@ Pass `None` for `jobs` in a server without background commands, so its client ca
 | `shell-jobs-wait` | `conversation_id`, `timeout_seconds` | `ended`, `running` and `queued_reports` |
 
 `shell-jobs-wait` waits for each command at most its own `wait_seconds`. A client without a user calls it before it ends.
+The wait can be longer than `ServerConfig.request_timeout_seconds`. Its own arguments limit it.
 
 ### End of the server
 

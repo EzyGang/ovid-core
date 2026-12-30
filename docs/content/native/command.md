@@ -50,6 +50,8 @@ When the runner cannot create or write the file, it stops writing the file and t
 - `artifact_error` gives the reason, for example `cannot write the command output file: File exists (os error 17)`. The reason contains no path and no output. It is `None` when the file has no error.
 - `artifact_bytes` counts the bytes that the runner wrote before the error.
 
+A cancelled call has no result, but the file can exist. The runner writes nothing to it after the call ends, so the application can delete it.
+
 Each command owns a process scope. The scope is a Job Object on Windows and one process group on Unix. When the command completes, times out, or is cancelled, Ovid Native stops every process in the scope. A later session can stop the processes that a lost host left. See [Reap orphaned processes](#reap-orphaned-processes).
 
 The command returns when its shell ends and its output closes. A process outside the scope can keep the output open, for example a server that a `nohup` command starts in its own session. So the command returns at most 250 ms after the shell ends, or after the timeout or the cancellation stops the scope.
@@ -81,6 +83,8 @@ started = await jobs.start(WorkspaceCommandJobRequest(command='python -m http.se
 | `max_buffer_bytes` | 1 MiB | The output that the job keeps, from 64 KiB to 8 MiB |
 | `owner_tag` | `None` | An opaque text of 1 to 128 characters that the process records keep |
 
+A cancellation of `start` stops the new job, because no caller has its ID.
+
 A job without a PTY reads its input from a pipe. Send input with `write`. The job keeps its process scope after its command ends. Processes that the command starts in the background continue to run until the job stops.
 
 ## Read job output
@@ -93,11 +97,11 @@ offset = snapshot.next_offset
 snapshot = await jobs.poll(started.job_id, offset=offset)
 ```
 
-The job merges standard output and standard error. Offsets count every byte that the job printed, so they only grow. The job keeps the first 64 KiB as the head and a rolling tail. When the buffer is full, the job drops the oldest tail bytes.
+The job merges standard output and standard error. Offsets count every byte that the job printed, so they only grow. The job keeps the first 64 KiB as the head and a rolling tail. When the buffer is full, the job drops the oldest tail bytes. With a buffer under 128 KiB, the head and the tail each get half of it.
 
 A snapshot has these output fields:
 
-- `head` holds the requested bytes that are in the first 64 KiB.
+- `head` holds the requested bytes that are in the head.
 - `tail` holds the requested bytes that the rolling tail still keeps.
 - `omitted_bytes` counts the requested bytes that the job dropped.
 - `truncated_before` counts every byte that the job dropped.
@@ -282,7 +286,7 @@ On Linux, the signal goes to the child when the thread that started it exits. Ov
 ## Limits and cleanup
 
 - A session runs at most 8 jobs at the same time. A ninth `start` raises `CommandJobLimitError`. A job that stopped does not count.
-- All jobs of a session keep at most 8 MiB of output together. When the total is full, a job drops more of its tail. A job never drops its head.
+- All jobs of a session keep at most 8 MiB of output together. When the total is full, a job drops more of its tail. A job never drops its head or the last 64 KiB of its tail, so many jobs together can keep more than 8 MiB.
 - A stopped job stays available for 10 minutes. After that, the session removes the job and stops its remaining processes.
 - `session.close()` stops every job and every process of each job.
 - An unknown `job_id` raises `CommandJobNotFoundError`.
