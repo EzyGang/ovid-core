@@ -7,8 +7,12 @@ from ovid_core.permissions._globs import can_globs_overlap, is_glob_match, split
 from ovid_core.tools.commands import CertainCommand, CommandReading, PossibleCommand, ShellWord
 
 
-# The output of `mktemp` is a new path, so it never names a folder that an entry protects.
-_UNKNOWN_WORD = re.compile(r'\$(\w+|[@*]|\{[^{}]*\}|\((?!mktemp\b[^;&|]*\)$).*\))|`[^`]*`', re.DOTALL)
+# The output of `mktemp` is a new path, so it never names a folder that an entry protects. `rest` holds a `/` and a glob
+# without a name, which are the root when the value is empty.
+_UNKNOWN_WORD = re.compile(
+    r'(\$(\w+|[@*]|\{[^{}]*\}|\((?!mktemp\b[^;&|]*\)(/|$)).*\))|`[^`]*`)(?P<rest>/+\.{0,2}([*?]|\[[^\]/]+\])*/*)?',
+    re.DOTALL,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,7 +20,8 @@ class BlockedCommand:
     """A blocklist entry for commands that a pattern cannot describe. `matches` gets each command of the text.
 
     With `asks_for_unknown`, a command asks in each approval mode when one of the `unknown_values` in the place of an
-    argument that is only a variable or a substitution makes the entry match. Set it to false for an entry that would
+    argument that is only a variable or a substitution makes the entry match. An argument such as `$X/` or `$X/*` counts
+    too, because it is the root when `X` is empty. Set it to false for an entry that would
     ask for normal commands, for example for `kill "$PID"`.
     """
 
@@ -65,17 +70,23 @@ class CommandBlocklist:
         """Return why only the user can answer the command: an entry matches for some value that nobody knows."""
         entries = {name: entry for name, entry in self.entries.items() if entry.asks_for_unknown}
         for item in reading.possible or ():
-            unknown = {word.text for word in item.words if not word.is_known and _UNKNOWN_WORD.fullmatch(word.text)}
+            found = (_UNKNOWN_WORD.fullmatch(word.text) for word in item.words if not word.is_known)
+            unknown = {match[0]: match['rest'] or '' for match in found if match is not None}
             count = len(item.arguments) - 2 * len(item.redirects)
             arguments = item.arguments[:count]
             word = next((argument for argument in arguments if argument in unknown), None)
-            for value in self.unknown_values if word is not None else ():
-                filled = tuple(value if argument in unknown else argument for argument in arguments)
+            if word is None:
+                continue
+            for value in self.unknown_values:
+                filled = tuple(
+                    (unknown[argument] or value) if argument in unknown else argument for argument in arguments
+                )
                 command = item.model_copy(update={'arguments': filled})
                 name = next((name for name, entry in entries.items() if entry.matches(command)), None)
                 if name is not None:
+                    variable = word.removesuffix(unknown[word])
                     return (
-                        f'the value of `{word}` is unknown, and the command can match the command blocklist entry '
+                        f'the value of `{variable}` is unknown, and the command can match the command blocklist entry '
                         f'{name} ({entries[name].description})'
                     )
         return None

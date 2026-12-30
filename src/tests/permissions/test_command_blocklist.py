@@ -53,6 +53,14 @@ def test_a_text_that_nobody_can_read_is_blocked_without_an_entry() -> None:
         ('rm "$(find-it --all)"', '$(find-it --all)'),
         ('rm `find-it`', None),
         ('ls && rm "$@"', '$@'),
+        ('rm "$X/"', '$X'),
+        ('rm "$X/*"', '$X'),
+        ('rm "$X/."', '$X'),
+        ('rm "$X/.*"', '$X'),
+        ('rm "${X}/[!.]*"', '${X}'),
+        ('rm "$(find-it)/"', '$(find-it)'),
+        ('rm "$(mktemp -d)/"', None),
+        ('rm "$X/*.log"', None),
         ('rm "$X/build"', None),
         ('rm "$X.log"', None),
         ('rm "$(mktemp -d)"', None),
@@ -63,9 +71,15 @@ def test_a_text_that_nobody_can_read_is_blocked_without_an_entry() -> None:
         ('$X "$Y"', None),
     ),
 )
-def test_only_an_argument_that_is_one_unknown_value_asks(text: str, word: str | None) -> None:
+def test_only_an_unknown_value_with_no_name_after_it_asks(text: str, word: str | None) -> None:
     kill = BlockedCommand('kills all', lambda command: command.program == 'kill', asks_for_unknown=False)
-    blocklist = CommandBlocklist(entries={**ENTRIES, 'kill': kill}, unknown_values=('-1', '/'))
+    root = BlockedCommand(
+        'removes the root',
+        lambda command: (
+            command.program == 'rm' and not {'/', '/*', '/.', '/.*', '/[!.]*'}.isdisjoint(command.arguments)
+        ),
+    )
+    blocklist = CommandBlocklist(entries={'no-root': root, 'kill': kill}, unknown_values=('-1', '/'))
 
     question = blocklist.find_question(read(text))
 

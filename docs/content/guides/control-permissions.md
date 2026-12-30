@@ -11,7 +11,7 @@ A policy decides over the call that the tools describe, and these things stay hi
 
 - A script file, `python3 -c`, `make` or `ssh` can run a command that the text of the call does not show.
 - A program or an expansion can make a path at run time. No restricted folder and no path rule sees it.
-- A restricted folder sees a search or a copy of a folder around it only for the common programs, such as `grep -r`, `rg`, `find`, `cp -r`, `tar` and `ls -R`.
+- A restricted folder sees a command for a folder around it only for the common programs, such as `grep -r`, `git grep`, `rg`, `find`, `cp -r`, `tar`, `ls -R`, `rm -r`, `mv`, `chmod -R` and `chown -R`.
 - A tool can describe its calls in a wrong way. The policy believes each tool of the application and of its plugins.
 - A file can become a symbolic link between the check and the call.
 
@@ -234,7 +234,7 @@ A text that the reader cannot follow is blocked too.
 `unknown_values` lists the values to try for a variable or a substitution whose value nobody knows, for example `/`:
 
 - No rule and no grant allows a command when an entry or a pattern matches with one of them.
-- When a complete argument is unknown and an entry matches, the command asks in each mode. `rm -rf "$DIR"` asks, and `rm -rf "$DIR/build"` does not.
+- When a complete argument is unknown and an entry matches, the command asks in each mode. `rm -rf "$DIR"` asks, and `rm -rf "$DIR/build"` does not. `rm -rf "$DIR/"` and `rm -rf "$DIR"/*` ask too, because an empty value makes them delete the root.
 - Set `asks_for_unknown=False` in a `BlockedCommand` that would ask for normal commands, for example an entry for `kill -1`.
 Ovid Core has no entries of its own.
 
