@@ -26,7 +26,12 @@ def read_words(text: str) -> tuple[ShellWord, ...]:
 
 
 def run_command(
-    text: str, *, folder: str = '.', folders: tuple[str | None, ...] = (), paths: tuple[str, ...] = ()
+    text: str,
+    *,
+    folder: str = '.',
+    folders: tuple[str | None, ...] = (),
+    paths: tuple[str, ...] = (),
+    searched: tuple[str, ...] = (),
 ) -> CallAccess:
     """Return the access of a command. In `text`, `&&` separates commands, and `sudo` makes a command uncertain.
 
@@ -47,7 +52,8 @@ def run_command(
     is_certain = not any(words[0].text == 'sudo' for words in parts)
     certain = tuple(CertainCommand(words=words, folder=place) for words, place in places) if is_certain else ()
     reading = CommandReading(possible=possible, certain=certain)
-    return CallAccess(complete=True, commands=(CommandAccess(folder=folder, reading=reading, paths=paths),))
+    command = CommandAccess(folder=folder, reading=reading, paths=paths, searched=searched)
+    return CallAccess(complete=True, commands=(command,))
 
 
 def write_files(*paths: str) -> CallAccess:

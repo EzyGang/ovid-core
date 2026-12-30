@@ -227,7 +227,8 @@ The rules compare the name that the model sees, so change them when you change a
 It runs nothing. It blocks its thread, so call it with `asyncio.to_thread`.
 `await describe_shell_call(arguments)` from `ovid_native.shell.access` reads the arguments of a call in a worker thread.
 It returns the `CallAccess` that the shell tools give to a permission policy. Use it in a shell tool of your own.
-`CommandAccess.paths` in it lists each path that a word or a redirect of the command shows.
+`CommandAccess.paths` in it lists each path that a word or a redirect of the command shows, also after `@`, `=` or `:`.
+`CommandAccess.searched` lists each folder that a program such as `grep -r`, `rg`, `find`, `cp -r`, `tar` or `ls -R` reads with everything in it.
 
 A denial and an approval need opposite answers, so a reading has two lists:
 

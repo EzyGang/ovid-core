@@ -124,10 +124,10 @@ def test_the_blocklist_and_a_deny_rule_deny_in_each_mode_and_after_an_approval(
 @pytest.mark.parametrize(
     ('mode', 'answers'),
     (
-        ('yolo', ['run', 'run', 'run', 'ask']),
-        ('write', ['ask', 'run', 'run', 'ask']),
-        ('ask', ['ask', 'run', 'run', 'ask']),
-        ('always_ask', ['ask', 'run', 'run', 'ask']),
+        ('yolo', ['run', 'run', 'run', 'ask', 'ask']),
+        ('write', ['ask', 'run', 'run', 'ask', 'ask']),
+        ('ask', ['ask', 'run', 'run', 'ask', 'ask']),
+        ('always_ask', ['ask', 'run', 'run', 'ask', 'ask']),
     ),
 )
 def test_ask_and_allow_rules_decide_before_the_mode_and_a_restricted_folder_before_them(
@@ -145,6 +145,7 @@ def test_ask_and_allow_rules_decide_before_the_mode_and_a_restricted_folder_befo
         build_request(write_files('asked/a.txt'), tool='edit'),
         build_request(write_files('a.txt'), tool='rewrite'),
         build_request(UNKNOWN, tool='safe'),
+        build_request(run_command('cp -r . ../copy', searched=('.',)), tool='safe'),
         build_request(write_files('secret/a.txt'), tool='edit'),
     )
 

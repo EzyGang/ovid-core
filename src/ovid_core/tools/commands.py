@@ -54,6 +54,7 @@ class PossibleCommand(BaseModel):
     words: tuple[ShellWord, ...] = Field(default=(), description='The words as written, with the assignments.')
     redirects: tuple[FileRedirect, ...] = ()
     folder: str | None = Field(default=None, description=_FOLDER_TEXT)
+    has_input: bool = Field(default=False, description='The command reads a pipe or a here-text as its input.')
 
 
 class CertainCommand(BaseModel):

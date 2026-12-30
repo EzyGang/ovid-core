@@ -11,6 +11,7 @@ A policy decides over the call that the tools describe, and these things stay hi
 
 - A script file, `python3 -c`, `make` or `ssh` can run a command that the text of the call does not show.
 - A program or an expansion can make a path at run time. No restricted folder and no path rule sees it.
+- A restricted folder sees a search or a copy of a folder around it only for the common programs, such as `grep -r`, `rg`, `find`, `cp -r`, `tar` and `ls -R`.
 - A tool can describe its calls in a wrong way. The policy believes each tool of the application and of its plugins.
 - A file can become a symbolic link between the check and the call.
 
@@ -199,7 +200,7 @@ The method runs before each start of the tool, so it must change nothing.
 | Entry | Use |
 | --- | --- |
 | `PathAccess(path, kind)` | A file or a folder. `kind` is `read`, `write` or `search`. A relative path starts at the workspace root. |
-| `CommandAccess(folder, reading, paths)` | A shell command. [`describe_shell_call`](../native/shell.md#read-a-command-for-your-own-rule) of Ovid Native builds it. |
+| `CommandAccess(folder, reading, paths, searched)` | A shell command. [`describe_shell_call`](../native/shell.md#read-a-command-for-your-own-rule) of Ovid Native builds it. |
 | `ResourceAccess(scheme, url, asks)` | A resource with a URL. `asks=True` wants a question outside `yolo` and `write`. |
 
 - Declare `complete=True` only when you know all effects. The policy cannot find a wrong declaration.
