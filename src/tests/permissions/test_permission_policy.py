@@ -19,6 +19,7 @@ from tests.support.permission_consumer import (
     HARMLESS,
     UNKNOWN,
     build_request,
+    describe,
     read_files,
     run_command,
     write_files,
@@ -31,12 +32,6 @@ PAGE = CallAccess(complete=True, resources=(ResourceAccess(scheme='https', url='
 NOTE = CallAccess(complete=True, resources=(ResourceAccess(scheme='note', url='note://1'),))
 BLOCKLIST = CommandBlocklist(entries={'halt': BlockedCommand('stops', lambda command: command.program == 'halt')})
 QUESTION = RequireApproval(reason='The hook asks', metadata={'source': 'hook'})
-
-
-def describe(decision: Deny | RequireApproval | None) -> str:
-    if decision is None:
-        return 'run'
-    return 'deny' if isinstance(decision, Deny) else 'ask'
 
 
 @pytest.mark.parametrize(
@@ -111,7 +106,7 @@ def test_the_blocklist_and_a_deny_rule_deny_in_each_mode_and_after_an_approval(
     policy = PermissionPolicy(workspace=tmp_path, mode=mode, rules=rules, blocklist=BLOCKLIST)
     requests = (
         build_request(run_command('ls && halt'), is_approved=True),
-        build_request(run_command('git push origin'), is_approved=True),
+        build_request(run_command('/usr/bin/git -C lib push origin'), is_approved=True),
         build_request(UNKNOWN, tool='closed', source='mcp', capability_id='demo', is_approved=True),
     )
 
@@ -129,10 +124,10 @@ def test_the_blocklist_and_a_deny_rule_deny_in_each_mode_and_after_an_approval(
 @pytest.mark.parametrize(
     ('mode', 'answers'),
     (
-        ('yolo', ['run', 'run', 'run', 'ask']),
-        ('write', ['ask', 'run', 'run', 'ask']),
-        ('ask', ['ask', 'run', 'run', 'ask']),
-        ('always_ask', ['ask', 'run', 'run', 'ask']),
+        ('yolo', ['run', 'run', 'run', 'ask', 'ask']),
+        ('write', ['ask', 'run', 'run', 'ask', 'ask']),
+        ('ask', ['ask', 'run', 'run', 'ask', 'ask']),
+        ('always_ask', ['ask', 'run', 'run', 'ask', 'ask']),
     ),
 )
 def test_ask_and_allow_rules_decide_before_the_mode_and_a_restricted_folder_before_them(
@@ -150,6 +145,7 @@ def test_ask_and_allow_rules_decide_before_the_mode_and_a_restricted_folder_befo
         build_request(write_files('asked/a.txt'), tool='edit'),
         build_request(write_files('a.txt'), tool='rewrite'),
         build_request(UNKNOWN, tool='safe'),
+        build_request(run_command('cp -r . ../copy', searched=('.',)), tool='safe'),
         build_request(write_files('secret/a.txt'), tool='edit'),
     )
 

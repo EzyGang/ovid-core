@@ -1,7 +1,7 @@
 import pytest
 
 from ovid_core.permissions import BlockedCommand, CommandBlocklist
-from ovid_core.tools.commands import CommandReading
+from ovid_core.tools.commands import CommandReading, FileRedirect, PossibleCommand, ShellWord
 from tests.support.permission_consumer import run_command
 
 
@@ -19,6 +19,7 @@ def read(text: str) -> CommandReading:
     (
         ('ls && rm /', 'no-root (removes the root)'),
         ('GIT  Push origin --force', '`git  push*--force` (deny pattern)'),
+        ('/usr/bin/git -C lib push --force', '`git  push*--force` (deny pattern)'),
         ('git push --force origin', None),
         ('ls', None),
         ('aba', None),
@@ -44,6 +45,76 @@ def test_a_text_that_nobody_can_read_is_blocked_without_an_entry() -> None:
 
 
 @pytest.mark.parametrize(
+    ('text', 'word'),
+    (
+        ('rm "$X"', '$X'),
+        ('rm -f "$X"', '$X'),
+        ('rm "${X:?}"', '${X:?}'),
+        ('rm "$(find-it --all)"', '$(find-it --all)'),
+        ('rm `find-it`', None),
+        ('ls && rm "$@"', '$@'),
+        ('rm "$X/"', '$X'),
+        ('rm "$X/*"', '$X'),
+        ('rm "$X/."', '$X'),
+        ('rm "$X/.*"', '$X'),
+        ('rm "${X}/[!.]*"', '${X}'),
+        ('rm "$(find-it)/"', '$(find-it)'),
+        ('rm "$(mktemp -d)/"', None),
+        ('rm "$X/*.log"', None),
+        ('rm "$X/build"', None),
+        ('rm "$X.log"', None),
+        ('rm "$(mktemp -d)"', None),
+        ('rm "$(mktemp -d; echo /)"', '$(mktemp -d; echo /)'),
+        ('rm build', None),
+        ('echo "$X"', None),
+        ('kill "$X"', None),
+        ('$X "$Y"', None),
+    ),
+)
+def test_only_an_unknown_value_with_no_name_after_it_asks(text: str, word: str | None) -> None:
+    kill = BlockedCommand('kills all', lambda command: command.program == 'kill', asks_for_unknown=False)
+    root = BlockedCommand(
+        'removes the root',
+        lambda command: (
+            command.program == 'rm' and not {'/', '/*', '/.', '/.*', '/[!.]*'}.isdisjoint(command.arguments)
+        ),
+    )
+    blocklist = CommandBlocklist(entries={'no-root': root, 'kill': kill}, unknown_values=('-1', '/'))
+
+    question = blocklist.find_question(read(text))
+
+    assert question == (
+        None
+        if word is None
+        else f'the value of `{word}` is unknown, and the command can match the command blocklist entry '
+        'no-root (removes the root)'
+    )
+
+
+def test_a_pattern_matches_the_complete_text() -> None:
+    whole = PossibleCommand(texts=('cd lib && make all',), program='', arguments=())
+
+    denial = CommandBlocklist(patterns=('cd * && make*',)).find_denial(CommandReading(possible=(whole,)))
+
+    assert denial is not None
+
+
+def test_the_target_of_a_redirect_is_no_argument_that_asks() -> None:
+    target = ShellWord(text='$LOG', expansion='value')
+    command = PossibleCommand(
+        texts=('rm x > $LOG',),
+        program='rm',
+        arguments=('x', '>', '$LOG'),
+        words=(ShellWord(text='rm', expansion='none'), ShellWord(text='x', expansion='none'), target),
+        redirects=(FileRedirect(operator='>', target=target),),
+    )
+
+    blocklist = CommandBlocklist(entries=ENTRIES, unknown_values=('/',))
+
+    assert blocklist.find_question(CommandReading(possible=(command,))) is None
+
+
+@pytest.mark.parametrize(
     ('text', 'blocked'),
     (
         ('rm $X', True),
@@ -52,6 +123,7 @@ def test_a_text_that_nobody_can_read_is_blocked_without_an_entry() -> None:
         ('rm x', False),
         ('git $X', True),
         ('git status $X', False),
+        ('/usr/bin/git -C lib $X', True),
         ('git push', True),
         ('make $X', True),
         ('make all', False),

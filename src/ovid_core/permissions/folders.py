@@ -12,7 +12,8 @@ from ovid_core.tools.access import CallAccess
 class RestrictedFolders:
     """Folders where each call that reaches a path in them asks the user, in every approval mode.
 
-    A search also asks when its root holds a restricted folder, because it reads into the folder.
+    A search also asks when its root holds a restricted folder, because it reads into the folder. This also applies to a
+    command that reads or changes a folder with everything in it.
     A command asks for each path that its text can name. A call that its tool does not describe completely, such as the
     call of an MCP tool, asks for each text in its arguments that names a path in the folder.
     A path that a program or an expansion makes at run time stays hidden, so this check is no security boundary.
@@ -38,7 +39,8 @@ class RestrictedFolders:
         if not access.complete:
             paths += list_argument_paths(arguments)
         targets = self._locate(paths)
-        roots = self._locate(item.path for item in access.paths if item.kind == 'search')
+        searched = [item.path for item in access.paths if item.kind == 'search']
+        roots = self._locate((*searched, *(path for command in access.commands for path in command.searched)))
         return next(
             (
                 str(folder.path)

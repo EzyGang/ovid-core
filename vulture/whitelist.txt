@@ -267,6 +267,7 @@ question
 allow_free_text
 subjects
 redirects
+has_input
 _.remember
 _.validate_complete
 _.protocol_version

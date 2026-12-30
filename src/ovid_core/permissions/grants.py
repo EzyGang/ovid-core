@@ -3,6 +3,7 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from ovid_core.models import BaseModel
+from ovid_core.permissions._commands import resolve_command_folders
 from ovid_core.permissions._paths import is_workspace_path, resolve_rule_path
 from ovid_core.tools.access import CallAccess, CommandAccess, PathAccess
 
@@ -46,12 +47,13 @@ def find_grant_offer(tool: str, access: CallAccess, *, workspace: Path) -> Grant
 
 
 def _list_command_subjects(commands: tuple[CommandAccess, ...], workspace: Path) -> tuple[str, ...] | None:
-    if not all(
-        item.reading.certain and is_workspace_path(resolve_rule_path(item.folder, workspace)) for item in commands
-    ):
-        return None
+    texts: list[str | None] = []
+    for item in commands:
+        folders, certain = resolve_command_folders(item, workspace), item.reading.certain
+        if not certain or not all(is_workspace_path(folders[command.folder]) for command in certain):
+            return None
+        texts += [command.exact_text for command in certain]
 
-    texts = [command.exact_text for item in commands for command in item.reading.certain]
     known = [text for text in texts if text is not None]
     return tuple(dict.fromkeys(known)) if len(known) == len(texts) else None
 
