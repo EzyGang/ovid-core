@@ -25,7 +25,7 @@ Import from `ovid_core.server.models`.
 
 - The read of an HTTP request body.
 - The authorization of a request, which includes the authorization of a run.
-- A stdio command.
+- A stdio command, except a command with `request_timeout=False`.
 
 With `None`, the server sets no deadline for them.
 
@@ -624,7 +624,7 @@ Import these names from `ovid_core.server`:
 
 | Name | Effect |
 | --- | --- |
-| `register_command(command_id=, description=, handler=, timeout_seconds=300, concurrent=False)` | Return a `CommandRegistration`. The handler returns a Pydantic model, and the client gets it as JSON. |
+| `register_command(command_id=, description=, handler=, timeout_seconds=300, concurrent=False, request_timeout=True)` | Return a `CommandRegistration`. The handler returns a Pydantic model, and the client gets it as JSON. |
 | `build_command_handler(arguments_type, operation)` | Validate the arguments, and call `operation` with them |
 | `validate_command_arguments(arguments_type)` | A decorator for a handler that also needs the `RequestContext` and the `AuthorizationResult` |
 | `wrap_contextless_command(callback)` | Make a handler from an async function that needs nothing of the request |
@@ -648,6 +648,7 @@ rename_command = register_command(
 ```
 
 - `timeout_seconds` and `ServerConfig.request_timeout_seconds` both limit the command. With `None`, only the limit of the server applies.
+- With `request_timeout=False`, the limit of the server covers only the authorization of the command. Use it for a command that waits as long as one of its arguments says.
 - Arguments that are not valid give `command_failed`.
 
 ### Command sets

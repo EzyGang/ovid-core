@@ -162,6 +162,8 @@ class CommandRegistration:
     description: str
     handler: CommandHandler
     concurrent: bool = False
+    request_timeout: bool = True
+    """With `False`, `ServerConfig.request_timeout_seconds` limits only the authorization of the command."""
 
     def __post_init__(self) -> None:
         _validate_registration('command', self.id, self.description)

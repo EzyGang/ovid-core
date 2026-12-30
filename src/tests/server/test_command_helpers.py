@@ -6,10 +6,12 @@ from pydantic import JsonValue
 from ovid_core.models import BaseModel
 from ovid_core.runtime import ConversationId
 from ovid_core.server import (
+    AuthorizationCallback,
     AuthorizationResult,
     CancelArguments,
     CommandRegistration,
     RequestContext,
+    ServerConfig,
     allow_parent_process,
     build_command_handler,
     create_stdio_server,
@@ -27,8 +29,14 @@ class _Answer(BaseModel):
     text: str
 
 
-async def _run_command(command: CommandRegistration, arguments: JsonValue = None) -> JsonValue:
-    server = create_stdio_server(agents=(), commands=(command,), authorize=allow_parent_process)
+async def _run_command(
+    command: CommandRegistration,
+    arguments: JsonValue = None,
+    *,
+    authorize: AuthorizationCallback = allow_parent_process,
+    config: ServerConfig = ServerConfig(),
+) -> JsonValue:
+    server = create_stdio_server(agents=(), commands=(command,), authorize=authorize, config=config)
     async with open_stdio_client(server.run, timeout_seconds=5) as client:
         return await client.run_command(command.id, arguments)
 
@@ -43,6 +51,25 @@ async def test_a_registered_command_ends_at_its_own_deadline() -> None:
 
     with pytest.raises(StdioRequestError, match='timeout: Request timed out'):
         await _run_command(command)
+
+
+async def test_a_command_with_its_own_limit_runs_longer_than_a_request_but_its_authorization_does_not() -> None:
+    async def wait() -> _Answer:
+        await asyncio.sleep(0.3)
+        return _Answer(text='ended')
+
+    async def authorize_slowly(_context: RequestContext, _resource_id: str, /) -> AuthorizationResult:
+        await asyncio.sleep(0.3)
+        return AuthorizationResult(allowed=True)
+
+    command = register_command(
+        command_id='wait', description='Wait.', handler=wrap_contextless_command(wait), request_timeout=False
+    )
+    config = ServerConfig(request_timeout_seconds=0.1)
+
+    assert await _run_command(command, config=config) == {'text': 'ended'}
+    with pytest.raises(StdioRequestError, match='timeout: Request timed out'):
+        await _run_command(command, authorize=authorize_slowly, config=config)
 
 
 async def test_a_handler_gets_the_context_and_the_validated_arguments() -> None:
