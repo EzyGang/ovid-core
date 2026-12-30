@@ -2,8 +2,8 @@ import asyncio
 from abc import abstractmethod
 
 from ovid_core.models import BaseModel
-from ovid_core.oauth.store import TokenStore
-from ovid_core.testing.stores._suite import StoreSuite, expect
+from ovid_core.oauth.store import ConditionalDeleteTokenStore, TokenStore
+from ovid_core.testing.stores._suite import StoreSuite, expect, require_protocol
 
 
 class TokenStoreSuite[Tokens: BaseModel](StoreSuite[TokenStore[Tokens]]):
@@ -48,6 +48,22 @@ class TokenStoreSuite[Tokens: BaseModel](StoreSuite[TokenStore[Tokens]]):
             expect(await store.load(), current, 'A swap stores its tokens.')
             await expect_refusal('A swap with the revision before a swap is refused.')
             expect(seen, sorted(set(seen)), 'The revision grows with each change.')
+
+    async def test_a_conditional_delete_removes_only_the_expected_revision(self) -> None:
+        async with self._use_store() as store:
+            conditional = require_protocol(
+                store, ConditionalDeleteTokenStore, missing='a login that the provider ended stays in the store'
+            )
+            old = (await store.load_snapshot()).revision
+            await store.save(self.build_tokens('current'))
+            current = await store.load_snapshot()
+
+            expect(await conditional.compare_and_delete(old), False, 'A delete with an old revision is refused.')
+            expect(await store.load_snapshot(), current, 'A refused delete changes nothing.')
+            expect(await conditional.compare_and_delete(current.revision), True, 'The current revision is deleted.')
+            deleted = await store.load_snapshot()
+            expect(deleted.tokens, None, 'compare_and_delete removes the tokens.')
+            expect(deleted.revision > current.revision, True, 'A delete with the current revision makes it old.')
 
     async def test_one_of_two_swaps_at_the_same_time_wins(self) -> None:
         async with self._use_store() as store:

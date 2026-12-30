@@ -118,14 +118,31 @@ async def test_a_cancel_names_the_server_and_a_server_without_oauth_has_no_sign_
         needed = await run(client, 'mcp-debug', {'server_id': 'remote'})
         started = await run(client, 'mcp-login-start', {'server_id': 'remote'})
         cancelled = await run(client, 'mcp-login-cancel', {'session_id': started['session_id']})
-        for command_id, server_id in (('mcp-login-start', 'static'), ('mcp-logout', 'missing')):
-            with pytest.raises(StdioRequestError, match='authentication_error'):
-                await run(client, command_id, {'server_id': server_id})
-        missing = await run(client, 'mcp-debug', {'server_id': 'missing'})
+        with pytest.raises(StdioRequestError, match='authentication_error'):
+            await run(client, 'mcp-login-start', {'server_id': 'static'})
 
     assert needed['error'] == 'Open remote.'
     assert cancelled['id'] == 'remote'
-    assert (missing['state'], missing['error']) == ('failed', 'MCP server is not configured')
+
+
+@pytest.mark.parametrize(
+    ('servers', 'known'),
+    [
+        ((_LOCAL, _STATIC), 'The configured servers are: local, static.'),
+        ((), 'No MCP server is configured.'),
+    ],
+)
+async def test_an_unknown_server_is_no_failed_login_and_the_error_names_the_configured_servers(
+    servers: tuple[MCPServerConfig, ...], known: str
+) -> None:
+    async with open_client(_Settings(*servers)) as client:
+        for command_id in ('mcp-login-start', 'mcp-logout'):
+            with pytest.raises(StdioRequestError) as error:
+                await run(client, command_id, {'server_id': 'sentri'})
+            assert str(error.value) == f'command_failed: MCP server sentri is not configured. {known}'
+        probed = await run(client, 'mcp-debug', {'server_id': 'sentri'})
+
+    assert (probed['state'], probed['error']) == ('failed', f'MCP server sentri is not configured. {known}')
 
 
 async def test_a_probe_ends_after_its_time_limit() -> None:

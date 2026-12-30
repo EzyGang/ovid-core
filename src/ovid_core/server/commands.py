@@ -132,10 +132,12 @@ def register_command[Result: BaseModel](
     handler: CommandCallback[Result],
     timeout_seconds: float | None = 300,
     concurrent: bool = False,
+    request_timeout: bool = True,
 ) -> CommandRegistration:
     """Register a command that ends with a `timeout` error after `timeout_seconds`.
 
     `ServerConfig.request_timeout_seconds` also limits each command, and the smaller of the two values ends it.
+    With `request_timeout=False`, the limit of the server covers only the authorization of the command.
     A `concurrent` command starts at once, also while a run of the same conversation is active.
     """
     return CommandRegistration(
@@ -143,4 +145,5 @@ def register_command[Result: BaseModel](
         description=description,
         handler=_CommandHandler(handler, timeout_seconds),
         concurrent=concurrent,
+        request_timeout=request_timeout,
     )

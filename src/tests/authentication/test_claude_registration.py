@@ -72,6 +72,7 @@ async def test_claude_provider_registers_after_codex_only_with_its_parts(mocker:
 
 
 async def test_ended_login_makes_the_provider_disconnected(mocker: MockerFixture) -> None:
+    mocker.patch('ovid_core.oauth.refresh._OTHER_SAVE_SECONDS', 0)
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(400, json={'error': 'invalid_grant'}))
     store = MemoryClaudeTokenStore()
     await store.save(make_claude_tokens(expired=True))

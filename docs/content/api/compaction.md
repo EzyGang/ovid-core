@@ -118,7 +118,7 @@ compaction = CompactionCapability[None](
 This mode has these rules:
 
 - `keep_tokens`, `keep_messages` and `summary_prompt` raise `ValueError`, because the summarizer replaces them.
-- The size of the history is the usage of the last response plus an estimate for each later message.
+- The size of the history is the usage of the last response plus an estimate for each later message. A response from before the last compaction does not count, because it reports the replaced history.
 - `estimate_message_tokens(message)` returns that estimate. It is four characters for each token, and 1,600 tokens for each image. It counts the full tool results and the thinking, which `serialize_conversation` shortens or leaves out.
 - The kept messages never start with a tool result. When the limit falls on a tool result, they start after it.
 - When the summary agent fails, the run continues with the full history. When the history is larger than `context_window`, the run fails with the error of the summary agent.

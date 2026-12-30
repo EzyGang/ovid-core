@@ -3,7 +3,7 @@ import sys
 import pytest
 from pydantic import ValidationError
 from pydantic_ai.capabilities import ImageGeneration, Thinking, ToolSearch, WebFetch, WebSearch, XSearch
-from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.messages import BinaryContent, ModelRequest, UserPromptPart
 from pydantic_ai.models.anthropic import AnthropicCompaction
 from pydantic_ai.models.openai import OpenAICompaction
 from pytest_mock import MockerFixture
@@ -75,6 +75,18 @@ def test_provider_capability_identity_and_configuration_validation_are_stable() 
     assert native.trigger is not None
     assert native.trigger([ModelRequest(parts=(UserPromptPart('x' * 10_000),))])
     assert not native.trigger([ModelRequest(parts=(UserPromptPart('x'),))])
+
+
+@pytest.mark.parametrize(('images', 'compacts'), ((1, False), (7, True)))
+def test_an_image_counts_with_its_fixed_cost_for_the_compaction_trigger(images: int, compacts: bool) -> None:
+    native = adapt_integration_capability(
+        ProviderCapability[None](
+            id='compaction', config=OpenAICompactionCapabilityConfig(stateless=True, estimated_token_threshold=10_000)
+        )
+    )
+    image = BinaryContent(data=bytes(1_048_576), media_type='image/png')
+
+    assert native.trigger([ModelRequest(parts=(UserPromptPart(['Look.', *[image] * images]),))]) is compacts
 
 
 @pytest.mark.parametrize(

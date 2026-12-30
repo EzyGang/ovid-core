@@ -50,6 +50,9 @@ class KeyringTokenStore[Tokens: BaseModel]:
     async def compare_and_swap(self, expected_revision: int, tokens: Tokens) -> bool:
         return await self._mutate(tokens, expected_revision)
 
+    async def compare_and_delete(self, expected_revision: int) -> bool:
+        return await self._mutate(None, expected_revision)
+
     async def _mutate(self, tokens: Tokens | None, expected_revision: int | None = None) -> bool:
         return await run_to_completion(asyncio.to_thread(self._replace, tokens, expected_revision))
 

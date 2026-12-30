@@ -11,6 +11,7 @@ A policy decides over the call that the tools describe, and these things stay hi
 
 - A script file, `python3 -c`, `make` or `ssh` can run a command that the text of the call does not show.
 - A program or an expansion can make a path at run time. No restricted folder and no path rule sees it.
+- A restricted folder sees a command for a folder around it only for the common programs, such as `grep -r`, `git grep`, `rg`, `find`, `cp -r`, `tar`, `ls -R`, `rm -r`, `mv`, `chmod -R` and `chown -R`.
 - A tool can describe its calls in a wrong way. The policy believes each tool of the application and of its plugins.
 - A file can become a symbolic link between the check and the call.
 
@@ -119,7 +120,7 @@ The first step that answers wins:
 1. An entry of the `blocklist` denies the call.
 2. A `deny` rule denies the call.
 3. An approval of the user for exactly this call lets it run.
-4. A restricted folder asks, also when a rule, a grant or the mode allows the call.
+4. A restricted folder asks, also when a rule, a grant or the mode allows the call. A command that nobody can read also asks here when a `deny` rule can cover it. A command with an unknown value that can match a blocklist entry asks too.
 5. A question of a hook or of the tool itself, or an `ask` rule, asks.
 6. An `allow` rule or a stored grant lets the call run.
 7. The mode lets the call run.
@@ -153,6 +154,11 @@ A tool with `ToolApproval(required=True)` asks when neither a rule nor the mode 
 - A call with several commands or paths needs an `allow` for each of them.
 - A `deny` or `ask` rule ignores letter case. An `allow` rule keeps it.
 - A `deny` or `ask` rule also sees the command behind `sudo` or in `bash -c`. An `allow` rule covers only a command whose program is certain.
+- A `cd` or a `pushd` changes the folder of the commands after it, for a rule with a `path` and for a grant. When nobody knows the folder, for example after `cd "$DIR"`, no such `allow` rule and no grant covers the command, and such a `deny` rule asks.
+- An `allow` rule with a `path` covers a command after `cd` only when the folder exists. A `cd` that fails leaves the next command in the folder before it.
+- A `deny` or `ask` rule and a pattern of the blocklist compare more than the written text. They see `/bin/rm x` and `rm.exe x` as `rm x`. They also ignore the options before the subcommand of `git`, so `git push*` matches `git -C lib push`. An `allow` rule compares only the written text.
+- Other programs also have options before a subcommand, for example `docker --context x push`. Write `docker*push*` to match such a command.
+- An `allow` rule with only a `path` covers files and no command. A command in that folder can also change files in other places. Add `tool` or `match` to allow the commands in a folder.
 - A search asks when a file of a `deny` or `ask` rule can be in its folder.
 - A rule that nobody can check, because the tool does not describe the call, asks.
 
@@ -194,7 +200,7 @@ The method runs before each start of the tool, so it must change nothing.
 | Entry | Use |
 | --- | --- |
 | `PathAccess(path, kind)` | A file or a folder. `kind` is `read`, `write` or `search`. A relative path starts at the workspace root. |
-| `CommandAccess(folder, reading, paths)` | A shell command. [`describe_shell_call`](../native/shell.md#read-a-command-for-your-own-rule) of Ovid Native builds it. |
+| `CommandAccess(folder, reading, paths, searched)` | A shell command. [`describe_shell_call`](../native/shell.md#read-a-command-for-your-own-rule) of Ovid Native builds it. |
 | `ResourceAccess(scheme, url, asks)` | A resource with a URL. `asks=True` wants a question outside `yolo` and `write`. |
 
 - Declare `complete=True` only when you know all effects. The policy cannot find a wrong declaration.
@@ -224,6 +230,12 @@ blocklist = CommandBlocklist(
 
 `matches` gets each command that the text can run, also behind a launcher such as `sudo`.
 A text that the reader cannot follow is blocked too.
+
+`unknown_values` lists the values to try for a variable or a substitution whose value nobody knows, for example `/`:
+
+- No rule and no grant allows a command when an entry or a pattern matches with one of them.
+- When a complete argument is unknown and an entry matches, the command asks in each mode. `rm -rf "$DIR"` asks, and `rm -rf "$DIR/build"` does not. `rm -rf "$DIR/"` and `rm -rf "$DIR"/*` ask too, because an empty value makes them delete the root.
+- Set `asks_for_unknown=False` in a `BlockedCommand` that would ask for normal commands, for example an entry for `kill -1`.
 Ovid Core has no entries of its own.
 
 ## Keep the answers of the user

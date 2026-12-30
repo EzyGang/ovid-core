@@ -1,15 +1,20 @@
+import asyncio
 import time
 from collections.abc import AsyncGenerator
 from typing import Never
 
 import httpx2
 from mcp.client.auth import OAuthClientProvider
+from mcp.shared._httpx_utils import request_within_origin
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
+from mcp.shared.inbound import MCP_PROTOCOL_VERSION_HEADER
 from pydantic import AnyUrl, Field, SecretStr
 
+from ovid_core._cancellation import run_to_completion
 from ovid_core.mcp.errors import MCPSignInRequiredError
 from ovid_core.mcp.models import MCPHTTPTransportConfig, MCPOAuthConfig
 from ovid_core.models import BaseModel
+from ovid_core.oauth.refresh import REFRESH_TIMEOUT_SECONDS
 from ovid_core.oauth.store import TokenSnapshot, TokenStore
 
 
@@ -97,6 +102,12 @@ class MCPTokenStorage:
             issuer=client_info.issuer,
         )
 
+    async def has_changed(self) -> bool:
+        """Tell whether another writer changed the store after the last access of this storage."""
+        current = await self._store.load_snapshot()
+
+        return self._snapshot is not None and self._snapshot.revision != current.revision
+
     async def _load(self) -> MCPOAuthRecord:
         self._snapshot = await self._store.load_snapshot()
 
@@ -127,6 +138,7 @@ class _ConnectionAuth(OAuthClientProvider):
             server_url, metadata, storage, redirect_handler=refuse_sign_in, callback_handler=refuse_sign_in
         )
         self._server_id = server_id
+        self._storage = storage
 
     async def _initialize(self) -> None:
         await super()._initialize()
@@ -139,6 +151,7 @@ class _ConnectionAuth(OAuthClientProvider):
         self._initialized = False
         refreshed = False
         while True:
+            await self._refresh_expired_token(request)
             flow = super()._auth_flow(request)
             try:
                 outgoing = await anext(flow)
@@ -151,10 +164,34 @@ class _ConnectionAuth(OAuthClientProvider):
                 return
             finally:
                 await flow.aclose()
+            if await self._storage.has_changed():
+                self._initialized = False
+                continue
             if refreshed or not self.context.can_refresh_token():
                 raise MCPSignInRequiredError(self._server_id)
             refreshed = True
             self.context.token_expiry_time = time.time() - 1
+
+    async def _refresh_expired_token(self, request: httpx2.Request) -> None:
+        async with self.context.lock:
+            if not self._initialized:
+                await self._initialize()
+            if self.context.is_token_valid() or not self.context.can_refresh_token():
+                return
+
+            self.context.protocol_version = request.headers.get(MCP_PROTOCOL_VERSION_HEADER)
+            await run_to_completion(self._send_refresh(await self._refresh_token()))
+
+    async def _send_refresh(self, refresh: httpx2.Request) -> None:
+        # The client of the connection drops the answer when the run is cancelled, so this request has its own client.
+        try:
+            async with asyncio.timeout(REFRESH_TIMEOUT_SECONDS), httpx2.AsyncClient(timeout=None) as client:
+                response = await request_within_origin(
+                    client, refresh.method, refresh.url, headers=refresh.headers, content=refresh.content
+                )
+        except TimeoutError:
+            raise httpx2.ReadTimeout('Token refresh timed out', request=refresh) from None
+        await self._handle_refresh_response(response)
 
 
 def build_connection_auth(

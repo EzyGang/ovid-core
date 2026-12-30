@@ -6,7 +6,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
-from ovid_core.errors import ToolApprovalRequired
+from ovid_core.errors import ToolApprovalRequired, ToolExecutionError
 from ovid_core.hooks import BaseToolHook, ToolCall
 from ovid_core.permissions import ApprovalMode, PermissionPolicy, PermissionRule, SessionAnswers
 from ovid_core.runtime import DeferredRunResult, RunResult
@@ -52,8 +52,11 @@ class BrokenTool(NoteTool):
 
 
 class BrokenStartHook(BaseToolHook[None]):
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
     async def handle_tool_start(self, context: ToolExecutionContext[None], call: ToolCall) -> None:
-        raise ValueError('no snapshot')
+        raise self.error
 
 
 @pytest.mark.parametrize('mode', MODES)
@@ -201,14 +204,17 @@ async def test_the_start_event_comes_once_after_the_approval(tmp_path: Path) -> 
     assert hook.events == ['before:a.txt', 'before:a.txt', 'start:a.txt']
 
 
-async def test_a_failed_start_hook_denies_the_call() -> None:
+@pytest.mark.parametrize(
+    ('error', 'reason'), [(ValueError('private'), ''), (ToolExecutionError('The disk is full.'), ' The disk is full.')]
+)
+async def test_a_failed_start_hook_denies_the_call_with_the_reason_that_it_gives(error: Exception, reason: str) -> None:
     tool = NoteTool()
     model = ScriptedModel(('note', {'path': 'a.txt'}), 'Done.')
-    agent = await build_agent(model, tool, permissions=None, hooks=(BrokenStartHook(),))
+    agent = await build_agent(model, tool, permissions=None, hooks=(BrokenStartHook(error),))
 
     result = await agent.run('Go.', deps=None)
 
-    assert get_returns(result.messages) == [('denied', 'Tool call denied: hook BrokenStartHook failed.')]
+    assert get_returns(result.messages) == [('denied', f'Tool call denied: hook BrokenStartHook failed.{reason}')]
     assert tool.ran == []
 
 

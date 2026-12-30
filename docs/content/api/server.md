@@ -25,7 +25,7 @@ Import from `ovid_core.server.models`.
 
 - The read of an HTTP request body.
 - The authorization of a request, which includes the authorization of a run.
-- A stdio command.
+- A stdio command, except a command with `request_timeout=False`.
 
 With `None`, the server sets no deadline for them.
 
@@ -624,7 +624,7 @@ Import these names from `ovid_core.server`:
 
 | Name | Effect |
 | --- | --- |
-| `register_command(command_id=, description=, handler=, timeout_seconds=300, concurrent=False)` | Return a `CommandRegistration`. The handler returns a Pydantic model, and the client gets it as JSON. |
+| `register_command(command_id=, description=, handler=, timeout_seconds=300, concurrent=False, request_timeout=True)` | Return a `CommandRegistration`. The handler returns a Pydantic model, and the client gets it as JSON. |
 | `build_command_handler(arguments_type, operation)` | Validate the arguments, and call `operation` with them |
 | `validate_command_arguments(arguments_type)` | A decorator for a handler that also needs the `RequestContext` and the `AuthorizationResult` |
 | `wrap_contextless_command(callback)` | Make a handler from an async function that needs nothing of the request |
@@ -648,11 +648,12 @@ rename_command = register_command(
 ```
 
 - `timeout_seconds` and `ServerConfig.request_timeout_seconds` both limit the command. With `None`, only the limit of the server applies.
+- With `request_timeout=False`, the limit of the server covers only the authorization of the command. Use it for a command that waits as long as one of its arguments says.
 - Arguments that are not valid give `command_failed`.
 
 ### Command sets
 
-Core has builders for three sets of commands. Pass their results to `commands`:
+Core has builders for four sets of commands. Pass their results to `commands`:
 
 ```python
 server = create_stdio_server(
@@ -660,6 +661,7 @@ server = create_stdio_server(
     authorize=allow_parent_process,
     commands=(
         *build_authentication_commands(service),
+        *build_deferred_commands(store),
         *build_task_commands(background, redactor),
         *build_mcp_commands(
             load_servers=load_servers, token_stores=token_stores, credential_resolver=EnvironmentCredentialResolver()
@@ -683,6 +685,16 @@ It cannot decide about one provider or one MCP server, so use the command sets o
 | `auth-submit` | `session_id`, `value` | `AuthenticationSessionUpdate` |
 | `auth-cancel` | `session_id` | `status: AuthenticationStatus` |
 | `auth-disconnect` | `provider` | `status: AuthenticationStatus` |
+
+`build_deferred_commands(store)` takes a [`DeferredToolRequestStore`](persistence.md):
+
+| Command ID | Arguments | Result |
+| --- | --- | --- |
+| `deferred-calls-list` | `conversation_id` | `requests`, with the value of `requests` in the result of the paused run, or `null` when no call waits |
+
+A client uses it after a restart, or after a branch or a fork, to show the open calls again.
+It then sends a run request with `answers`.
+`load_open_requests(store, conversation_id)` gives the same calls to an application in process.
 
 `build_task_commands(background, redactor)` takes the [`BackgroundChildRuns`](child_runs.md#service) of the application, or `None` for a server without background tasks:
 
@@ -719,6 +731,8 @@ It cannot decide about one provider or one MCP server, so use the command sets o
 
 The `state` is `connected`, `failed` or `needs_sign_in`.
 The `target` of a server is its command, or its host and port. It contains no argument, path or query.
+`mcp-login-start` and `mcp-logout` report `command_failed` for an unknown `server_id`, and the message names the configured servers.
+`mcp-debug` returns the state `failed` with the same message.
 
 ### Server event hub
 
@@ -825,8 +839,12 @@ Cleanup follows this sequence:
 1. The stdio server calls `disconnected`. An application can start a limit for its own process end there, because a blocked tool can delay the steps below.
 2. The stdio server cancels active runs.
 3. Each cancelled run starts its partial commit, waits for it for at most `shutdown_grace_seconds`, and writes its `run_failed` and error frames.
-4. The stdio server waits for the run tasks for at most `shutdown_grace_seconds`.
-5. The stdio server invokes the shutdown callback, which has its own `shutdown_grace_seconds` limit.
+4. The stdio server waits for the run tasks and the active commands for at most `shutdown_grace_seconds` together.
+5. The stdio server cancels each command that did not end in that time, and sends no response for it.
+6. The stdio server invokes the shutdown callback, which has its own `shutdown_grace_seconds` limit.
+
+A cancelled command can still end its cleanup, and the server waits for it without a limit.
+So protect a write of several steps from the cancellation, for example with `asyncio.shield`, and wait for its end.
 
 The wait in step 4 also bounds the commit waits of step 3, so the server adds no other wait for the commits.
 A commit that does not finish in that time is not cancelled, and the process can exit before it ends.

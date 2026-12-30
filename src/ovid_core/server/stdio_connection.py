@@ -71,6 +71,15 @@ class _StdioConnection:
         self._owner = _ConnectionOwner()
         self._operations: dict[str, RunId] = {}
         self._pending: dict[asyncio.Future[None], None] = {}
+        self._command_tasks: set[asyncio.Task[None]] = set()
+
+    async def close_commands(self, deadline: float) -> None:
+        """Cancel the commands that still run at the deadline. The task group waits until they end their cleanup."""
+        if not self._command_tasks:
+            return
+        _, active = await asyncio.wait(self._command_tasks, timeout=deadline - asyncio.get_running_loop().time())
+        for task in active:
+            task.cancel()
 
     async def receive(self, line: bytes) -> None:
         try:
@@ -122,7 +131,9 @@ class _StdioConnection:
                 if not done.done():
                     self._operations[request.request_id] = operation.run_id
             else:
-                self._tasks.create_task(execute(None), eager_start=True)
+                command = self._tasks.create_task(execute(None), eager_start=True)
+                self._command_tasks.add(command)
+                command.add_done_callback(self._command_tasks.discard)
         except Exception as error:
             self._pending.pop(done, None)
             done.set_result(None)
@@ -202,13 +213,17 @@ class _StdioConnection:
 
     async def _run_command(self, request: StdioCommandRequest) -> None:
         context = _build_request_context(request.request_id, f'/commands/{request.command_id}')
-        handler = self._runtime.trees.run_command if request.command_id in self._builtins else self._run_app_command
-        async with asyncio.timeout(self._config.request_timeout_seconds):
-            result = await handler(request.command_id, request.arguments, context)
+        async with asyncio.timeout(self._config.request_timeout_seconds) as deadline:
+            if request.command_id in self._builtins:
+                result = await self._runtime.trees.run_command(request.command_id, request.arguments, context)
+            else:
+                result = await self._run_app_command(request.command_id, request.arguments, context, deadline)
 
         await self._write_response(StdioCommandResultResponse(request_id=request.request_id, result=result))
 
-    async def _run_app_command(self, command_id: str, arguments: JsonValue, context: RequestContext) -> JsonValue:
+    async def _run_app_command(
+        self, command_id: str, arguments: JsonValue, context: RequestContext, deadline: asyncio.Timeout
+    ) -> JsonValue:
         try:
             command = self._commands[command_id]
         except KeyError as error:
@@ -218,6 +233,8 @@ class _StdioConnection:
         authorization = await self._authorize(context, f'command:{command_id}')
         if not authorization.allowed:
             raise _AuthorizationDeniedError
+        if not command.request_timeout:
+            deadline.reschedule(None)
 
         try:
             return _JSON_VALUE_ADAPTER.validate_python(await command.handler(context, authorization, arguments))

@@ -19,11 +19,11 @@ class RebuildingAgent[Configuration, Deps, Output, Build: AgentBuild[Any, Any, A
     _builds: AgentBuilds[Configuration, Build]
 
     async def close(self) -> None:
-        """Wait for the active runs and close all builds. Stop the background children first."""
+        """Refuse new runs, wait for the active runs and close all builds. Stop the background children first."""
         await self._builds.close()
 
     async def get_current_build(self) -> Build:
-        """Return the build of the active run, or the build for the present configuration when no run is active."""
+        """Return the newest build. Without an active run, it is the build of the present configuration."""
         return await self._builds.get_current()
 
 

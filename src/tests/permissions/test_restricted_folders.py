@@ -52,6 +52,9 @@ def test_a_call_reaches_a_restricted_folder_by_a_resolved_path_or_a_search_aroun
         (run_command('ls', folder='secret/sub'), True),
         (run_command('cat', paths=('secret/key',)), True),
         (run_command('cat', paths=('notes.txt',)), False),
+        (run_command('grep -r x .', paths=('.',)), False),
+        (run_command('grep -r x .', paths=('.',), searched=('.',)), True),
+        (run_command('grep -r x docs', searched=('docs',)), False),
         (
             CallAccess(
                 complete=True, resources=(ResourceAccess(scheme='file', url='file://{root}tmp/../{folder}/secret'),)

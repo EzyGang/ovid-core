@@ -240,7 +240,7 @@ Each suite is a base class. Subclass it in your tests, and return your store fro
 | --- | --- |
 | `ConversationStoreSuite` | `ConversationStore`, and each of `ConversationHistoryStore`, `DeferredToolRequestStore`, `ConversationJournalStore` and `ConversationTreeStore` that the store implements |
 | `ConversationStateStoreSuite` | `ConversationStateStore` |
-| `TokenStoreSuite` | `TokenStore`. Implement `build_tokens(label)` too. |
+| `TokenStoreSuite` | `TokenStore`, and `ConditionalDeleteTokenStore` when the store implements it. Implement `build_tokens(label)` too. |
 | `ArtifactStoreSuite` | `ArtifactStore` |
 | `PrunedResultStoreSuite` | `PrunedResultStore` |
 

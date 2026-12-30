@@ -175,6 +175,9 @@ Apply replaces each file through a temporary file in the same directory.
 The replacement preserves file permissions.
 Filesystems do not provide one atomic transaction across multiple paths.
 
+The `ast_edit_preview` tool refuses a replacement with the [label of a secret](files.md#secret-labels), unless the pattern contains the label too.
+Use a metavariable to keep a secret value.
+
 Use `list_rewrite_paths(proposal_id)` to get the root-relative path of each file that a pending proposal changes.
 It keeps the proposal, and it raises `AstProposalNotFoundError` for an unknown proposal ID.
 An application can use the paths to approve or deny `ast_edit_apply` by path.

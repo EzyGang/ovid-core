@@ -4,6 +4,7 @@ from traceback import format_exception
 
 import httpx2
 import pytest
+from pytest_mock import MockerFixture
 
 from ovid_core.claude import ClaudeAuth, ClaudeOAuthConfig, ClaudeTokens, ClaudeTokenSnapshot, MemoryClaudeTokenStore
 from ovid_core.errors import ClaudeAuthError, ErrorCode
@@ -113,7 +114,8 @@ async def test_writer_that_saved_first_wins_without_a_second_refresh() -> None:
         assert await auth._request_tokens() == replacement
 
 
-async def test_invalid_grant_ends_the_login() -> None:
+async def test_invalid_grant_ends_the_login(mocker: MockerFixture) -> None:
+    mocker.patch('ovid_core.oauth.refresh._OTHER_SAVE_SECONDS', 0)
     server = FakeClaudeServer(refresh=lambda _: httpx2.Response(400, json={'error': 'invalid_grant'}))
     store = await _create_store(make_claude_tokens(expired=True))
     async with open_claude_auth(server, store) as auth:

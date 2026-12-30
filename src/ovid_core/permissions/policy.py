@@ -47,12 +47,13 @@ class PermissionPolicy:
 
     The application passes each choice and stores each answer. The order for each call is the blocklist, a `deny` rule,
     a restricted folder, an `ask` rule, an `allow` rule or a grant, the mode, and then an answer for the session.
-    The user answers a call in a restricted folder, also when a rule, a grant or the mode allows it.
+    The user answers a call in a restricted folder, also when a rule, a grant or the mode allows it. The same applies to
+    a command that a `deny` rule or the blocklist cannot check.
     An approved call still meets the blocklist and the `deny` rules.
 
     The modes differ in what asks, after the rules and the grants:
 
-    - `yolo`: nothing. The `ask` rules do not apply.
+    - `yolo`: nothing. The `ask` rules do not apply. The user still answers what no check can tell.
     - `write`: commands, changes outside the workspace, calls that their tool does not describe, and MCP tools.
     - `ask`: also changes in the workspace, and resources that want a question.
     - `always_ask`: the same as `ask`, without grants and answers for the session.
@@ -116,10 +117,24 @@ class PermissionPolicy:
 
         folder = self._folders.find(access, call.arguments)
         if folder is not None:
-            return self._ask_for_folder(request, folder)
+            reason = request.approval.reason if request.approval.required else f'Restricted folder: {folder}'
+            fact, metadata = f'{folder} is a restricted folder', {'restricted_folder': folder}
+            return self._ask_in_each_mode(request, reason=reason, fact=fact, metadata=metadata)
+        fact = self._find_risk(self._get_rule_name(call), described)
+        if fact is not None:
+            return self._ask_in_each_mode(request, reason=f'{fact[0].upper()}{fact[1:]}', fact=fact, metadata={})
         if request.question is None and self._is_allowed(request, verdict):
             return None
         return self._ask(request, can_reuse_answer=verdict != 'ask')
+
+    def _find_risk(self, tool: str, access: CallAccess) -> str | None:
+        """Return why a `deny` rule or the blocklist cannot check a command of the call."""
+        rule = self._rules.find_unchecked_denial(tool, access)
+        if rule is not None:
+            return f'nobody can tell whether the command breaks the {rule.label} {rule.format_fields()}'
+        if self._blocklist is None:
+            return None
+        return next(filter(None, (self._blocklist.find_question(item.reading) for item in access.commands)), None)
 
     def _is_allowed(self, request: PermissionRequest, verdict: Verdict | None) -> bool:
         if self._mode == 'yolo':
@@ -140,18 +155,17 @@ class PermissionPolicy:
             and (bool(written) or any(resource.asks for resource in access.resources))
         )
 
-    def _ask_for_folder(self, request: PermissionRequest, folder: str) -> Deny | RequireApproval:
+    def _ask_in_each_mode(
+        self, request: PermissionRequest, *, reason: str | None, fact: str, metadata: Mapping[str, JsonValue]
+    ) -> Deny | RequireApproval:
         if self._refusal is not None:
             text = (
-                f'Call denied: {folder} is a restricted folder, and a non-interactive session cannot ask the user.\n'
+                f'Call denied: {fact}, and a non-interactive session cannot ask the user.\n'
                 'Do not run it again in another form.\n'
-                'If the task needs this folder, ask the user to do it.'
+                'If the task needs it, ask the user to do it.'
             )
             return Deny(message=text)
-        return RequireApproval(
-            reason=request.approval.reason if request.approval.required else f'Restricted folder: {folder}',
-            metadata={**_build_metadata(request), 'restricted_folder': folder},
-        )
+        return RequireApproval(reason=reason, metadata={**_build_metadata(request), **metadata})
 
     def _ask(self, request: PermissionRequest, *, can_reuse_answer: bool) -> Deny | RequireApproval | None:
         call, metadata = request.call, _build_metadata(request)

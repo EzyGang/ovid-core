@@ -93,6 +93,8 @@ To get newer models, run `genai_prices.UpdatePrices()` in the application.
 
 `get_available_api_key_model_options()` returns the same models as grouped `ModelSelectionOptions`.
 
+Both functions leave out a provider whose installed package does not load, and log a warning with the type of the error.
+
 Availability does not validate remote credentials or model access.
 Provider-specific environment requirements still apply, including AWS region configuration for Bedrock and Bedrock Mantle.
 

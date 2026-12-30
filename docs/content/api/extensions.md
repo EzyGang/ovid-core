@@ -618,7 +618,9 @@ The adapter fails closed:
 - An exception in `handle_after_tool` or `handle_tool_error` fails the call. The message is `Tool call failed: hook <hook class> failed.`
 - The adapter does not catch `asyncio.CancelledError`.
 
-The messages do not contain the exception text.
+A denial also contains the text of a `ToolExecutionError`, because the hook writes this text for the model.
+The adapter redacts the text and limits its length to `error_max_chars`.
+The messages do not contain the text of another exception.
 After a failed `handle_after_tool`, the original result does not go to the model.
 In the `'raise'` failure mode, a failed `handle_after_tool` or `handle_tool_error` raises `ToolExecutionError` with the message.
 
@@ -1471,7 +1473,7 @@ Import from `ovid_core.capabilities.integrations`.
 | `XSearchCapabilityConfig` | optional allowed/excluded handles, date range, image/video understanding, and output inclusion. |
 | `ToolSearchCapabilityConfig` | optional `strategy` (`keywords`, `bm25`, `regex`) and `max_results=10`. |
 | `CodeModeCapabilityConfig` | `tools='read_only'`, `max_tool_calls=100`, `max_duration_seconds=30` and `max_memory_bytes=268435456`. `tools` can also be `'no_approval'`. The three limits must be positive. Adds the `run_code` tool. See [Run tools from code](../guides/code-mode.md). |
-| `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. |
+| `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. The estimated threshold uses `estimate_context_tokens`, which counts an image with a fixed cost. |
 | `AnthropicCompactionCapabilityConfig` | `token_threshold=150000` with minimum 50000, optional instructions, and `pause_after_compaction=False`. |
 
 The adapter rejects a provider capability that the selected upstream provider does not support.
@@ -1637,6 +1639,8 @@ A connection never opens a browser:
 
 - It sends the stored access token.
 - It refreshes the token after expiry or after a `401` answer.
+- It finishes a started refresh and saves the token also when the run is cancelled. A refresh ends after 30 seconds at the latest.
+- After a `401` answer, it reads the store again and uses a token that another process saved.
 - When it cannot refresh, it raises `MCPSignInRequiredError`. The message names the server ID and the `/mcp login <id>` step.
 
 A server that needs sign-in does not stop a run. The run starts without the tools of that server.

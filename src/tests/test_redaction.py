@@ -28,6 +28,14 @@ def test_a_label_never_changes_when_another_value_occurs_in_it() -> None:
     assert redactor.redact('hunter-two-22 password-one') == '[secret: password-one] [secret: name]'
 
 
+def test_the_first_label_of_an_own_secret_is_found_and_another_label_is_not() -> None:
+    redactor = SecretRedactor((('one', 'hunter-two-22'), ('two', 'hunter-two-33')))
+
+    assert redactor.find_label('[secret: other] [secret: two] [secret: one]') == '[secret: two]'
+    assert redactor.find_label('[secret: other] hunter-two-22') is None
+    assert SecretRedactor().find_label('[secret: one]') is None
+
+
 def test_an_update_applies_at_once_and_keeps_the_first_name_and_the_old_values() -> None:
     redactor = SecretRedactor((('first', 'token-number-one'),))
 

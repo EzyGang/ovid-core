@@ -57,20 +57,23 @@ class Builds:
         return await create_rebuilding_agent(self.rules)
 
 
-async def test_a_change_during_a_stream_applies_to_the_next_run_and_blocks_no_command(mocker: MockerFixture) -> None:
+async def test_a_run_inside_an_active_run_uses_a_change_and_the_active_run_keeps_its_build(
+    mocker: MockerFixture,
+) -> None:
     builds = Builds(mocker)
     managed = await builds.open_agent()
 
-    async with managed.agent.stream('First turn.', deps=None) as stream:
+    async with asyncio.timeout(5), managed.agent.stream('First turn.', deps=None) as stream:
         builds.selected = 'second'
         assert (await managed.get_current_build()).configuration == 'first'
-        following = asyncio.create_task(managed.agent.run('Next turn.', deps=None))
+        assert (await managed.agent.run('Nested turn.', deps=None)).output == 'second'
+        assert (await managed.get_current_build()).configuration == 'second'
         async for _event in stream:
             pass
         assert stream.result.output == 'first'
-        assert (builds.built, builds.closed) == (['first'], [])
+        assert (builds.built, builds.closed) == (['first', 'second'], [])
 
-    assert (await following).output == 'second'
+    await asyncio.sleep(0.01)
     with pytest.raises(CompactionUnavailableError):
         await managed.agent.compact(())
     assert builds.closed == ['first']
@@ -79,6 +82,23 @@ async def test_a_change_during_a_stream_applies_to_the_next_run_and_blocks_no_co
     assert builds.closed == ['first', 'second']
     with pytest.raises(RuntimeError):
         await managed.agent.run('Closed.', deps=None)
+
+
+async def test_a_close_waits_for_the_active_run_and_refuses_a_run_inside_it(mocker: MockerFixture) -> None:
+    builds = Builds(mocker)
+    managed = await builds.open_agent()
+
+    async with asyncio.timeout(5), managed.agent.stream('First turn.', deps=None) as stream:
+        closing = asyncio.create_task(managed.close())
+        await asyncio.sleep(0)
+        with pytest.raises(RuntimeError, match='closed'):
+            await managed.agent.run('Nested turn.', deps=None)
+        async for _event in stream:
+            pass
+        assert builds.closed == []
+
+    await closing
+    assert builds.closed == ['first']
 
 
 async def test_parallel_runs_after_a_change_share_one_new_build(mocker: MockerFixture) -> None:
@@ -121,6 +141,29 @@ async def test_a_change_stops_the_background_children_during_a_run_only_for_a_re
         async for _event in stream:
             pass
 
+    await managed.close()
+
+
+async def test_children_of_a_replaced_build_stop_also_when_its_run_starts_them_after_the_change(
+    mocker: MockerFixture,
+) -> None:
+    builds = Builds(mocker)
+    background = mocker.create_autospec(BackgroundChildRuns, instance=True)
+    builds.rules = replace(builds.rules, background=background, get_stop_reason=lambda old, new: f'{old} to {new}')
+    managed = await builds.open_agent()
+
+    async with asyncio.timeout(5), managed.agent.stream('First turn.', deps=None) as stream:
+        builds.selected = 'second'
+        await managed.agent.run('Nested turn.', deps=None)
+        background.cancel_for_profiles.reset_mock()
+        async for _event in stream:
+            pass
+        background.wait_for_profiles.assert_not_called()
+    await asyncio.sleep(0.01)
+
+    background.cancel_for_profiles.assert_awaited_once_with((), reason='first to second')
+    background.wait_for_profiles.assert_awaited_once_with(())
+    assert builds.closed == ['first']
     await managed.close()
 
 
