@@ -130,14 +130,19 @@ def estimate_context_tokens(messages: tuple[AgentMessage, ...]) -> int:
 
     The result is an estimate for all messages when no response reports the size of the current history.
     """
-    if any(_is_provider_compaction(message) for message in messages):
-        return sum(estimate_message_tokens(message) for message in messages)
-
     summarized_at = next(
-        (message.timestamp for message in reversed(messages) if any(map(get_summary_text, message.parts))), None
+        (
+            message.timestamp
+            for message in reversed(messages)
+            if _is_provider_compaction(message) or any(map(get_summary_text, message.parts))
+        ),
+        None,
     )
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
+        # The usage of this response can report the history that the compaction replaced.
+        if _is_provider_compaction(message):
+            break
         usage = message.request_usage
         if usage is None or usage.total_tokens == 0:
             continue

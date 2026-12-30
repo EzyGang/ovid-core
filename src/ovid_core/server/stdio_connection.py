@@ -71,6 +71,15 @@ class _StdioConnection:
         self._owner = _ConnectionOwner()
         self._operations: dict[str, RunId] = {}
         self._pending: dict[asyncio.Future[None], None] = {}
+        self._command_tasks: set[asyncio.Task[None]] = set()
+
+    async def close_commands(self, deadline: float) -> None:
+        """Cancel the commands that still run at the deadline. The task group waits until they end their cleanup."""
+        if not self._command_tasks:
+            return
+        _, active = await asyncio.wait(self._command_tasks, timeout=deadline - asyncio.get_running_loop().time())
+        for task in active:
+            task.cancel()
 
     async def receive(self, line: bytes) -> None:
         try:
@@ -122,7 +131,9 @@ class _StdioConnection:
                 if not done.done():
                     self._operations[request.request_id] = operation.run_id
             else:
-                self._tasks.create_task(execute(None), eager_start=True)
+                command = self._tasks.create_task(execute(None), eager_start=True)
+                self._command_tasks.add(command)
+                command.add_done_callback(self._command_tasks.discard)
         except Exception as error:
             self._pending.pop(done, None)
             done.set_result(None)

@@ -119,6 +119,7 @@ A new process does not know an earlier refusal.
 - The result leaves out each provider that raises `CredentialError`, and `rejected` contains the IDs of these providers in definition order.
 - If every connected provider raises `CredentialError`, the method raises `ProviderLoginError`. The message names the providers, for example `Codex subscription rejected the saved login`.
 - If a provider raises `CredentialError` or `ModelResolutionError` with the code `provider_unavailable`, the method raises `ProviderLoginError`, also when other providers work. The message is, for example, `Codex subscription cannot be reached. Check the network connection and try again.`
+- The result leaves out each provider that raises `ProviderPackageError`, because its installed package does not load. If no other provider is connected, the method raises that error.
 - If a provider raises a different exception, such as `ModelResolutionError` for an invalid model catalog, the method raises that exception.
 - If no provider is connected, the method raises `AuthenticationError`.
 

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Collection, Iterable
 from functools import partial
 from importlib.util import find_spec
@@ -18,10 +19,12 @@ from ovid_core.adapters.pydantic_ai._model_capabilities import get_model_capabil
 from ovid_core.adapters.pydantic_ai._newer_models import find_newer_models
 from ovid_core.config.models import ModelConfig
 from ovid_core.credentials.resolvers import ProviderAPIKeyResolver
-from ovid_core.errors import CredentialError, ModelResolutionError
+from ovid_core.errors import CredentialError, ModelResolutionError, ProviderPackageError
 from ovid_core.routing.models import KnownModel, ModelHandle
 from ovid_core.routing.options import ModelProviderOption, ModelSelectionOptions, build_model_selection_options
 
+
+logger = logging.getLogger(__name__)
 
 # The import of these SDKs takes seconds, so the list of providers only checks that they are installed.
 _SLOW_PROVIDER_SDKS = {
@@ -153,7 +156,10 @@ def get_available_api_key_model_options() -> ModelSelectionOptions:
 
 
 def get_available_api_key_providers() -> tuple[str, ...]:
-    """Return the providers of `get_available_api_key_model_options` in the same order, but load no slow SDK."""
+    """Return the providers of `get_available_api_key_model_options` in the same order, but load no slow SDK.
+
+    So a slow SDK that is installed but does not load stays in this list.
+    """
     return tuple(
         sorted(provider for provider, known in _group_agent_models().items() if _is_available(provider, known))
     )
@@ -161,6 +167,8 @@ def get_available_api_key_providers() -> tuple[str, ...]:
 
 def get_api_key_provider_options(provider: str) -> ModelProviderOption:
     models = _find_api_key_models(provider=provider, known=_group_agent_models()[provider])
+    if not models:
+        raise ProviderPackageError(f'The package of the provider {provider!r} does not load')
     return build_model_selection_options(models=models).providers[0]
 
 
@@ -175,9 +183,10 @@ def _group_agent_models() -> dict[str, list[str]]:
 
 def _is_available(provider: str, known: Collection[str]) -> bool:
     sdk = _SLOW_PROVIDER_SDKS.get(provider.removeprefix('gateway/'))
-    if sdk is None:
-        return bool(_find_api_key_models(provider=provider, known=known))
+    return bool(_find_api_key_models(provider=provider, known=known)) if sdk is None else _is_installed(sdk)
 
+
+def _is_installed(sdk: str) -> bool:
     try:
         return find_spec(sdk) is not None
     except ImportError:
@@ -188,7 +197,11 @@ def _is_available(provider: str, known: Collection[str]) -> bool:
 def _find_api_key_models(*, provider: str, known: Collection[str]) -> tuple[KnownModel, ...]:
     try:
         provider_class = infer_provider_class(provider)
-    except ImportError, ValueError:
+    except Exception as error:
+        # The import of a broken package can raise each type of error, and its text can hold a secret.
+        sdk = _SLOW_PROVIDER_SDKS.get(provider.removeprefix('gateway/'))
+        if not isinstance(error.__cause__, ModuleNotFoundError) or (sdk is not None and _is_installed(sdk)):
+            logger.warning('The package of the provider %r does not load: %s', provider, type(error).__name__)
         return ()
     if 'api_key' not in signature(provider_class).parameters:
         return ()

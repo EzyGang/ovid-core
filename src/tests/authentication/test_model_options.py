@@ -12,6 +12,7 @@ from ovid_core.errors import (
     ErrorCode,
     ModelResolutionError,
     ProviderLoginError,
+    ProviderPackageError,
 )
 from ovid_core.routing import ModelProviderOption, SelectionOption
 
@@ -75,6 +76,21 @@ async def test_unreachable_provider_stops_the_list_beside_a_working_and_a_reject
     assert str(raised.value) == 'Codex subscription cannot be reached. Check the network connection and try again.'
     assert raised.value.code is ErrorCode.PROVIDER_UNAVAILABLE
     assert raised.value.__cause__ is error
+
+
+async def test_a_provider_package_that_does_not_load_hides_only_its_provider(mocker: MockerFixture) -> None:
+    broken = build_definition(mocker, 'groq', mocker.AsyncMock(side_effect=ProviderPackageError('groq')))
+    working = build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_option('openai')))
+    refused = build_definition(mocker, 'codex', mocker.AsyncMock(side_effect=CodexAuthError('The login ended')))
+
+    options = await ProviderRegistry((broken, working)).get_model_options()
+
+    assert [provider.value for provider in options.providers] == ['openai']
+    assert options.rejected == ()
+    with pytest.raises(ProviderPackageError, match='groq'):
+        await ProviderRegistry((broken,)).get_model_options()
+    with pytest.raises(ProviderLoginError, match='^codex rejected the saved login$'):
+        await ProviderRegistry((broken, refused)).get_model_options()
 
 
 @pytest.mark.parametrize('returns_other_provider', [False, True])

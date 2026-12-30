@@ -87,6 +87,10 @@ class ModelResolutionError(OvidCoreError):
     pass
 
 
+class ProviderPackageError(ModelResolutionError):
+    pass
+
+
 class AgentConstructionError(OvidCoreError):
     pass
 

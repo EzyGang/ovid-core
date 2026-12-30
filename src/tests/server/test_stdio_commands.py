@@ -11,6 +11,7 @@ from ovid_core.server import (
     AuthorizationResult,
     CommandRegistration,
     RequestContext,
+    ServerConfig,
     StdioCommandRequest,
     StdioRunRequest,
 )
@@ -88,3 +89,42 @@ async def test_a_command_reports_the_text_of_a_run_error_and_the_client_loss_com
 
     assert frames[-1]['error'] == {'code': 'command_failed', 'message': 'The session is open in another process'}
     assert order == ['disconnected', 'shutdown']
+
+
+async def test_the_server_ends_a_hanging_command_after_the_grace_time_and_waits_for_its_last_write() -> None:
+    order: list[str] = []
+
+    async def finish(_: RequestContext, __: AuthorizationResult, ___: JsonValue) -> JsonValue:
+        await asyncio.sleep(0.05)
+        return 'finished'
+
+    async def hang(_: RequestContext, __: AuthorizationResult, ___: JsonValue) -> JsonValue:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0.05)
+            order.append('saved')
+
+    async def shut_down() -> None:
+        order.append('shutdown')
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:  # pragma: no cover
+        del messages, info
+        yield 'unused'
+
+    frames = await open_stdio_session(
+        await build_registration(stream),
+        None,
+        StdioCommandRequest(request_id='finish', command_id='finish'),
+        StdioCommandRequest(request_id='hang', command_id='hang'),
+        StdioCommandRequest(request_id='queued', command_id='finish'),
+        commands=(
+            CommandRegistration(id='finish', description='End in the grace time.', handler=finish),
+            CommandRegistration(id='hang', description='Never end.', handler=hang),
+        ),
+        config=ServerConfig(shutdown_grace_seconds=1),
+        shutdown=shut_down,
+    )
+
+    assert [(frame['request_id'], frame['result']) for frame in frames] == [('finish', 'finished')]
+    assert order == ['saved', 'shutdown']

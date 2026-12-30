@@ -219,6 +219,10 @@ def test_context_estimate_uses_reported_usage_and_trailing_messages() -> None:
     assert estimate_context_tokens((summary, kept, TRAILING)) < 200
     assert estimate_context_tokens((summary, kept, TRAILING, later, TRAILING)) == 1_202
 
+    provider_summary = provider_summary.model_copy(update={'timestamp': written})
+    assert estimate_context_tokens((provider_summary, kept, TRAILING)) < 200
+    assert estimate_context_tokens((provider_summary, kept, TRAILING, later, TRAILING)) == 1_202
+
 
 def test_previous_summary_is_found_next_to_a_merged_prompt_and_in_the_format_of_the_harness() -> None:
     harness = OpaqueRequestPart(part_kind='compaction', payload={'part_kind': 'compaction', 'content': 'Harness.'})

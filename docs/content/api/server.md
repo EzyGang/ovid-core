@@ -825,8 +825,12 @@ Cleanup follows this sequence:
 1. The stdio server calls `disconnected`. An application can start a limit for its own process end there, because a blocked tool can delay the steps below.
 2. The stdio server cancels active runs.
 3. Each cancelled run starts its partial commit, waits for it for at most `shutdown_grace_seconds`, and writes its `run_failed` and error frames.
-4. The stdio server waits for the run tasks for at most `shutdown_grace_seconds`.
-5. The stdio server invokes the shutdown callback, which has its own `shutdown_grace_seconds` limit.
+4. The stdio server waits for the run tasks and the active commands for at most `shutdown_grace_seconds` together.
+5. The stdio server cancels each command that did not end in that time, and sends no response for it.
+6. The stdio server invokes the shutdown callback, which has its own `shutdown_grace_seconds` limit.
+
+A cancelled command can still end its cleanup, and the server waits for it without a limit.
+So protect a write of several steps from the cancellation, for example with `asyncio.shield`, and wait for its end.
 
 The wait in step 4 also bounds the commit waits of step 3, so the server adds no other wait for the commits.
 A commit that does not finish in that time is not cancelled, and the process can exit before it ends.

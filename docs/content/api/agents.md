@@ -734,12 +734,13 @@ Make a subclass to keep more values of a build, for example a status.
 
 These rules apply:
 
-- A run keeps its build until it ends. A change applies to the next run, which waits for the active runs.
+- A run keeps its build until it ends. A change applies to the next run, which starts at once, also inside a tool of an active run.
+- Two builds can be open at the same time. `build` can run while an earlier build has active runs, so it must not change or take over what these runs use.
 - A failed `load` or `build` fails the run. The agent never uses the old build after a change.
 - A configuration that changes during a build starts another build.
-- A replaced build closes when its background children end. `child_profiles` tells which children belong to it.
-- `get_current_build()` returns the build of the active run. Without an active run, it returns the build of the present configuration.
-- `close()` waits for the active runs and then closes all builds. Stop the background children first.
+- A replaced build closes when its runs and its background children end. `child_profiles` tells which children belong to it.
+- `get_current_build()` returns the newest build. Without an active run of that build, it first applies a change of the configuration.
+- `close()` refuses new runs, waits for the active runs and then closes all builds. Stop the background children first.
 
 ## Construction diagnostics
 

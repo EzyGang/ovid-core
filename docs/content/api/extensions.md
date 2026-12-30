@@ -1471,7 +1471,7 @@ Import from `ovid_core.capabilities.integrations`.
 | `XSearchCapabilityConfig` | optional allowed/excluded handles, date range, image/video understanding, and output inclusion. |
 | `ToolSearchCapabilityConfig` | optional `strategy` (`keywords`, `bm25`, `regex`) and `max_results=10`. |
 | `CodeModeCapabilityConfig` | `tools='read_only'`, `max_tool_calls=100`, `max_duration_seconds=30` and `max_memory_bytes=268435456`. `tools` can also be `'no_approval'`. The three limits must be positive. Adds the `run_code` tool. See [Run tools from code](../guides/code-mode.md). |
-| `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. |
+| `OpenAICompactionCapabilityConfig` | optional `stateless`, stateful token threshold, stateless message-count threshold, or stateless estimated-token threshold. Mode validation accepts one matching threshold. The estimated threshold uses `estimate_context_tokens`, which counts an image with a fixed cost. |
 | `AnthropicCompactionCapabilityConfig` | `token_threshold=150000` with minimum 50000, optional instructions, and `pause_after_compaction=False`. |
 
 The adapter rejects a provider capability that the selected upstream provider does not support.

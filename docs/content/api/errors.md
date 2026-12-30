@@ -21,6 +21,7 @@ OvidCoreError
 │   ├── PersistenceConflictError
 │   └── TodoStoreError
 ├── ModelResolutionError
+│   └── ProviderPackageError
 ├── AgentConstructionError
 │   ├── AgentRebuildError
 │   └── ExtensionCollisionError
@@ -74,6 +75,7 @@ OvidCoreError
 | `PersistenceError` | Invalid or unsupported persisted message records. |
 | `PersistenceConflictError` | A conversation state save with an expected revision that does not match the stored revision. |
 | `ModelResolutionError` | Unknown selectors, alias collisions, provider construction, Codex catalog, or incompatible model settings. |
+| `ProviderPackageError` | An installed provider package that does not load. `ProviderRegistry.get_model_options()` leaves out its provider, and raises the error only when no other provider is connected. |
 | `AgentConstructionError` | Agent or adapter extension compilation failures, and invalid Agent Skills libraries at run start. |
 | `AgentRebuildError` | A configuration that changed during each of the three builds of a rebuilding agent. |
 | `ExtensionCollisionError` | Duplicate capability, tool, or toolset IDs, and a tool name that two toolsets share. Server code `extension_collision`. |

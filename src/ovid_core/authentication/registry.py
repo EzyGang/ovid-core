@@ -14,7 +14,14 @@ from ovid_core.authentication.models import (
     AuthenticationStatus,
     ProviderAuthentication,
 )
-from ovid_core.errors import AuthenticationError, CredentialError, ErrorCode, ModelResolutionError, ProviderLoginError
+from ovid_core.errors import (
+    AuthenticationError,
+    CredentialError,
+    ErrorCode,
+    ModelResolutionError,
+    ProviderLoginError,
+    ProviderPackageError,
+)
 from ovid_core.routing import ModelProviderOption, ModelSelectionOptions, build_model_selection_options_from_providers
 
 
@@ -131,12 +138,14 @@ class ProviderRegistry:
                 raise outage from result
             if isinstance(result, CredentialError):
                 rejections[definition.id] = result
-            elif isinstance(result, BaseException):
-                raise result
-            else:
+            elif isinstance(result, ModelProviderOption):
                 providers.append(result)
+            elif not isinstance(result, ProviderPackageError):
+                raise result
+        if not providers and not rejections:
+            raise next(result for result in results if isinstance(result, ProviderPackageError))
         if not providers:
-            *others, last = (definition.label for definition in definitions)
+            *others, last = (definition.label for definition in definitions if definition.id in rejections)
             labels = f'{", ".join(others)} and {last}' if others else last
             raise ProviderLoginError(f'{labels} rejected the saved login') from next(iter(rejections.values()))
 
