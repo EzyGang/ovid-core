@@ -81,7 +81,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      RELEASE_VERSION: '0.3.0'
+      RELEASE_VERSION: '0.4.0'
+      NATIVE_VERSION: '0.3.1'
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -104,7 +105,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
       - name: Install the released packages
-        run: uv pip install "ovid-native==$RELEASE_VERSION" "ovid-extensions[documents,lsp]==$RELEASE_VERSION"
+        # The released ovid-native can exclude the version of this checkout. uv would then replace the checkout.
+        run: |
+          echo ovid-core > "$RUNNER_TEMP/overrides.txt"
+          uv pip install --overrides "$RUNNER_TEMP/overrides.txt" \
+            "ovid-native==$NATIVE_VERSION" "ovid-extensions[documents,lsp]==$RELEASE_VERSION"
       - name: Check that the tests use this checkout
         run: uv run --no-sync python -c 'import ovid_core; assert "site-packages" not in ovid_core.__file__'
       - name: Run the plugin tests

@@ -1,5 +1,5 @@
 {
-  "release": "0.3.1",
+  "release": "0.4.0",
   "modules": {
     "ovid_core.capabilities.base": {
       "BaseCapability": {
@@ -145,6 +145,18 @@
             },
             {
               "name": "error",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
+          "handle_tool_start": [
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "call",
               "kind": "POSITIONAL_OR_KEYWORD",
               "required": true
             }
@@ -825,6 +837,68 @@
         }
       }
     },
+    "ovid_core.tools.access": {
+      "CallAccess": {
+        "fields": {
+          "commands": {
+            "required": false
+          },
+          "complete": {
+            "required": false
+          },
+          "paths": {
+            "required": false
+          },
+          "resources": {
+            "required": false
+          }
+        }
+      },
+      "CommandAccess": {
+        "fields": {
+          "folder": {
+            "required": false
+          },
+          "paths": {
+            "required": false
+          },
+          "reading": {
+            "required": true
+          },
+          "searched": {
+            "required": false
+          }
+        }
+      },
+      "PathAccess": {
+        "fields": {
+          "kind": {
+            "required": true,
+            "values": [
+              "read",
+              "write",
+              "search"
+            ]
+          },
+          "path": {
+            "required": true
+          }
+        }
+      },
+      "ResourceAccess": {
+        "fields": {
+          "asks": {
+            "required": false
+          },
+          "scheme": {
+            "required": true
+          },
+          "url": {
+            "required": true
+          }
+        }
+      }
+    },
     "ovid_core.tools.base": {
       "BaseTool": {
         "implemented_by_plugins": true,
@@ -832,6 +906,9 @@
           "execute"
         ],
         "fields": {
+          "access": {
+            "required": false
+          },
           "approval": {
             "required": false
           },
@@ -868,6 +945,18 @@
         },
         "methods": {
           "__init__": [],
+          "describe_access": [
+            {
+              "name": "context",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            },
+            {
+              "name": "arguments",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "required": true
+            }
+          ],
           "execute": [
             {
               "name": "context",
@@ -904,6 +993,9 @@
             "required": false
           },
           "events": {
+            "required": false
+          },
+          "redactor": {
             "required": false
           },
           "run": {
