@@ -1,0 +1,69 @@
+name: Bug report
+description: Report incorrect Ovid Core behavior
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include API keys, tokens or private data.
+        Report a vulnerability through the private form in the security policy.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Describe the defect and its effect.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Give the smallest Python program or the smallest steps that show the defect.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Describe the expected result.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact output or the complete traceback.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package versions
+      description: Use the output of `pip list` or `uv pip list`.
+      placeholder: "ovid-core 0.4.1"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system, architecture and Python version
+      placeholder: "macOS 15 arm64, Python 3.14.2"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add the relevant configuration, the model provider or the log output.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues for this defect.
+          required: true

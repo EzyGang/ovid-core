@@ -51,9 +51,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           ls -l dist
-          test "$(ls dist | wc -l)" -eq 2
+          files=(dist/*)
+          test "${#files[@]}" -eq 2
           test -f "dist/ovid_core-$VERSION.tar.gz"
           test -f "dist/ovid_core-$VERSION-py3-none-any.whl"
+      - name: Import the package from the wheel
+        run: uv run --isolated --no-project --with dist/*.whl python -c 'import ovid_core'
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -71,8 +74,8 @@ jobs:
     environment:
       name: release
     permissions:
-      id-token: write
-      contents: write
+      id-token: write # PyPI trusted publishing and Sigstore signing
+      contents: write # Upload of the files to the GitHub release
     env:
       VERSION: ${{ needs.build.outputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -96,4 +99,6 @@ jobs:
         run: |
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null; then
             gh release upload "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY"
+          else
+            echo "::warning::The release v$VERSION was not found, so the distributions are not attached to it."
           fi
