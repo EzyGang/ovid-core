@@ -23,8 +23,8 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
-    "filelock>=4.3.0,<5.0.0",
-    "httpx2>=2.16.2,<3.0.0",
+    "filelock>=4.7.0,<5.0.0",
+    "httpx2>=2.18.2,<3.0.0",
     "genai-prices>=0.4.1,<0.5.0",
     "keyring>=25.6.0,<26.0.0",
     "packaging>=25.0,<27.0",
@@ -38,8 +38,8 @@ images = [
     "pillow>=13.0.0,<14.0.0",
 ]
 server = [
-    "starlette>=0.46.2,<2.0.0",
-    "uvicorn>=0.38.0,<1.0.0",
+    "starlette>=1.11.2,<2.0.0",
+    "uvicorn>=0.58.0,<1.0.0",
 ]
 server-ag-ui = [
     "ovid-core[server]",
@@ -59,12 +59,12 @@ Issues = "https://github.com/EzyGang/ovid-core/issues"
 Repository = "https://github.com/EzyGang/ovid-core"
 
 [build-system]
-requires = ["uv_build>=0.11.16,<0.14.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "coverage[toml]>=7.15.2",
+    "coverage[toml]>=7.18.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
@@ -72,9 +72,9 @@ dev = [
     "pillow>=13.0.0,<14.0.0",
     "pytest-mock>=3.15.1",
     "pytest-socket>=0.8.0",
-    "ruff>=0.16.1",
+    "ruff>=0.17.8",
     "taskipy>=1.14.1",
-    "ty>=0.0.65",
+    "ty>=1.5.0",
     "vulture>=2.16",
 ]
 
