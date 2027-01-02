@@ -7,13 +7,11 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from pydantic_ai.profiles import ModelProfile
 
 from ovid_core import BaseModel
-from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.messages import ToolReturnPart
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent, RunResult, ToolResultEvent
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 class NoArguments(BaseModel):
@@ -82,14 +80,7 @@ async def run_tool(result: ToolResult, *, profile: ModelProfile | None = None) -
         id='report',
         contributions=CapabilityContributions(tools=(FixedResultTool(result),)),
     )
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=(capability,),
-    )
-    model = FunctionModel(stream_function=respond, profile=profile)
-    agent = await create_agent_factory({'primary': model}).build(definition)
+    agent = await build_agent(FunctionModel(stream_function=respond, profile=profile), capabilities=(capability,))
 
     async with agent.stream('Report.', deps=None) as stream:
         events = tuple([event async for event in stream])

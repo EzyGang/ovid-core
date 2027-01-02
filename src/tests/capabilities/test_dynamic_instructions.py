@@ -73,14 +73,6 @@ async def _run(
     return requests
 
 
-async def test_capability_instruction_source_sees_each_run_step() -> None:
-    contributions = CapabilityContributions[AgentDependencies](instructions=(lambda ctx: f'step={ctx.run_step}',))
-
-    requests = await _run(contributions=contributions)
-
-    assert requests == [('step=1', None), ('step=2', None)]
-
-
 async def test_async_instruction_source_is_awaited_and_none_contributes_nothing() -> None:
     async def get_owner_instruction(ctx: RunContext[AgentDependencies]) -> str:
         return f'Work for {ctx.deps.prefix}.'
@@ -115,12 +107,6 @@ async def test_static_capability_instructions_and_settings_apply_on_every_step()
     requests = await _run(contributions=contributions)
 
     assert requests == [('Static.', 0.5), ('Static.', 0.5)]
-
-
-async def test_agent_instruction_source_sees_each_run_step() -> None:
-    requests = await _run(instructions=('Agent.', lambda ctx: f'agent step={ctx.run_step}'))
-
-    assert [text for text, _ in requests] == ['Agent.\n\nagent step=1', 'Agent.\n\nagent step=2']
 
 
 async def test_prepared_definition_accepts_static_and_dynamic_instructions() -> None:

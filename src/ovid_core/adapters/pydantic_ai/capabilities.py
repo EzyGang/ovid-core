@@ -45,10 +45,3 @@ def wrap_pydantic_ai_capability[Deps](capability: AbstractCapability[Deps]) -> B
         defer_loading=capability.defer_loading,
         source=source,
     )
-
-
-def _unwrap_pydantic_ai_capability[Deps](capability: BaseCapability[Deps]) -> AbstractCapability[Deps] | None:
-    if not isinstance(capability, _PydanticAICapabilityPort):
-        return None
-
-    return capability.source

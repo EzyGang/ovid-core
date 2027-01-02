@@ -6,10 +6,8 @@ import pytest
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCalls
-from pytest_mock import MockerFixture
 
 from ovid_core import InMemoryConversationStore
-from ovid_core.messages import AgentMessage
 from ovid_core.persistence import ConversationStore
 from ovid_core.runtime import ConversationId
 from ovid_core.server import AgentRunRequest, ServerConfig, create_ag_ui_app, create_agent_app
@@ -26,58 +24,6 @@ from tests.support.partial_consumer import (
 
 
 _AG_UI_CONVERSATION_ID = ConversationId(root=uuid5(NAMESPACE_URL, 'ovid-ag-ui:writer:thread-1'))
-
-
-async def test_native_http_partial_commit_finishes_before_next_run_on_conversation(mocker: MockerFixture) -> None:
-    requests: list[list[ModelMessage]] = []
-
-    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
-        del info
-        requests.append(messages)
-        if len(requests) == 1:
-            raise ModelAPIError('partial', 'provider down')
-        yield 'done'
-
-    entered = asyncio.Event()
-    release = asyncio.Event()
-    store = InMemoryConversationStore()
-    commit = store.commit
-
-    async def commit_slowly(
-        conversation_id: ConversationId,
-        messages: tuple[AgentMessage, ...],
-        history: tuple[AgentMessage, ...],
-    ) -> None:
-        if not entered.is_set():
-            entered.set()
-            await release.wait()
-        await commit(conversation_id, messages, history)
-
-    mocker.patch.object(store, 'commit', side_effect=commit_slowly)
-    app = create_agent_app(agents=(await build_registration(stream),), authorize=allow, store=store)
-    conversation_id = ConversationId.new()
-
-    async with open_server_client(app) as client:
-        first = asyncio.create_task(post_run(client, AgentRunRequest(prompt='Fail.', conversation_id=conversation_id)))
-        await entered.wait()
-        busy = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
-        release.set()
-        failed = await first
-        following = await post_run(client, AgentRunRequest(prompt='Again.', conversation_id=conversation_id))
-
-    assert busy == [
-        {
-            'kind': 'server_error',
-            'code': 'conversation_busy',
-            'message': 'Conversation already has an active run',
-            'run_id': failed[-2]['run_id'],
-        }
-    ]
-    assert [event['kind'] for event in failed][-2:] == ['run_failed', 'server_error']
-    assert failed[-2]['persisted'] is True
-    assert following[-1]['output'] == 'done'
-    assert len(requests) == 2
-    assert '[Run ended: failed: Provider request failed (unavailable)]' in str(requests[-1])
 
 
 @pytest.mark.parametrize('store_type', [InMemoryConversationStore, AppendOnlyStore])

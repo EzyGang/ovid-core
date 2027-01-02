@@ -1,28 +1,10 @@
-from uuid import uuid4
-
 import pytest
-from pydantic_ai import RunContext as PydanticRunContext
-from pydantic_ai.models.test import TestModel
-from pydantic_ai.usage import RunUsage
 
 from ovid_core import ExtensionCollisionError
 from ovid_core.adapters.pydantic_ai import PydanticAIToolsetAdapter
 from ovid_core.tools import ToolGrammar, ToolPresentation
-from tests.support.agent_consumer import AddTool, AgentDependencies, TrackingToolset
-
-
-def build_upstream_context() -> PydanticRunContext[AgentDependencies]:
-    return PydanticRunContext(
-        deps=AgentDependencies(prefix='sum'),
-        model=TestModel(),
-        usage=RunUsage(),
-        tool_call_id='call-1',
-        tool_name='edit',
-        tool_call_approved=False,
-        tool_call_metadata=None,
-        run_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-    )
+from tests.support.agent_consumer import AddTool, TrackingToolset
+from tests.support.agent_helpers import build_upstream_context
 
 
 async def test_effective_wire_name_and_text_fallback_are_advertised() -> None:

@@ -13,7 +13,6 @@ from ovid_core.messages.models import AgentMessage
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import (
     AgentRunRequest,
-    AuthorizationResult,
     ServerConfig,
     StdioCancelRequest,
     StdioErrorResponse,
@@ -23,9 +22,8 @@ from ovid_core.server import (
     create_stdio_server,
 )
 from ovid_core.server.active_runs import _ConnectionOwner
-from ovid_core.server.stdio_connection import _StdioConnection
 from ovid_core.testing import open_stdio_client
-from tests.server.server_helpers import build_registration
+from tests.server.server_helpers import build_connection, build_registration
 from tests.support.stdio_frames import encode_request, feed_server
 
 
@@ -95,7 +93,8 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
     mocker.patch('tests.server.server_helpers.stream_text', new=stream)
     registration = await build_registration()
     server = create_stdio_server(agents=(registration,), authorize=allow_parent_process)
-    cancel = server._runtime.cancel_owned
+    runs = server._runtime.runs
+    cancel = runs.cancel_owned
     attempts = 0
 
     async def fail_once(run_id: RunId, owner: _ConnectionOwner) -> None:
@@ -105,7 +104,7 @@ async def test_stdio_cancel_failure_is_correlated_and_does_not_break_later_frame
             raise RuntimeError('private cancellation failure')
         await cancel(run_id, owner)
 
-    mocker.patch.object(server._runtime, 'cancel_owned', side_effect=fail_once)
+    mocker.patch.object(runs, 'cancel_owned', side_effect=fail_once)
     run = StdioRunRequest(request_id='run', agent_id='writer', request=AgentRunRequest(prompt='Wait.'))
 
     async with open_stdio_client(server.run, timeout_seconds=3) as client:
@@ -132,19 +131,9 @@ async def test_run_scheduling_failure_releases_queue_and_completed_request_id(mo
     async def write(payload: bytes) -> None:
         frames.append(json.loads(payload))
 
-    authorize = mocker.AsyncMock(return_value=AuthorizationResult(allowed=True))
-    server = create_stdio_server(agents=(), authorize=authorize)
+    server = create_stdio_server(agents=(), authorize=allow_parent_process)
     tasks = asyncio.TaskGroup()
-    connection = _StdioConnection(
-        agents=(),
-        commands={},
-        builtins={},
-        authorize=authorize,
-        config=ServerConfig(),
-        runtime=server._runtime,
-        writer=write,
-        tasks=tasks,
-    )
+    connection = build_connection(server._runtime, write, tasks)
     request = encode_request(
         StdioRunRequest(
             request_id='run',

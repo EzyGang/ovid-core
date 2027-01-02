@@ -50,12 +50,15 @@ def create_default_provider_registry(
     claude: ClaudeProviderParts | None = None,
 ) -> ProviderRegistry:
     excluded = frozenset(excluded_provider_ids)
-    api_key_definitions = tuple(
-        _create_catalog_provider_definition(provider, StoredAPIKeyBinding(api_key_store(provider)))
-        for provider in get_available_api_key_providers()
-        if provider not in excluded
-    )
-    defaults = api_key_definitions
+    defaults: list[ProviderDefinition] = []
+    if _CODEX_PROVIDER not in excluded:
+        codex_definition = create_codex_subscription_provider_definition(
+            auth=codex_auth,
+            store=codex_store,
+            http_client=http_client,
+            model_factory=model_factory,
+        )
+        defaults.append(codex_definition)
     if claude is not None and _CLAUDE_PROVIDER not in excluded:
         claude_definition = create_claude_subscription_provider_definition(
             auth=claude.auth,
@@ -63,15 +66,12 @@ def create_default_provider_registry(
             http_client=http_client,
             model_factory=claude.model_factory,
         )
-        defaults = (claude_definition, *defaults)
-    if _CODEX_PROVIDER not in excluded:
-        codex = create_codex_subscription_provider_definition(
-            auth=codex_auth,
-            store=codex_store,
-            http_client=http_client,
-            model_factory=model_factory,
-        )
-        defaults = (codex, *defaults)
+        defaults.append(claude_definition)
+    defaults.extend(
+        _create_catalog_provider_definition(provider, StoredAPIKeyBinding(api_key_store(provider)))
+        for provider in get_available_api_key_providers()
+        if provider not in excluded
+    )
     definitions = _merge_definitions(
         defaults=defaults,
         custom=custom_definitions,
@@ -154,7 +154,7 @@ def create_claude_subscription_provider_definition(
 
 def _merge_definitions(
     *,
-    defaults: tuple[ProviderDefinition, ...],
+    defaults: Sequence[ProviderDefinition],
     custom: Sequence[ProviderDefinition],
     excluded: frozenset[str],
 ) -> tuple[ProviderDefinition, ...]:

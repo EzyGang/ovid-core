@@ -5,13 +5,57 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import tests.policy.policy_consumer as consumer
 import tests.support.agent_consumer as agent_consumer
-from ovid_core import AgentDefinition, AgentRetryPolicy, AgentRunPolicy, AgentUsageLimits, UsageLimitError
+from ovid_core import (
+    AgentDefinition,
+    AgentRetryPolicy,
+    AgentRunPolicy,
+    AgentUsageLimits,
+    BaseModel,
+    OvidAgent,
+    UsageLimitError,
+)
+from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.routing import ModelRef, ModelRouteRef
+from ovid_core.runtime import RunResult
+from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
 from ovid_core.usage import Usage, UsageTracker
 from tests.support.agent_consumer import AddTool, AgentDependencies, RecordingHook
 from tests.support.agent_helpers import build_agent, create_agent_factory, create_structured_test_model, fail_request
+
+
+class DelegateArgs(BaseModel):
+    prompt: str
+
+
+class DelegateResult(ToolResult):
+    output: str
+
+
+class DelegateTool(BaseTool[None, DelegateArgs, DelegateResult]):
+    id = 'delegate'
+    description = 'Delegate work to a child agent.'
+    args_type = DelegateArgs
+    result_type = DelegateResult
+
+    def __init__(self, *, child: OvidAgent[None, str], tracker: UsageTracker) -> None:
+        self._child = child
+        self._tracker = tracker
+        self.child_result: RunResult[str] | None = None
+
+    async def execute(
+        self,
+        context: ToolExecutionContext[None],
+        arguments: DelegateArgs,
+    ) -> DelegateResult:
+        child_tracker = self._tracker.create_child()
+        self.child_result = await self._child.run(
+            arguments.prompt,
+            deps=None,
+            usage_tracker=child_tracker,
+        )
+
+        return DelegateResult(content=self.child_result.output, output=self.child_result.output)
 
 
 class WaitingRequest:
@@ -37,14 +81,16 @@ class RetryingOutput:
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, arguments)])
 
 
+async def _build_delegating_agent(tracker: UsageTracker) -> tuple[OvidAgent[None, str], DelegateTool]:
+    child = await build_agent(TestModel(custom_output_text='child', model_name='child'))
+    tool = DelegateTool(child=child, tracker=tracker)
+    delegation = BaseCapability[None](id='delegation', contributions=CapabilityContributions(tools=(tool,)))
+    model = TestModel(call_tools=['delegate'], custom_output_text='parent', model_name='parent')
+
+    return await build_agent(model, capabilities=(delegation,)), tool
+
+
 async def test_subagent_usage_is_aggregated_once() -> None:
-    factory = create_agent_factory(
-        {
-            'child': TestModel(custom_output_text='child', model_name='child'),
-            'parent': TestModel(call_tools=['delegate'], custom_output_text='parent', model_name='parent'),
-        }
-    )
-    child = await factory.build(consumer.build_child_definition())
     updates: list[Usage] = []
 
     async def record_update(value: UsageTracker, delta: Usage) -> None:
@@ -52,8 +98,7 @@ async def test_subagent_usage_is_aggregated_once() -> None:
         updates.append(value.usage)
 
     tracker = UsageTracker(on_update=record_update)
-    tool = consumer.DelegateTool(child=child, tracker=tracker)
-    parent = await factory.build(consumer.build_parent_definition(tool))
+    parent, tool = await _build_delegating_agent(tracker)
     result = await parent.run('parent-secret-prompt', deps=None, usage_tracker=tracker)
 
     assert tool.child_result is not None
@@ -63,15 +108,8 @@ async def test_subagent_usage_is_aggregated_once() -> None:
 
 
 async def test_aggregate_request_limit_stops_parent_after_subagent() -> None:
-    factory = create_agent_factory(
-        {
-            'child': TestModel(custom_output_text='child', model_name='child'),
-            'parent': TestModel(call_tools=['delegate'], custom_output_text='parent', model_name='parent'),
-        }
-    )
-    child = await factory.build(consumer.build_child_definition())
     tracker = UsageTracker(limits=AgentUsageLimits(requests=2))
-    parent = await factory.build(consumer.build_parent_definition(consumer.DelegateTool(child=child, tracker=tracker)))
+    parent, _ = await _build_delegating_agent(tracker)
 
     with pytest.raises(UsageLimitError, match='Aggregate request limit reached'):
         await parent.run('delegate', deps=None, usage_tracker=tracker)
@@ -142,7 +180,7 @@ async def test_output_retry_usage_is_aggregated_once() -> None:
         AgentDefinition(
             model=ModelRef(name='retrying'),
             deps_type=type(None),
-            output_type=consumer.DelegateArgs,
+            output_type=DelegateArgs,
             policy=AgentRunPolicy(retries=AgentRetryPolicy(output=1)),
         )
     )

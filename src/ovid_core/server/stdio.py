@@ -65,7 +65,6 @@ class StdioAgentServer:
             asyncio.TaskGroup() as tasks,
         ):
             connection = _StdioConnection(
-                agents=self._runtime.agents,
                 commands=self._commands,
                 builtins=self._builtins,
                 authorize=self._authorize,

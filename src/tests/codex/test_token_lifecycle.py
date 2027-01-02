@@ -10,7 +10,6 @@ from ovid_core.errors import CodexAuthError, ErrorCode
 from tests.support.helpers import build_codex_token_response, create_oauth_client, fail_to_connect, make_codex_tokens
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize('change', ['replace', 'delete', 'expired'])
 async def test_late_refresh_honors_replacement_or_deletion(change: str) -> None:
     started = asyncio.Event()
@@ -74,7 +73,6 @@ async def test_failed_refresh_tells_a_refused_login_from_an_outage(
         assert not await auth.is_login_rejected()
 
 
-@pytest.mark.asyncio
 async def test_token_requests_observe_external_changes_without_refresh() -> None:
     store = MemoryCodexTokenStore()
     original = make_codex_tokens()
@@ -89,7 +87,6 @@ async def test_token_requests_observe_external_changes_without_refresh() -> None
             await auth._request_tokens()
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize('cancel', [False, True])
 async def test_late_device_authorization_does_not_persist_superseded_tokens(cancel: bool) -> None:
     started = asyncio.Event()

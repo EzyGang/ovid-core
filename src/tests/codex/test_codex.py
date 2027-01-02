@@ -1,6 +1,3 @@
-import json
-import time
-
 import httpx2
 import pytest
 from pydantic_ai import Agent
@@ -12,24 +9,20 @@ from ovid_core.adapters.pydantic_ai import CodexSubscriptionModelFactory
 from ovid_core.authentication import create_codex_subscription_provider_definition
 from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
-from tests.support.helpers import create_codex_store, create_oauth_client, make_codex_tokens, parse_json_body
+from tests.support.helpers import (
+    build_codex_stream_response,
+    build_codex_token_response,
+    create_codex_store,
+    create_oauth_client,
+    make_codex_tokens,
+    parse_json_body,
+)
 
 
-@pytest.mark.asyncio
 async def test_subscription_factory_runs_stateless_responses_and_retries_unauthorized() -> None:
     backend_requests: list[httpx2.Request] = []
     response_requests: list[httpx2.Request] = []
     refreshed = make_codex_tokens(suffix='new')
-
-    def handle_oauth_request(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={
-                'id_token': refreshed.id_token.get_secret_value(),
-                'access_token': refreshed.access_token.get_secret_value(),
-                'refresh_token': refreshed.refresh_token.get_secret_value(),
-            },
-        )
 
     def handle_backend_request(request: httpx2.Request) -> httpx2.Response:
         backend_requests.append(request)
@@ -49,36 +42,10 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
         response_requests.append(request)
         if len(response_requests) == 1:
             return httpx2.Response(401, json={'error': 'expired bearer-secret'})
-        response = {
-            'id': 'resp_1',
-            'created_at': time.time(),
-            'model': 'gpt-5-codex',
-            'object': 'response',
-            'output': [],
-            'parallel_tool_calls': True,
-            'tool_choice': 'auto',
-            'tools': [],
-            'status': 'completed',
-        }
-        events = (
-            {'type': 'response.created', 'sequence_number': 0, 'response': response},
-            {
-                'type': 'response.output_text.delta',
-                'sequence_number': 1,
-                'item_id': 'message_1',
-                'output_index': 0,
-                'content_index': 0,
-                'delta': 'subscription works',
-                'logprobs': [],
-            },
-            {'type': 'response.completed', 'sequence_number': 2, 'response': response},
-        )
-        content = ''.join(f'data: {json.dumps(event)}\n\n' for event in events)
-
-        return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
+        return build_codex_stream_response('subscription works')
 
     store = await create_codex_store(make_codex_tokens())
-    async with create_oauth_client(handle_oauth_request) as oauth_http_client:
+    async with create_oauth_client(lambda _request: build_codex_token_response(refreshed)) as oauth_http_client:
         async with CodexAuth(store=store, http_client=oauth_http_client) as auth:
             factory = CodexSubscriptionModelFactory(
                 auth=auth,
@@ -132,7 +99,6 @@ async def test_subscription_factory_runs_stateless_responses_and_retries_unautho
     assert response_requests[1].headers['authorization'].endswith(refreshed.access_token.get_secret_value())
 
 
-@pytest.mark.asyncio
 async def test_factory_delegates_non_subscription_models_and_rejects_stateful_settings() -> None:
     store = await create_codex_store(make_codex_tokens())
     async with create_oauth_client(lambda request: httpx2.Response(500)) as client:
@@ -153,7 +119,6 @@ async def test_factory_delegates_non_subscription_models_and_rejects_stateful_se
     assert 'secret-response' not in repr(captured.value)
 
 
-@pytest.mark.asyncio
 async def test_subscription_provider_options_reject_empty_catalog() -> None:
     store = await create_codex_store(make_codex_tokens())
     async with create_oauth_client(lambda _request: httpx2.Response(500)) as client:

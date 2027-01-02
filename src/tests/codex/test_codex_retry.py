@@ -1,5 +1,3 @@
-import json
-import time
 from typing import cast
 
 import httpx2
@@ -14,41 +12,17 @@ from ovid_core.codex import CodexAuth
 from ovid_core.config import ModelConfig
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
-from tests.support.helpers import create_codex_store, create_oauth_client, make_codex_tokens, make_jwt
+from tests.support.helpers import (
+    build_codex_stream_response,
+    create_codex_store,
+    create_oauth_client,
+    make_codex_tokens,
+    make_jwt,
+)
 
 
 _CATALOG = {'models': [{'slug': 'gpt-5-codex', 'base_instructions': 'codex-instructions'}]}
 _TOKENS = make_codex_tokens()
-
-
-def _build_completed_response() -> httpx2.Response:
-    response = {
-        'id': 'resp_1',
-        'created_at': time.time(),
-        'model': 'gpt-5-codex',
-        'object': 'response',
-        'output': [],
-        'parallel_tool_calls': True,
-        'tool_choice': 'auto',
-        'tools': [],
-        'status': 'completed',
-    }
-    events = (
-        {'type': 'response.created', 'sequence_number': 0, 'response': response},
-        {
-            'type': 'response.output_text.delta',
-            'sequence_number': 1,
-            'item_id': 'message_1',
-            'output_index': 0,
-            'content_index': 0,
-            'delta': 'retried',
-            'logprobs': [],
-        },
-        {'type': 'response.completed', 'sequence_number': 2, 'response': response},
-    )
-    content = ''.join(f'data: {json.dumps(event)}\n\n' for event in events)
-
-    return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
 
 
 def _build_error_response(
@@ -89,7 +63,11 @@ async def test_rate_limit_waits_for_retry_after_and_sends_one_retry(mocker: Mock
     requests: list[httpx2.Request] = []
 
     output = await _run_codex(
-        [_build_error_response(429, code='rate_limit_exceeded', retry_after='2'), _build_completed_response()], requests
+        [
+            _build_error_response(429, code='rate_limit_exceeded', retry_after='2'),
+            build_codex_stream_response('retried'),
+        ],
+        requests,
     )
 
     assert output == 'retried'

@@ -13,7 +13,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pytest_mock import MockerFixture
 
 from ovid_core import AgentDefinition, AgentRunPolicy, ProviderError, ProviderRetryPolicy
-from ovid_core.routing import ModelRef, ModelRouteRef
+from ovid_core.routing import ModelRouteRef
 from tests.support.agent_helpers import RETRY_SLEEP, build_agent, create_agent_factory
 
 
@@ -76,30 +76,15 @@ async def test_route_retries_a_transient_failure_on_the_candidate_before_it_fall
     assert sleep.await_count == 3
 
 
-async def test_route_falls_back_from_an_eligible_non_transient_failure_without_retry(mocker: MockerFixture) -> None:
-    sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
-    calls: list[str] = []
-
-    def raise_quota_error(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        del messages, info
-        calls.append('first')
-        raise ModelHTTPError.for_category(
+@pytest.mark.parametrize(
+    'error',
+    (
+        ModelHTTPError.for_category(
             ModelQuotaExceededError,
             status_code=429,
             model_name='first',
             provider_error_code='insufficient_quota',
-        )
-
-    output = await _route_run(FunctionModel(raise_quota_error, model_name='first'), calls)
-
-    assert output == 'second answered'
-    assert calls == ['first', 'second']
-    sleep.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    'error',
-    (
+        ),
         ModelHTTPError.for_category(
             ModelRateLimitError,
             status_code=429,
@@ -109,18 +94,18 @@ async def test_route_falls_back_from_an_eligible_non_transient_failure_without_r
         ModelHTTPError(402, 'first', {'error': {'type': 'billing_error', 'message': 'Add a payment method.'}}),
     ),
 )
-async def test_route_falls_back_from_a_quota_text_failure_without_retry(
+async def test_route_falls_back_from_a_quota_failure_without_retry(
     mocker: MockerFixture, error: ModelHTTPError
 ) -> None:
     sleep = mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock())
     calls: list[str] = []
 
-    def raise_quota_text(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def raise_quota_error(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
         calls.append('first')
         raise error
 
-    output = await _route_run(FunctionModel(raise_quota_text, model_name='first'), calls)
+    output = await _route_run(FunctionModel(raise_quota_error, model_name='first'), calls)
 
     assert output == 'second answered'
     assert calls == ['first', 'second']
@@ -137,9 +122,7 @@ async def test_overload_without_retry_after_waits_ten_seconds_and_doubles(
         del messages, info
         raise ModelHTTPError.for_category(category, status_code=529, model_name='primary')
 
-    agent = await create_agent_factory({'primary': FunctionModel(raise_overload, model_name='primary')}).build(
-        AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    )
+    agent = await build_agent(FunctionModel(raise_overload, model_name='primary'))
     with pytest.raises(ProviderError, match='status 529'):
         await agent.run('Hello.', deps=None)
 

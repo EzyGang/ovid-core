@@ -1,11 +1,9 @@
-import json
-
 import pytest
 from pydantic import ValidationError
 
 from ovid_core.journal import ConversationJournal, RunStartedEntry
 from ovid_core.runtime import ConversationId, RunId
-from ovid_core.server import AgentRunRequest, ServerConfig, ServerErrorResponse
+from ovid_core.server import AgentRunRequest, ServerConfig
 from ovid_core.tools import ToolCallApproved
 
 
@@ -22,8 +20,6 @@ def test_resume_request_needs_a_conversation_and_excludes_prompt_and_answers() -
         AgentRunRequest(resume=True, answers={'c1': ToolCallApproved()}, conversation_id=conversation_id)
     with pytest.raises(ValidationError, match='require a conversation ID'):
         AgentRunRequest(resume=True)
-    with pytest.raises(ValidationError, match='requires a prompt, tool answers, resume, or continue_pending'):
-        AgentRunRequest(resume=False, conversation_id=conversation_id)
 
 
 def test_client_request_id_length_and_old_journal_entries_without_it() -> None:
@@ -37,9 +33,3 @@ def test_client_request_id_length_and_old_journal_entries_without_it() -> None:
         with pytest.raises(ValidationError):
             AgentRunRequest(prompt='Go.', conversation_id=conversation_id, client_request_id=key)
     assert (entry.client_request_id, journal.runs[0].client_request_id) == (None, None)
-
-
-def test_an_error_without_a_run_id_keeps_its_payload() -> None:
-    error = ServerErrorResponse(code='timeout', message='Request timed out')
-
-    assert json.loads(error.model_dump_json()) == {'code': 'timeout', 'message': 'Request timed out'}

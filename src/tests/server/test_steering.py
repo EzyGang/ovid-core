@@ -31,8 +31,7 @@ from ovid_core.server.active_runs import _ActiveRuns, _PrincipalOwner
 from ovid_core.server.contracts import AgentRegistration
 from ovid_core.server.errors import _build_server_error, _SteerQueueFullError
 from ovid_core.server.runtime import _AgentServerRuntime
-from ovid_core.server.stdio_connection import _StdioConnection
-from tests.server.server_helpers import build_dependencies, build_registration, open_server_client
+from tests.server.server_helpers import build_connection, build_dependencies, build_registration, open_server_client
 from tests.support.agent_consumer import AgentDependencies, build_text_definition
 from tests.support.agent_helpers import create_agent_factory
 
@@ -69,16 +68,7 @@ class _Client:
     def __init__(self, runtime: _AgentServerRuntime, tasks: asyncio.TaskGroup) -> None:
         self.frames: list[dict[str, Any]] = []
         self.finished = asyncio.Event()
-        self.connection = _StdioConnection(
-            agents=(),
-            commands={},
-            builtins={},
-            authorize=_authorize,
-            config=ServerConfig(),
-            runtime=runtime,
-            writer=self._write,
-            tasks=tasks,
-        )
+        self.connection = build_connection(runtime, self._write, tasks)
 
     async def _write(self, payload: bytes) -> None:
         frame = json.loads(payload)

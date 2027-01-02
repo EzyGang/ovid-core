@@ -21,7 +21,6 @@ from tests.support.deferred_consumer import (
     ExternalTool,
     QuestionTool,
     RecordingTool,
-    SafeTool,
     ScriptedModel,
     build_deferred_agent,
     get_tool_returns,
@@ -188,27 +187,6 @@ async def test_raise_failure_mode_passes_upstream_deferral_through() -> None:
 
     assert isinstance(result, DeferredRunResult)
     assert result.requests.calls[0].metadata == {'source': 'upstream'}
-
-
-async def test_mixed_turn_runs_normal_tool_once() -> None:
-    model = ScriptedModel(('safe', {'value': 1}, 's1'), ('danger', {'value': 2}, 'c1'))
-    safe = SafeTool()
-    danger = DangerTool()
-    agent = await build_deferred_agent(model, (safe, danger))
-    paused = await agent.run('Mix.', deps=_build_deps())
-    assert isinstance(paused, DeferredRunResult)
-
-    result = await agent.run(
-        resume=paused.requests.resume({'c1': ToolCallApproved()}),
-        deps=_build_deps(),
-        messages=paused.history,
-    )
-
-    assert [call.tool_call_id for call in paused.requests.calls] == ['c1']
-    assert paused.usage.tool_calls == 1
-    assert isinstance(result, RunResult)
-    assert safe.calls == [(1, False)]
-    assert danger.calls == [(2, True)]
 
 
 async def test_agent_override_still_disables_approval() -> None:

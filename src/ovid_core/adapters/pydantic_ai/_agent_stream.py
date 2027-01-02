@@ -95,8 +95,6 @@ class PydanticAIStream[Output](AgentStream[Output]):
                 received = await self._receive()
             except StopAsyncIteration:
                 raise
-            except asyncio.CancelledError:
-                raise
             except Exception as error:
                 self._error = normalize_run_error(error)
                 self._pending.extend(self._translator.translate_error(self._error))

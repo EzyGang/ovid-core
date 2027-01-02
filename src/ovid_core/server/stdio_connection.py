@@ -1,7 +1,7 @@
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
-from typing import Any, cast
+from typing import cast
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
@@ -10,7 +10,7 @@ from ovid_core.errors import CredentialError
 from ovid_core.runtime.events import AgentEvent
 from ovid_core.runtime.identifiers import ConversationId, RunId
 from ovid_core.server.active_runs import _ActiveRun, _ConnectionOwner
-from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, CommandRegistration, RequestContext
+from ovid_core.server.contracts import AuthorizationCallback, CommandRegistration, RequestContext
 from ovid_core.server.errors import (
     _AuthorizationDeniedError,
     _build_server_error,
@@ -49,7 +49,6 @@ class _StdioConnection:
     def __init__(
         self,
         *,
-        agents: Sequence[AgentRegistration[Any, Any]],
         commands: Mapping[str, CommandRegistration],
         builtins: Mapping[str, str],
         authorize: AuthorizationCallback,
@@ -58,7 +57,6 @@ class _StdioConnection:
         writer: _StdioWrite,
         tasks: asyncio.TaskGroup,
     ) -> None:
-        self._agents = agents
         self._commands = commands
         self._concurrent_commands = {command.id for command in commands.values() if command.concurrent}
         self._builtins = builtins
@@ -88,23 +86,12 @@ class _StdioConnection:
             await self.write_error(None, 'invalid_request', 'Request is invalid')
             return
 
-        if isinstance(request, StdioCancelRequest):
-            await self._cancel(request)
-        elif isinstance(request, StdioSteerRequest):
+        if isinstance(request, StdioSteerRequest):
             await self._steer(request)
-        elif isinstance(request, StdioInitializeRequest):
-            await self._dispatch(request)
-        else:
+        elif isinstance(request, StdioRunRequest | StdioCommandRequest):
             await self._schedule(request)
-
-    async def _cancel(self, request: StdioCancelRequest) -> None:
-        run_id = self._operations.get(request.target_request_id)
-        if run_id is None:
-            return
-        try:
-            await self._runtime.cancel_owned(run_id, self._owner)
-        except Exception as error:
-            await self._write_failure(request.request_id, error)
+        else:
+            await self._dispatch(request)
 
     async def _steer(self, request: StdioSteerRequest) -> None:
         try:
@@ -137,7 +124,7 @@ class _StdioConnection:
         except Exception as error:
             self._pending.pop(done, None)
             done.set_result(None)
-            await self._write_failure(request.request_id, error)
+            await self.write_frame(request.request_id, _build_server_error(error))
 
     async def _dispatch_after(
         self,
@@ -155,7 +142,7 @@ class _StdioConnection:
                 raise
             await self.write_error(request.request_id, 'run_cancelled', 'Run cancelled')
         except Exception as error:
-            await self._write_failure(request.request_id, error)
+            await self.write_frame(request.request_id, _build_server_error(error))
         finally:
             if operation is not None:
                 self._operations.pop(request.request_id, None)
@@ -164,25 +151,26 @@ class _StdioConnection:
 
     async def _dispatch(
         self,
-        request: StdioInitializeRequest | StdioRunRequest | StdioCommandRequest,
+        request: StdioInitializeRequest | StdioCancelRequest | StdioRunRequest | StdioCommandRequest,
         operation: _ActiveRun | None = None,
     ) -> None:
         try:
             if isinstance(request, StdioInitializeRequest):
                 await self._initialize(request)
+            elif isinstance(request, StdioCancelRequest):
+                if (run_id := self._operations.get(request.target_request_id)) is not None:
+                    await self._runtime.runs.cancel_owned(run_id, self._owner)
             elif isinstance(request, StdioRunRequest):
                 await self._run(request, cast(_ActiveRun, operation))
             else:
                 await self._run_command(request)
-        except asyncio.CancelledError:
-            raise
         except Exception as error:
-            await self._write_failure(request.request_id, error)
+            await self.write_frame(request.request_id, _build_server_error(error))
 
     async def _initialize(self, request: StdioInitializeRequest) -> None:
         response = StdioInitializedResponse(
             request_id=request.request_id,
-            agents=tuple(StdioDescriptor(id=agent.id, description=agent.description) for agent in self._agents),
+            agents=tuple(StdioDescriptor(id=agent.id, description=agent.description) for agent in self._runtime.agents),
             commands=tuple(
                 StdioDescriptor(id=command.id, description=command.description) for command in self._commands.values()
             )
@@ -244,12 +232,7 @@ class _StdioConnection:
             raise _CommandExecutionError(error) from error
 
     async def write_error(self, request_id: str | None, code: str, message: str) -> None:
-        await self._write_response(
-            StdioErrorResponse(request_id=request_id, error=ServerErrorResponse(code=code, message=message))
-        )
-
-    async def _write_failure(self, request_id: str, error: Exception) -> None:
-        await self._write_response(StdioErrorResponse(request_id=request_id, error=_build_server_error(error)))
+        await self.write_frame(request_id, ServerErrorResponse(code=code, message=message))
 
     async def _write_response(self, response: StdioResponse) -> None:
         payload = f'{response.model_dump_json()}\n'.encode()

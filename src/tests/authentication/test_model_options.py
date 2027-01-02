@@ -14,7 +14,8 @@ from ovid_core.errors import (
     ProviderLoginError,
     ProviderPackageError,
 )
-from ovid_core.routing import ModelProviderOption, SelectionOption
+from ovid_core.routing import ModelProviderOption
+from tests.support.credentials import build_provider_option
 
 
 async def test_rejected_providers_are_left_out_in_definition_order(mocker: MockerFixture) -> None:
@@ -24,9 +25,9 @@ async def test_rejected_providers_are_left_out_in_definition_order(mocker: Mocke
 
     definitions = (
         build_definition(mocker, 'codex', reject_last),
-        build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_option('openai'))),
+        build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_provider_option('openai'))),
         build_definition(mocker, 'custom', mocker.AsyncMock(side_effect=CredentialError('The key is missing'))),
-        build_definition(mocker, 'cerebras', mocker.AsyncMock(return_value=build_option('cerebras'))),
+        build_definition(mocker, 'cerebras', mocker.AsyncMock(return_value=build_provider_option('cerebras'))),
     )
 
     options = await ProviderRegistry(definitions).get_model_options()
@@ -65,7 +66,7 @@ async def test_unreachable_provider_stops_the_list_beside_a_working_and_a_reject
 ) -> None:
     error.code = ErrorCode.PROVIDER_UNAVAILABLE
     definitions = (
-        build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_option('openai'))),
+        build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_provider_option('openai'))),
         build_definition(mocker, 'claude', mocker.AsyncMock(side_effect=ClaudeAuthError('The login ended'))),
         build_definition(mocker, 'Codex subscription', mocker.AsyncMock(side_effect=error)),
     )
@@ -80,7 +81,7 @@ async def test_unreachable_provider_stops_the_list_beside_a_working_and_a_reject
 
 async def test_a_provider_package_that_does_not_load_hides_only_its_provider(mocker: MockerFixture) -> None:
     broken = build_definition(mocker, 'groq', mocker.AsyncMock(side_effect=ProviderPackageError('groq')))
-    working = build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_option('openai')))
+    working = build_definition(mocker, 'openai', mocker.AsyncMock(return_value=build_provider_option('openai')))
     refused = build_definition(mocker, 'codex', mocker.AsyncMock(side_effect=CodexAuthError('The login ended')))
 
     options = await ProviderRegistry((broken, working)).get_model_options()
@@ -102,12 +103,12 @@ async def test_other_errors_fail_the_call_and_leave_no_background_load(
     async def load_slowly() -> ModelProviderOption:
         try:
             await asyncio.sleep(0.01)
-            return build_option('openai')
+            return build_provider_option('openai')
         finally:
             ended.set()
 
     broken = (
-        mocker.AsyncMock(return_value=build_option('other'))
+        mocker.AsyncMock(return_value=build_provider_option('other'))
         if returns_other_provider
         else mocker.AsyncMock(side_effect=ModelResolutionError('Codex model catalog request failed'))
     )
@@ -131,7 +132,3 @@ def build_definition(mocker: MockerFixture, provider: str, load_models: Provider
         credentials=mocker.Mock(is_connected=mocker.AsyncMock(return_value=True)),
         load_models=load_models,
     )
-
-
-def build_option(provider: str) -> ModelProviderOption:
-    return ModelProviderOption(value=provider, label=provider, models=(SelectionOption(value='model', label='model'),))

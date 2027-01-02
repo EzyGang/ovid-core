@@ -6,10 +6,8 @@ from pydantic import JsonValue
 from ovid_core.hooks import Deny, RequireApproval, ToolCall, ToolCallSource
 from ovid_core.permissions import PermissionRequest
 from ovid_core.runtime import ConversationId
-from ovid_core.tools import CallAccess, CommandAccess, PathAccess, ToolApproval, ToolExecutionContext
+from ovid_core.tools import CallAccess, CommandAccess, PathAccess, ToolApproval
 from ovid_core.tools.commands import CertainCommand, CommandReading, PossibleCommand, ShellWord, get_program
-from tests.support.agent_consumer import AgentDependencies
-from tests.support.deferred_consumer import RecordingTool, ValueArguments
 
 
 CONVERSATION = ConversationId.new()
@@ -96,21 +94,3 @@ def describe(decision: Deny | RequireApproval | None) -> str:
     if decision is None:
         return 'run'
     return 'deny' if isinstance(decision, Deny) else 'ask'
-
-
-class DescribedTool(RecordingTool):
-    """Run a command that `access` describes, or fail when it is an error."""
-
-    id = 'described'
-
-    def __init__(self, access: CallAccess | Exception) -> None:
-        super().__init__()
-        self._described = access
-
-    async def describe_access(
-        self, context: ToolExecutionContext[AgentDependencies], arguments: ValueArguments
-    ) -> CallAccess:
-        del context, arguments
-        if isinstance(self._described, Exception):
-            raise self._described
-        return self._described

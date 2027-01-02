@@ -17,7 +17,6 @@ from ovid_core.child_runs.models import (
     ChildProfile,
     ChildRunFinished,
     ChildRunMetadata,
-    ChildRunOutcome,
     ChildRunResult,
     ChildRunStore,
     TaskArgs,
@@ -138,10 +137,13 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         depth_token = child_depth.set(depth)
         answering_token = answering_conversation.set(answering_conversation.get() or context.run.conversation_id)
         try:
-            outcome, output = await self._run_to_finish(context, child, prompt)
+            ended = await child.resolve_outcome(self._run_to_completion(context, child, prompt))
         finally:
             answering_conversation.reset(answering_token)
             child_depth.reset(depth_token)
+        if isinstance(ended, DeferredToolRequests):
+            raise build_approval_required(ended, conversation_id=child.conversation_id, profile=child.profile.name)
+        outcome, output = ended
         output = context.redactor.redact(output)
 
         metadata = child.build_metadata(outcome=outcome, duration_ms=round((monotonic() - began) * 1_000))
@@ -151,15 +153,6 @@ class TaskTool[Deps](BaseTool[Deps, TaskArgs, ChildRunResult]):
         await context.emit('child_run.finished', finished.model_dump(mode='json'))
 
         return ChildRunResult(content=output, metadata=metadata.model_dump(mode='json'))
-
-    async def _run_to_finish(
-        self, context: ToolExecutionContext[Deps], child: ChildRun[Deps], prompt: str
-    ) -> tuple[ChildRunOutcome, str]:
-        ended = await child.resolve_outcome(self._run_to_completion(context, child, prompt))
-        if isinstance(ended, DeferredToolRequests):
-            raise build_approval_required(ended, conversation_id=child.conversation_id, profile=child.profile.name)
-
-        return ended
 
     async def _run_to_completion(
         self, context: ToolExecutionContext[Deps], child: ChildRun[Deps], prompt: str

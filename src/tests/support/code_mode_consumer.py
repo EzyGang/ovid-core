@@ -8,13 +8,11 @@ from pydantic_ai.messages import ToolReturnPart as PydanticToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from ovid_core import BaseModel
-from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import BaseCapability, CapabilityContributions, CodeModeCapabilityConfig, ProviderCapability
 from ovid_core.hooks import BaseToolHook
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent, RunResult
 from ovid_core.tools import BaseTool, ToolEffect, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 def list_monty_children() -> list[str]:
@@ -130,10 +128,8 @@ async def run_code_mode(
             for index, part in enumerate(steps[step])
         }
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(stream_function=scripted),
         capabilities=(
             ProviderCapability(id='code_mode', config=config),
             BaseCapability[None](id='tools', contributions=CapabilityContributions(tools=tools)),
@@ -141,7 +137,6 @@ async def run_code_mode(
         ),
         hooks=hooks,
     )
-    agent = await create_agent_factory({'primary': FunctionModel(stream_function=scripted)}).build(definition)
 
     async with agent.stream('Go.', deps=None) as stream:
         events = tuple([event async for event in stream])

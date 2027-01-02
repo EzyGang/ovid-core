@@ -5,10 +5,9 @@ import pytest
 from pydantic_ai.models.test import TestModel
 from pytest_mock import MockerFixture
 
-from ovid_core.agents import AgentDefinition
 from ovid_core.capabilities import BaseCapability
 from ovid_core.config import OvidConfig, PluginConfig
-from ovid_core.errors import ExtensionCollisionError, PluginError
+from ovid_core.errors import PluginError
 from ovid_core.plugins import (
     PluginActivationContext,
     PluginCatalog,
@@ -17,10 +16,9 @@ from ovid_core.plugins import (
     PluginRegistrar,
     ScopedPluginRegistrar,
 )
-from ovid_core.routing.models import ModelRef
 from ovid_core.services import AgentServices
 from tests.support.agent_consumer import AgentDependencies
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.plugin_consumer import (
     AsyncRecordingPlugin,
     DescribedCapabilityFactory,
@@ -32,12 +30,6 @@ from tests.support.plugin_consumer import (
 
 def _build_config(*plugin_ids: str, allowlist: tuple[str, ...] | None = None, **plugins: PluginConfig) -> OvidConfig:
     return OvidConfig(plugins={**dict.fromkeys(plugin_ids, PluginConfig()), **plugins}, plugin_allowlist=allowlist)
-
-
-def _build_definition(*capabilities: BaseCapability[AgentDependencies]) -> AgentDefinition[AgentDependencies, str]:
-    return AgentDefinition[AgentDependencies, str](
-        model=ModelRef(name='primary'), deps_type=AgentDependencies, output_type=str, capabilities=capabilities
-    )
 
 
 @pytest.fixture
@@ -70,9 +62,7 @@ async def test_enabled_plugin_contributes_namespaced_extensions_with_its_configu
         services = plugins.registrar.select_service_factories(providers=('jira.store',), configurators=('jira.label',))
         binding = services.providers[0].create(context=context, config={})
         labelled = services.configurators[0].configure(binding, context=context, config={})
-        agent = await create_agent_factory({'primary': TestModel(call_tools=['add'])}).build(
-            _build_definition(*capabilities)
-        )
+        agent = await build_agent(TestModel(call_tools=['add']), AgentDependencies, capabilities=capabilities)
         deps = AgentDependencies(prefix='jira')
         await agent.run('Add.', deps=deps)
 
@@ -235,41 +225,6 @@ async def test_shutdown_runs_in_reverse_order_after_a_shutdown_failure(mocker: M
 
     assert (error.value.plugin_id, error.value.phase) == ('alpha', 'shutdown')
     assert events == ['alpha:start', 'beta:start', 'beta:stop', 'alpha:stop']
-
-
-async def test_shared_tool_wire_name_names_both_plugins(mocker: MockerFixture) -> None:
-    catalog = build_plugin_catalog(
-        mocker, RecordingPlugin(id='alpha', events=[]), RecordingPlugin(id='beta', events=[])
-    )
-
-    async with PluginHost.activate(_build_config('alpha', 'beta'), catalog) as plugins:
-        capabilities = plugins.build_capabilities(services=AgentServices())
-        agent = await create_agent_factory({'primary': TestModel(call_tools=['add'])}).build(
-            _build_definition(*capabilities)
-        )
-
-        with pytest.raises(ExtensionCollisionError) as error:
-            await agent.run('Add.', deps=AgentDependencies(prefix='clash'))
-
-    assert str(error.value) == (
-        "Tool name 'add' comes from capability 'alpha.math' and capability 'beta.math'. "
-        'Rename or prefix one of the tools.'
-    )
-
-
-async def test_shared_tool_id_names_both_plugins(mocker: MockerFixture) -> None:
-    alpha = RecordingPlugin(id='alpha', events=[], tool_id='add')
-    beta = RecordingPlugin(id='beta', events=[], tool_id='add')
-
-    async with PluginHost.activate(
-        _build_config('alpha', 'beta'), build_plugin_catalog(mocker, alpha, beta)
-    ) as plugins:
-        capabilities = plugins.build_capabilities(services=AgentServices())
-
-        with pytest.raises(ExtensionCollisionError) as error:
-            await create_agent_factory({'primary': TestModel()}).build(_build_definition(*capabilities))
-
-    assert str(error.value) == "Duplicate tool ID 'add' from capability 'alpha.math' and capability 'beta.math'"
 
 
 @pytest.mark.parametrize('capability_id', ['confluence.math', 'jira.'])

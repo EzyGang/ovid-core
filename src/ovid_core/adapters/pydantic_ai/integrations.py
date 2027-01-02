@@ -5,7 +5,7 @@ from pydantic_ai.capabilities import AbstractCapability, ImageGeneration, Thinki
 from ovid_core.adapters.pydantic_ai._code_mode import CodeModeAdapter
 from ovid_core.adapters.pydantic_ai._deferred_tools import adapt_deferred_answer_capability
 from ovid_core.adapters.pydantic_ai.budget import adapt_request_budget_capability
-from ovid_core.adapters.pydantic_ai.capabilities import _unwrap_pydantic_ai_capability
+from ovid_core.adapters.pydantic_ai.capabilities import _PydanticAICapabilityPort
 from ovid_core.adapters.pydantic_ai.compaction import adapt_compaction_capability
 from ovid_core.adapters.pydantic_ai.history import HistoryProcessorAdapter
 from ovid_core.adapters.pydantic_ai.mcp import adapt_mcp_capability
@@ -46,10 +46,8 @@ def adapt_integration_capability[Deps](
     redactor: SecretRedactor = SecretRedactor(),
     context_window: int | None = None,
 ) -> AbstractCapability[Deps] | None:
-    capability = _unwrap_pydantic_ai_capability(source)
-    if capability is not None:
-        return capability
-
+    if isinstance(source, _PydanticAICapabilityPort):
+        return source.source
     if isinstance(source, HistoryProcessorCapability):
         return HistoryProcessorAdapter(source)
     if isinstance(source, CompactionCapability):

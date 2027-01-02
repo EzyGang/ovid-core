@@ -25,11 +25,10 @@ from pydantic_ai.models.function import (
 )
 from pydantic_ai.tools import ToolDefinition
 
-from ovid_core import AgentDefinition, ObservabilityConfig
+from ovid_core import ObservabilityConfig
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.adapters.pydantic_ai._events import OvidCapabilityToolProgress
 from ovid_core.capabilities import BaseCapability
-from ovid_core.routing import ModelRef
 from ovid_core.runtime.events import (
     AgentEvent,
     CapabilityEvent,
@@ -38,7 +37,7 @@ from ovid_core.runtime.events import (
     ToolCallEvent,
     ToolResultEvent,
 )
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.deferred_consumer import ScriptedModel
 from tests.support.progress_consumer import BuildTool, BuildToolset
 
@@ -79,22 +78,14 @@ class _AuditCapability(AbstractCapability[None]):
         return result
 
 
-def _build_definition(
+async def _collect_events(
+    model: FunctionModel,
     *capabilities: BaseCapability[None],
     observability: ObservabilityConfig = ObservabilityConfig(),
-) -> AgentDefinition[None, str]:
-    return AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        toolsets=(BuildToolset(BuildTool()),),
-        capabilities=capabilities,
-        observability=observability,
+) -> list[AgentEvent]:
+    agent = await build_agent(
+        model, toolsets=(BuildToolset(BuildTool()),), capabilities=capabilities, observability=observability
     )
-
-
-async def _collect_events(model: FunctionModel, definition: AgentDefinition[None, str]) -> list[AgentEvent]:
-    agent = await create_agent_factory({'primary': model}).build(definition)
     async with agent.stream('Go.', deps=None) as stream:
         return [event async for event in stream]
 
@@ -108,7 +99,7 @@ async def _stream_thinking(messages: list[ModelMessage], info: AgentInfo) -> Asy
 
 
 async def test_thinking_stream_yields_thinking_deltas_before_text() -> None:
-    events = await _collect_events(FunctionModel(stream_function=_stream_thinking), _build_definition())
+    events = await _collect_events(FunctionModel(stream_function=_stream_thinking))
 
     content = [
         (event.kind, event.content) for event in events if isinstance(event, ThinkingDeltaEvent | TextDeltaEvent)
@@ -119,9 +110,9 @@ async def test_thinking_stream_yields_thinking_deltas_before_text() -> None:
 
 
 async def test_thinking_deltas_stay_out_of_the_stream_when_disabled() -> None:
-    definition = _build_definition(observability=ObservabilityConfig(stream_thinking=False))
-
-    events = await _collect_events(FunctionModel(stream_function=_stream_thinking), definition)
+    events = await _collect_events(
+        FunctionModel(stream_function=_stream_thinking), observability=ObservabilityConfig(stream_thinking=False)
+    )
 
     assert [event.kind for event in events if event.kind in ('thinking_delta', 'text_delta')] == ['text_delta']
 
@@ -129,9 +120,7 @@ async def test_thinking_deltas_stay_out_of_the_stream_when_disabled() -> None:
 async def test_pydantic_ai_capability_events_become_ovid_capability_events() -> None:
     audit = wrap_pydantic_ai_capability(_AuditCapability(id='audit'))
 
-    events = await _collect_events(
-        ScriptedModel(('build', {'target': 'app'}, 'call-1')).build_model(), _build_definition(audit)
-    )
+    events = await _collect_events(ScriptedModel(('build', {'target': 'app'}, 'call-1')).build_model(), audit)
 
     emitted = [
         (event.capability_id, event.event, event.payload, event.tool_call_id, event.tool_name)
@@ -160,7 +149,7 @@ async def test_native_tool_parts_stream_once_as_native_tool_events() -> None:
         yield {2: unnamed}
         yield 'Found.'
 
-    events = await _collect_events(FunctionModel(stream_function=respond), _build_definition())
+    events = await _collect_events(FunctionModel(stream_function=respond))
 
     assert [event for event in events if isinstance(event, ToolCallEvent | ToolResultEvent)] == [
         ToolCallEvent(
@@ -194,7 +183,7 @@ async def test_tool_arguments_in_chunks_produce_one_tool_call_event() -> None:
         yield {0: DeltaToolCall(name='build', json_args='{"target": ', tool_call_id='call-1')}
         yield {0: DeltaToolCall(json_args='"app"}')}
 
-    events = await _collect_events(FunctionModel(stream_function=respond), _build_definition())
+    events = await _collect_events(FunctionModel(stream_function=respond))
 
     assert [(event.tool_call_id, event.arguments) for event in events if isinstance(event, ToolCallEvent)] == [
         ('call-1', '{"target": "app"}')
@@ -216,7 +205,7 @@ async def test_application_custom_events_stay_out_of_the_stream() -> None:
 
     hooks = wrap_pydantic_ai_capability(Hooks[None](before_model_request=annotate_request))
 
-    events = await _collect_events(FunctionModel(stream_function=answer), _build_definition(hooks))
+    events = await _collect_events(FunctionModel(stream_function=answer), hooks)
 
     assert [type(event) for event in emitted] == [_AppNote]
     assert [event.kind for event in events] == [

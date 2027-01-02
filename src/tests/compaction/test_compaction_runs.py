@@ -17,7 +17,7 @@ from ovid_core.messages import TextPart as OvidTextPart
 from ovid_core.routing import ModelRef
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.usage import RequestUsage
-from tests.support.agent_helpers import RuntimeFactory, create_agent_factory, fail_request
+from tests.support.agent_helpers import RuntimeFactory, build_agent, fail_request
 
 
 ENTRY = AppEntryPart(entry_type='bookmark', data={'line': 3})
@@ -45,15 +45,6 @@ HISTORY = (*_build_turns(1), AgentMessage(role='request', parts=(ENTRY,)), *_bui
 def _respond_with_summary(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     del messages, info
     return ModelResponse(parts=[TextPart('Summary of the questions.')])
-
-
-def _build_definition(capability: CompactionCapability[None] | None) -> AgentDefinition[None, str]:
-    return AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=() if capability is None else (capability,),
-    )
 
 
 def _find_summary_index(history: tuple[AgentMessage, ...]) -> int:
@@ -89,7 +80,10 @@ async def test_history_above_the_trigger_is_summarized_by_the_factory_model_befo
         keep_messages=1,
         summary_prompt='Summarize briefly.\n\n{messages}',
     )
-    agent = await AgentFactory(config=config, model_factory=runtimes).build(_build_definition(capability))
+    definition = AgentDefinition[None, str](
+        model=ModelRef(name='primary'), deps_type=type(None), output_type=str, capabilities=(capability,)
+    )
+    agent = await AgentFactory(config=config, model_factory=runtimes).build(definition)
 
     async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
         events = [event async for event in stream]
@@ -133,7 +127,7 @@ async def test_manual_compaction_returns_a_shorter_history_with_the_augmented_su
         keep_tokens=1,
         summary_augmenters=(lambda messages: f'<summarized>{len(messages)}</summarized>', lambda messages: ''),
     )
-    agent = await create_agent_factory({'primary': FunctionModel(summarize)}).build(_build_definition(capability))
+    agent = await build_agent(FunctionModel(summarize), capabilities=(capability,))
 
     result = await agent.compact(HISTORY, instructions='Keep the failing command.')
     summary = _find_summary_index(result.history)
@@ -156,7 +150,7 @@ async def test_history_above_the_trigger_without_older_messages_keeps_the_histor
 
     capability = CompactionCapability[None](id='compaction', trigger_tokens=1)
     model = FunctionModel(stream_function=answer)
-    agent = await create_agent_factory({'primary': model}).build(_build_definition(capability))
+    agent = await build_agent(model, capabilities=(capability,))
 
     async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
         payloads = [event.payload async for event in stream if isinstance(event, CapabilityEvent)]
@@ -181,7 +175,7 @@ async def test_summary_failure_in_a_run_sends_the_request_without_a_summary() ->
 
     capability = CompactionCapability[None](id='compaction', trigger_tokens=1, keep_messages=1)
     model = FunctionModel(fail_request, stream_function=answer)
-    agent = await create_agent_factory({'primary': model}).build(_build_definition(capability))
+    agent = await build_agent(model, capabilities=(capability,))
 
     async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
         payloads = [event.payload async for event in stream if isinstance(event, CapabilityEvent)]
@@ -206,7 +200,7 @@ async def test_a_capability_that_is_not_automatic_compacts_only_on_request() -> 
 
     capability = CompactionCapability[None](id='compaction', automatic=False, trigger_tokens=1, keep_messages=1)
     model = FunctionModel(_respond_with_summary, stream_function=refuse)
-    agent = await create_agent_factory({'primary': model}).build(_build_definition(capability))
+    agent = await build_agent(model, capabilities=(capability,))
 
     with pytest.raises(ContextWindowError):
         async with agent.stream('Next question.', deps=None, messages=HISTORY) as stream:
@@ -221,9 +215,9 @@ async def test_a_capability_that_is_not_automatic_compacts_only_on_request() -> 
 
 
 async def test_manual_compaction_needs_a_capability_and_reports_provider_failures() -> None:
-    plain = await create_agent_factory({'primary': FunctionModel(_respond_with_summary)}).build(_build_definition(None))
+    plain = await build_agent(FunctionModel(_respond_with_summary))
     capability = CompactionCapability[None](id='compaction', trigger_tokens=10_000, keep_messages=1)
-    failing = await create_agent_factory({'primary': FunctionModel(fail_request)}).build(_build_definition(capability))
+    failing = await build_agent(FunctionModel(fail_request), capabilities=(capability,))
 
     with pytest.raises(CompactionUnavailableError):
         await plain.compact(HISTORY)

@@ -4,18 +4,17 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
 from pydantic_ai.messages import ToolReturnPart as PydanticToolReturnPart
 from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
 
-from ovid_core import AgentDefinition, AgentRunInputError, BaseModel
+from ovid_core import AgentRunInputError, BaseModel
 from ovid_core.adapters.pydantic_ai import convert_message_to_pydantic
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.errors import ProviderError, RunNotActiveError
 from ovid_core.messages import AgentMessage, AppEntryPart, UserPromptPart
 from ovid_core.persistence import RunJournal
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.events import AgentEvent, MessagesEnqueuedEvent, TextDeltaEvent, ToolProgressEvent
 from ovid_core.tools import BaseTool, BaseToolset, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.deferred_consumer import ScriptedModel
 from tests.support.hook_consumer import EnqueueHook
 from tests.support.journal_consumer import TranscriptStore
@@ -53,12 +52,6 @@ class _NoteToolset(BaseToolset[None]):
         return (self._tool,)
 
 
-def _build_definition(*toolsets: BaseToolset[None]) -> AgentDefinition[None, str]:
-    return AgentDefinition[None, str](
-        model=ModelRef(name='primary'), deps_type=type(None), output_type=str, toolsets=toolsets
-    )
-
-
 def _get_sent_parts(messages: list[ModelMessage]) -> list[tuple[str, object]]:
     """Return the request parts after the last response, which are new in this model request."""
     responses = [index for index, message in enumerate(messages) if isinstance(message, ModelResponse)]
@@ -81,7 +74,7 @@ async def test_steer_during_a_tool_reaches_the_next_model_request() -> None:
     tool = BuildTool()
     tool.release.clear()
     model = ScriptedModel(('build', {'target': 'app'}, 'call-1'))
-    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition(BuildToolset(tool)))
+    agent = await build_agent(model.build_model(), toolsets=(BuildToolset(tool),))
     events: list[AgentEvent] = []
     enqueue_id = ''
 
@@ -101,7 +94,7 @@ async def test_steer_during_a_tool_reaches_the_next_model_request() -> None:
 
 async def test_follow_up_during_the_final_answer_causes_one_more_turn() -> None:
     model = ScriptedModel()
-    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition())
+    agent = await build_agent(model.build_model())
     events: list[AgentEvent] = []
     enqueue_id = ''
 
@@ -121,7 +114,7 @@ async def test_follow_up_during_the_final_answer_causes_one_more_turn() -> None:
 
 async def test_steering_before_the_run_starts_and_after_the_run_ends() -> None:
     model = ScriptedModel()
-    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition())
+    agent = await build_agent(model.build_model())
 
     async with agent.stream('Go.', deps=None) as stream:
         early = stream.steer('early note')
@@ -138,7 +131,7 @@ async def test_steering_before_the_run_starts_and_after_the_run_ends() -> None:
 async def test_tool_enqueue_goes_next_to_the_tool_return() -> None:
     tool = _NoteTool()
     model = ScriptedModel(('note', {}, 'call-1'))
-    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition(_NoteToolset(tool)))
+    agent = await build_agent(model.build_model(), toolsets=(_NoteToolset(tool),))
     direct = ToolExecutionContext(
         run=RunContext(deps=None, run_id=RunId.new(), conversation_id=ConversationId.new()), tool_call_id='call-2'
     )
@@ -158,10 +151,8 @@ async def test_tool_enqueue_goes_next_to_the_tool_return() -> None:
 async def test_tool_hooks_run_in_agent_then_capability_agent_then_owner_order_and_can_enqueue() -> None:
     agent_hook, plugin_a, plugin_b, owner = (EnqueueHook[None](text) for text in ('agent', 'a', 'b', 'owner'))
     model = ScriptedModel(('note', {}, 'call-1'))
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
+    agent = await build_agent(
+        model.build_model(),
         capabilities=(
             BaseCapability[None](id='plugin', contributions=CapabilityContributions(agent_hooks=(plugin_a,))),
             BaseCapability[None](
@@ -173,7 +164,6 @@ async def test_tool_hooks_run_in_agent_then_capability_agent_then_owner_order_an
         ),
         hooks=(agent_hook,),
     )
-    agent = await create_agent_factory({'primary': model.build_model()}).build(definition)
 
     async with agent.stream('Go.', deps=None) as stream:
         events = [event async for event in stream]
@@ -188,7 +178,7 @@ async def test_tool_hooks_run_in_agent_then_capability_agent_then_owner_order_an
 
 async def test_app_entries_stay_in_history_and_never_reach_the_model() -> None:
     model = ScriptedModel()
-    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition())
+    agent = await build_agent(model.build_model())
     entry = AppEntryPart(entry_type='bookmark', data={'line': 3})
 
     first = await agent.run('One.', deps=None, entries=(entry,))
@@ -209,7 +199,7 @@ async def test_app_entries_stay_in_history_and_never_reach_the_model() -> None:
 
 async def test_app_entries_start_the_journal_of_a_streamed_run() -> None:
     model = ScriptedModel()
-    agent = await create_agent_factory({'primary': model.build_model()}).build(_build_definition())
+    agent = await build_agent(model.build_model())
     entry = AppEntryPart(entry_type='bookmark')
     conversation_id = ConversationId.new()
     journal = RunJournal(store=TranscriptStore(), conversation_id=conversation_id)

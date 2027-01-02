@@ -15,7 +15,6 @@ def _get_state(authorization_url: str) -> str:
     return parse_qs(urlsplit(authorization_url).query)['state'][0]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('params', 'message'),
     [
@@ -40,7 +39,6 @@ async def test_browser_callback_failures_are_terminal(params: dict[str, str], me
     assert response.status_code == 400
 
 
-@pytest.mark.asyncio
 async def test_browser_login_times_out() -> None:
     config = CodexOAuthConfig(callback_ports=(0,), login_timeout_seconds=0.001)
     async with (
@@ -52,7 +50,6 @@ async def test_browser_login_times_out() -> None:
             await login.wait()
 
 
-@pytest.mark.asyncio
 async def test_browser_login_timeout_bounds_stalled_token_exchange() -> None:
     async def handle_request(request: httpx2.Request) -> httpx2.Response:
         await asyncio.Event().wait()
@@ -76,7 +73,6 @@ async def test_browser_login_timeout_bounds_stalled_token_exchange() -> None:
     assert response.status_code == 500
 
 
-@pytest.mark.asyncio
 async def test_browser_callback_rejects_invalid_http_and_paths() -> None:
     config = CodexOAuthConfig(callback_ports=(0,))
     async with (
@@ -107,7 +103,6 @@ async def test_browser_callback_rejects_invalid_http_and_paths() -> None:
     assert b'400 Bad Request' in invalid_http
 
 
-@pytest.mark.asyncio
 async def test_browser_callback_is_released_when_login_is_cancelled() -> None:
     config = CodexOAuthConfig(callback_ports=(0,))
     async with (
@@ -124,7 +119,6 @@ async def test_browser_callback_is_released_when_login_is_cancelled() -> None:
     assert status == 503
 
 
-@pytest.mark.asyncio
 async def test_browser_exchange_failure_updates_callback() -> None:
     config = CodexOAuthConfig(callback_ports=(0,))
     async with (
@@ -144,7 +138,6 @@ async def test_browser_exchange_failure_updates_callback() -> None:
     assert response.status_code == 500
 
 
-@pytest.mark.asyncio
 async def test_browser_callback_uses_fallback_port_and_reports_exhaustion() -> None:
     async def ignore(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         writer.close()
@@ -166,7 +159,6 @@ async def test_browser_callback_uses_fallback_port_and_reports_exhaustion() -> N
         await occupied.wait_closed()
 
 
-@pytest.mark.asyncio
 async def test_external_task_cancellation_cleans_up_logins(mocker: MockerFixture) -> None:
     def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):

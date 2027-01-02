@@ -16,8 +16,7 @@ from pydantic_ai.native_tools import WebSearchTool
 from pydantic_ai.toolsets import FunctionToolset
 
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
-from ovid_core.agents import AgentDefinition
-from ovid_core.capabilities import BaseCapability, ProviderCapability, WebSearchCapabilityConfig
+from ovid_core.capabilities import ProviderCapability, WebSearchCapabilityConfig
 from ovid_core.messages import (
     BinaryContent,
     FilePart,
@@ -30,9 +29,8 @@ from ovid_core.messages import (
     UserContent,
     UserPromptPart,
 )
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ToolCallEvent, ToolResultEvent
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 _PNG = b'\x89PNG\xfb\xff'
@@ -49,15 +47,6 @@ _PROMPT: tuple[UserContent, ...] = (
     ImageUrl(url='https://example.com/no-extension'),
     BinaryContent(data=base64.b64encode(_PNG), media_type='image/png'),
 )
-
-
-def _build_definition(*capabilities: BaseCapability[None]) -> AgentDefinition[None, str]:
-    return AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        capabilities=capabilities,
-    )
 
 
 async def test_web_search_run_keeps_native_parts_and_a_second_run_continues_from_them() -> None:
@@ -78,9 +67,8 @@ async def test_web_search_run_keeps_native_parts_and_a_second_run_continues_from
         yield {0: _NATIVE_CALL, 1: _NATIVE_RETURN}
         yield 'Found.'
 
-    definition = _build_definition(ProviderCapability(id='web-search', config=WebSearchCapabilityConfig()))
-    model = FunctionModel(respond, stream_function=respond_stream)
-    agent = await create_agent_factory({'primary': model}).build(definition)
+    web_search = ProviderCapability[None](id='web-search', config=WebSearchCapabilityConfig())
+    agent = await build_agent(FunctionModel(respond, stream_function=respond_stream), capabilities=(web_search,))
 
     first = await agent.run('Search.', deps=None)
     second = await agent.run('Continue.', deps=None, messages=first.history)
@@ -132,7 +120,7 @@ async def test_response_with_a_generated_image_completes_with_a_file_part() -> N
             parts=(PydanticFilePart(_IMAGE, id='file-1', provider_name='function'), PydanticTextPart('Drawn.'))
         )
 
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(_build_definition())
+    agent = await build_agent(FunctionModel(respond))
 
     result = await agent.run('Draw.', deps=None)
 
@@ -164,9 +152,7 @@ async def test_function_tool_that_returns_an_image_completes_and_streams_one_too
         yield {0: DeltaToolCall(name='picture', json_args='{}', tool_call_id='call-1')}
 
     capability = wrap_pydantic_ai_capability(Toolset(FunctionToolset([picture]), id='pictures'))
-    agent = await create_agent_factory({'primary': FunctionModel(stream_function=respond)}).build(
-        _build_definition(capability)
-    )
+    agent = await build_agent(FunctionModel(stream_function=respond), capabilities=(capability,))
 
     async with agent.stream('Show.', deps=None) as stream:
         events = [event async for event in stream]
@@ -211,8 +197,7 @@ async def test_multimodal_prompt_reaches_the_model_as_list_content_in_run_and_st
         prompts.append(messages[0].parts[0].content)
         yield 'Described.'
 
-    model = FunctionModel(respond, stream_function=respond_stream)
-    agent = await create_agent_factory({'primary': model}).build(_build_definition())
+    agent = await build_agent(FunctionModel(respond, stream_function=respond_stream))
 
     result = await agent.run(_PROMPT, deps=None)
     async with agent.stream(list(_PROMPT), deps=None) as stream:

@@ -28,7 +28,6 @@ async def test_persistent_auth_uses_keyring_store(keyring_values: dict[tuple[str
             await auth._request_tokens()
 
 
-@pytest.mark.asyncio
 async def test_keyring_reads_and_replaces_legacy_credentials(keyring_values: dict[tuple[str, str], str]) -> None:
     tokens = make_codex_tokens()
     keyring_values['test', 'user'] = json.dumps(
@@ -47,7 +46,6 @@ async def test_keyring_reads_and_replaces_legacy_credentials(keyring_values: dic
     assert (await store.load_snapshot()).revision > legacy.revision
 
 
-@pytest.mark.asyncio
 async def test_failed_keyring_write_preserves_snapshot(
     mocker: MockerFixture,
     keyring_values: dict[tuple[str, str], str],
@@ -65,7 +63,6 @@ async def test_failed_keyring_write_preserves_snapshot(
     assert await store.load_snapshot() == before
 
 
-@pytest.mark.asyncio
 async def test_keyring_failures_are_redacted(mocker: MockerFixture) -> None:
     store = KeyringCodexTokenStore(service='test', account='account')
     get_password = mocker.patch('keyring.get_password', return_value='{"id_token":"backend-secret"}')

@@ -59,11 +59,10 @@ def adapt_agent_extensions[Deps](
         )
         for source in (*((_StaticToolset(id='agent_definition', tools=tools),) if tools else ()), *toolsets)
     )
-    combined = _combine_toolsets(tuple(adapted_toolsets))
 
     return PydanticAIExtensions(
         capabilities=adapted_capabilities,
-        toolsets=(combined,) if combined is not None else (),
+        toolsets=_combine_toolsets(tuple(adapted_toolsets)),
     )
 
 

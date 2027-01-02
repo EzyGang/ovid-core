@@ -7,18 +7,17 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaThinkingCalls, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
-from ovid_core import AgentDefinition, AgentRunPolicy, BaseModel, ObservabilityConfig
+from ovid_core import AgentRunPolicy, BaseModel, ObservabilityConfig
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.errors import ToolExecutionError, ToolRetryError
 from ovid_core.hooks import BaseToolHook, ToolCall
 from ovid_core.messages import TextContent
 from ovid_core.redaction import SecretRedactor
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import AgentEvent, RunResult, TextDeltaEvent
 from ovid_core.runtime.events import ThinkingDeltaEvent
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 SECRET = 'sk-live-0123456789'
@@ -121,18 +120,14 @@ class LeakRun:
     ) -> LeakRun:
         self.arguments = {'how': how} if arguments is None else arguments
         leak = BaseCapability[None](id='leak', contributions=CapabilityContributions(tools=(LeakTool(),)))
-        definition = AgentDefinition[None, str](
-            model=ModelRef(name='primary'),
-            deps_type=type(None),
-            output_type=str,
+        agent = await build_agent(
+            FunctionModel(stream_function=self.respond),
             capabilities=(leak, *capabilities),
             hooks=hooks,
             policy=policy,
             observability=ObservabilityConfig(stream_thinking=True),
             redactor=SecretRedactor((('key', SECRET),)),
         )
-        model = FunctionModel(stream_function=self.respond)
-        agent = await create_agent_factory({'primary': model}).build(definition)
 
         async with agent.stream('Go.', deps=None) as stream:
             async for event in stream:

@@ -95,10 +95,8 @@ class LoopbackCallbackServer(CodeSubmissions):
         errors: OAuthErrors,
         reject_state_mismatch: bool = False,
     ) -> LoopbackCallbackServer:
-        holder: dict[str, LoopbackCallbackServer] = {}
-
         async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-            await holder['callback']._handle(reader, writer)
+            await callback._handle(reader, writer)
 
         server = await _bind_server(handle=handle, ports=ports, errors=errors)
         port = cast(tuple[str, int], server.sockets[0].getsockname())[1]
@@ -108,7 +106,6 @@ class LoopbackCallbackServer(CodeSubmissions):
             redirect_uri=f'http://localhost:{port}{callback_path}',
             reject_state_mismatch=reject_state_mismatch,
         )
-        holder['callback'] = callback
 
         return callback
 
@@ -208,10 +205,8 @@ async def _read_request_target(reader: asyncio.StreamReader) -> str:
     if method != 'GET' or version not in {'HTTP/1.0', 'HTTP/1.1'}:
         raise ValueError
 
-    while True:
-        header = await reader.readline()
-        if header in {b'', b'\n', b'\r\n'}:
-            break
+    while await reader.readline() not in {b'', b'\n', b'\r\n'}:
+        pass
 
     return target
 

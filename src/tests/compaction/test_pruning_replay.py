@@ -12,15 +12,14 @@ from pydantic_ai.usage import RequestUsage
 from pydantic_ai_harness.compaction import ClearToolResults, DeduplicateFileReads, estimate_token_count
 from pytest_mock import MockerFixture
 
-from ovid_core import AgentDefinition, AgentRunPolicy, BaseModel
+from ovid_core import AgentRunPolicy, BaseModel
 from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
 from ovid_core.compaction import ContextPruningCapability, InMemoryPrunedResultStore
 from ovid_core.policy import AgentUsageLimits
 from ovid_core.read import ReadCapability, Resource, ResourceLimits, ResourceRequest, ResourceSpec
-from ovid_core.routing import ModelRef
 from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 STEPS = 200
@@ -126,15 +125,11 @@ async def _replay(mocker: MockerFixture, *capabilities: BaseCapability[None]) ->
         parts = [_build_call(step)] if step < STEPS else [TextPart('done')]
         return ModelResponse(parts=parts, usage=RequestUsage(input_tokens=sent, output_tokens=20), timestamp=clock[0])
 
-    definition = AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
+    agent = await build_agent(
+        FunctionModel(respond, model_name='replay', profile=ModelProfile(context_window=WINDOW)),
         capabilities=(*capabilities, SessionCapability(), ReadCapability[None]()),
         policy=AgentRunPolicy(limits=AgentUsageLimits(requests=STEPS + 1)),
     )
-    model = FunctionModel(respond, model_name='replay', profile=ModelProfile(context_window=WINDOW))
-    agent = await create_agent_factory({'primary': model}).build(definition)
     await agent.run('Fix the failing tests.', deps=None)
 
     return replay

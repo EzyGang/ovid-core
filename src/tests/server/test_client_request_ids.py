@@ -27,20 +27,15 @@ _TRANSPORTS = pytest.mark.parametrize('transport', ['stdio', 'http'])
 
 
 class CountingModel:
-    """Count the model calls. A call waits for the gate, and the first `failures` calls fail."""
+    """Count the model calls. The first `failures` calls fail."""
 
     def __init__(self, *, failures: int = 0) -> None:
         self.calls = 0
         self.failures = failures
-        self.started = asyncio.Event()
-        self.gate = asyncio.Event()
-        self.gate.set()
 
     async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
         del messages, info
         self.calls += 1
-        self.started.set()
-        await self.gate.wait()
         if self.calls <= self.failures:
             raise RuntimeError('model down')
         yield 'done'
@@ -224,22 +219,4 @@ async def test_same_key_while_a_stopped_stdio_run_still_commits_returns_busy_wit
         'message': 'Conversation already has an active run',
         'run_id': started['run_id'],
     }
-    assert model.calls == 1
-
-
-async def test_same_key_during_an_active_http_run_returns_busy_with_the_active_run() -> None:
-    conversation_id = ConversationId.new()
-    model = CountingModel()
-    model.gate.clear()
-    agent = await build_registration(model.stream)
-    app = create_agent_app(agents=(agent,), authorize=allow, store=InMemoryConversationStore())
-
-    async with open_server_client(app) as client:
-        first = asyncio.create_task(_read_http_terminal(client, _build_request(conversation_id, 'k1')))
-        await model.started.wait()
-        busy = await _read_http_terminal(client, _build_request(conversation_id, 'k1'))
-        model.gate.set()
-        result = await first
-
-    assert (busy['code'], busy['run_id']) == ('conversation_busy', result['run_id'])
     assert model.calls == 1

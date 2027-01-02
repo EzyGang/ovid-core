@@ -128,7 +128,7 @@ class ResourceRouter:
         context: ToolExecutionContext[Any],
     ) -> Resource | None:
         run = context.run
-        format = self._format(PurePosixPath(target.url).suffix.lower(), run)
+        format = self._get_active_format(PurePosixPath(target.url).suffix.lower(), run)
         sniffers = self._get_active_sniffers(run) if format is None else ()
         if format is None and not sniffers:
             return None
@@ -155,8 +155,8 @@ class ResourceRouter:
         run = context.run
         source = ResourceSource(name=target.url, size=len(resource.data), data=resource.data, media_type=media_type)
         format = (
-            self._format(media_type, run)
-            or self._format(PurePosixPath(target.url).suffix.lower(), run)
+            self._get_active_format(media_type, run)
+            or self._get_active_format(PurePosixPath(target.url).suffix.lower(), run)
             or await self._match_format(self._get_active_sniffers(run), source, target.url)
         )
         if format is None:
@@ -188,7 +188,7 @@ class ResourceRouter:
 
         return preferred
 
-    def _format(self, key: str, run: RunContext[Any]) -> FormatHandler | None:
+    def _get_active_format(self, key: str, run: RunContext[Any]) -> FormatHandler | None:
         handler = self._formats.get(key)
         if handler is None or not self._is_active(handler, run):
             return None

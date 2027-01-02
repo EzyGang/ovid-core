@@ -1,9 +1,11 @@
+import json
 import re
 from collections.abc import Iterable
 from types import TracebackType
 from typing import Any, cast
 
 import httpx2
+from pydantic import JsonValue
 from pydantic_ai.models import Model
 from pydantic_ai.providers import Provider
 
@@ -41,7 +43,8 @@ def build_subscription_provider_option(provider: str, model_names: Iterable[str]
     )
 
 
-async def read_error_response(response: httpx2.Response) -> tuple[bytes, dict[str, str]]:
+async def read_error_response(response: httpx2.Response) -> tuple[JsonValue, dict[str, str]]:
+    """Return the JSON body, or `None` for another body, and the headers that are safe to keep."""
     content = await response.aread()
     await response.aclose()
     headers = {
@@ -49,8 +52,10 @@ async def read_error_response(response: httpx2.Response) -> tuple[bytes, dict[st
         for key, value in response.headers.items()
         if key in _KEPT_HEADERS or key.startswith(_KEPT_HEADER_PREFIXES)
     }
-
-    return content, headers
+    try:
+        return json.loads(content), headers
+    except ValueError:
+        return None, headers
 
 
 def build_json_error_response(

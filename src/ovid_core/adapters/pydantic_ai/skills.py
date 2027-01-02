@@ -22,24 +22,14 @@ def adapt_skills_capability(source: SkillsCapability[Any]) -> AbstractCapability
     config = source.config
     # A private host backend lets Skills read the libraries when the run has no workspace.
     host_backend = WindowsWorkspaceBackend if sys.platform == 'win32' else LocalWorkspaceBackend
-    libraries = host_backend('.')
-
-    if config.include is not None:
-        skills = _SkillLibraries(
-            config.directories,
-            include=config.include,
-            duplicate_names='keep_first',
-            missing_directories=config.missing_directories,
-            workspace=libraries,
-        )
-    else:
-        skills = _SkillLibraries(
-            config.directories,
-            exclude=config.exclude,
-            duplicate_names='keep_first',
-            missing_directories=config.missing_directories,
-            workspace=libraries,
-        )
+    selection: dict[str, Any] = {'exclude': config.exclude} if config.include is None else {'include': config.include}
+    skills = _SkillLibraries(
+        config.directories,
+        duplicate_names='keep_first',
+        missing_directories=config.missing_directories,
+        workspace=host_backend('.'),
+        **selection,
+    )
     skills.id = source.id
 
     return skills

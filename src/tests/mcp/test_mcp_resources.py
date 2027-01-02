@@ -24,15 +24,9 @@ from ovid_core.oauth import MemoryTokenStore
 from ovid_core.permissions import PermissionPolicy
 from ovid_core.runtime import DeferredRunResult
 from ovid_core.runtime.events import CapabilityEvent
-from tests.mcp.oauth_server import FakeOAuthServer, serve_fake_oauth_server
+from tests.mcp.oauth_server import FakeOAuthServer
 from tests.mcp.test_mcp_oauth import sign_in
 from tests.support.agent_helpers import create_agent_factory
-
-
-@pytest.fixture
-async def fake() -> AsyncIterator[FakeOAuthServer]:
-    async with serve_fake_oauth_server() as server:
-        yield server
 
 
 def build_model(calls: tuple[ModelResponse, ...], seen: list[set[str]]) -> FunctionModel:

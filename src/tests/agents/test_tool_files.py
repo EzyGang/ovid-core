@@ -9,11 +9,9 @@ from pydantic_ai.profiles import ModelProfile
 
 from ovid_core import MessageCodec
 from ovid_core.adapters.pydantic_ai import convert_message_to_pydantic
-from ovid_core.agents import AgentDefinition
 from ovid_core.messages import BinaryContent, DocumentUrl
-from ovid_core.routing import ModelRef
 from ovid_core.tools import ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.tool_result_consumer import run_tool
 
 
@@ -75,8 +73,7 @@ async def test_stored_tool_files_survive_a_store_round_trip_and_a_second_run() -
     codec = MessageCodec()
     history = tuple(codec.decode(codec.encode(message)) for message in run.result.messages)
     restored = convert_message_to_pydantic(history[2])
-    definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond))
 
     result = await agent.run('Continue.', deps=None, messages=history)
 

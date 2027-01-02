@@ -12,7 +12,7 @@ from pytest_mock import MockerFixture
 from ovid_core import InMemoryConversationStore, PersistenceError
 from ovid_core.messages import AgentMessage, TextPart, UserPromptPart
 from ovid_core.runtime import ConversationId
-from ovid_core.server import AgentRunRequest, StdioCancelRequest, StdioRunRequest
+from ovid_core.server import StdioCancelRequest
 from ovid_core.usage import RequestUsage
 from tests.support.partial_consumer import (
     build_boundary,
@@ -21,17 +21,10 @@ from tests.support.partial_consumer import (
     get_shape,
     open_stdio_session,
 )
+from tests.support.resume_consumer import build_prompt_request
 
 
 _CONVERSATION_ID = ConversationId.new()
-
-
-def _build_run_request(request_id: str, prompt: str) -> StdioRunRequest:
-    return StdioRunRequest(
-        request_id=request_id,
-        agent_id='writer',
-        request=AgentRunRequest(prompt=prompt, conversation_id=_CONVERSATION_ID),
-    )
 
 
 async def _stream_failure(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
@@ -45,7 +38,7 @@ async def test_stdio_commit_failure_keeps_run_error_and_reports_not_persisted(mo
     mocker.patch.object(store, 'commit', side_effect=PersistenceError('private store failure'))
     agent = await build_registration(_stream_failure)
 
-    frames = await open_stdio_session(agent, store, _build_run_request('r1', 'Write.'), 'r1')
+    frames = await open_stdio_session(agent, store, build_prompt_request('r1', _CONVERSATION_ID, 'Write.'), 'r1')
 
     assert get_failure(frames, 'r1') == ([False], 'provider_error')
     assert 'private' not in str(frames)
@@ -81,7 +74,7 @@ async def test_stdio_failure_before_any_run_message_persists_nothing(
         runtime = agent.agent._get_runtime_for_adapter()
         mocker.patch.object(runtime.upstream_agent, 'run_stream_events', side_effect=ValueError('private'))
 
-    frames = await open_stdio_session(agent, store, _build_run_request('r1', 'Next.'), 'r1')
+    frames = await open_stdio_session(agent, store, build_prompt_request('r1', _CONVERSATION_ID, 'Next.'), 'r1')
 
     assert get_failure(frames, 'r1') == (run_failed, 'agent_run_failed')
     assert await store.load(_CONVERSATION_ID) == history
@@ -110,9 +103,8 @@ async def test_stdio_cancel_during_partial_commit_waits_for_the_commit(mocker: M
     def release_after_cancel() -> None:
         loop.call_soon(release.set)
 
-    frames = await open_stdio_session(
-        agent, store, _build_run_request('r1', 'Write.'), entered, release_after_cancel, cancel, 'r1'
-    )
+    run = build_prompt_request('r1', _CONVERSATION_ID, 'Write.')
+    frames = await open_stdio_session(agent, store, run, entered, release_after_cancel, cancel, 'r1')
 
     assert get_failure(frames, 'r1') == ([True], 'provider_error')
     assert get_shape(await store.load(_CONVERSATION_ID))[-1] == build_boundary(

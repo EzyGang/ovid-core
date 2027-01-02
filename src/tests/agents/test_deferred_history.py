@@ -44,6 +44,7 @@ async def test_new_prompt_interrupts_mixed_calls_after_store_round_trip() -> Non
     store = InMemoryConversationStore()
     paused = await agent.run('Mix.', deps=_build_deps())
     assert isinstance(paused, DeferredRunResult)
+    assert ([call.tool_call_id for call in paused.requests.calls], paused.usage.tool_calls) == (['c1'], 1)
     conversation_id = ConversationId.new()
     await store.commit(conversation_id, paused.messages, paused.history)
     stored = await store.load(conversation_id)

@@ -51,8 +51,10 @@ async def execute_tool[Deps](
         return tool.result_type.model_validate(output)
     except ApprovalRequired, CallDeferred:
         raise
-    except (ToolApprovalRequired, ToolDeferred) as error:
-        raise _convert_to_upstream_deferral(error) from error
+    except ToolApprovalRequired as error:
+        raise ApprovalRequired(error.metadata) from error
+    except ToolDeferred as error:
+        raise CallDeferred(error.metadata, kind=error.kind) from error
     except Exception as error:
         if returning and isinstance(error, (ModelRetry, ToolFailed)):
             raise
@@ -98,13 +100,6 @@ def format_invalid_arguments_message(name: str, error: ValidationError, limit: i
     )
 
     return _truncate_text(redactor.redact(f'Invalid arguments for tool {name!r}:\n{lines}'), limit)
-
-
-def _convert_to_upstream_deferral(error: ToolApprovalRequired | ToolDeferred) -> ApprovalRequired | CallDeferred:
-    if isinstance(error, ToolApprovalRequired):
-        return ApprovalRequired(error.metadata)
-
-    return CallDeferred(error.metadata, kind=error.kind)
 
 
 def _validate_arguments(

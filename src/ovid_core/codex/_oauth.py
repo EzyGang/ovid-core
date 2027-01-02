@@ -1,7 +1,7 @@
 import httpx2
 from pydantic import ValidationError
 
-from ovid_core.codex.models import CodexOAuthConfig, CodexTokens, _OAuthTokenResponse, _RefreshResponse
+from ovid_core.codex.models import CodexOAuthConfig, CodexTokens, _RefreshResponse
 from ovid_core.codex.tokens import CODEX_ERRORS
 from ovid_core.errors import CodexAuthError
 from ovid_core.oauth.models import AuthorizationCodeRequest, RefreshTokenRequest
@@ -26,15 +26,9 @@ async def exchange_code(
         )
         if not response.is_success:
             raise CodexAuthError(f'Codex token exchange failed with status {response.status_code}')
-        payload = _OAuthTokenResponse.model_validate_json(response.content, extra='ignore')
+        return CodexTokens.model_validate_json(response.content, extra='ignore')
     except httpx2.HTTPError, ValidationError:
         raise CodexAuthError('Codex token exchange failed') from None
-
-    return CodexTokens(
-        id_token=payload.id_token,
-        access_token=payload.access_token,
-        refresh_token=payload.refresh_token,
-    )
 
 
 async def refresh_tokens(http_client: httpx2.AsyncClient, config: CodexOAuthConfig, tokens: CodexTokens) -> CodexTokens:

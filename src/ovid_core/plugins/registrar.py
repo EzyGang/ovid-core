@@ -69,43 +69,21 @@ type CapabilityBuilder = Callable[..., BaseCapability[Any]]
 
 
 @dataclass(frozen=True, slots=True)
-class _RegisteredServiceProviderFactory:
+class _RegisteredFactory:
     id: str
-    factory: ServiceProviderBuilder
-
-    def create(
-        self,
-        *,
-        context: PluginActivationContext,
-        config: dict[str, JsonValue],
-    ) -> AgentServiceBinding[Any]:
-        return self.factory(context=context, config=config)
+    create: Callable[..., Any]
 
 
 @dataclass(frozen=True, slots=True)
 class _RegisteredServiceConfiguratorFactory:
     id: str
     provider_id: str
-    factory: ServiceConfiguratorBuilder
-
-    def configure(
-        self,
-        binding: AgentServiceBinding[Any],
-        *,
-        context: PluginActivationContext,
-        config: dict[str, JsonValue],
-    ) -> AgentServiceBinding[Any]:
-        return self.factory(binding, context=context, config=config)
+    configure: ServiceConfiguratorBuilder
 
 
 @dataclass(frozen=True, slots=True)
-class _RegisteredCapabilityFactory:
-    id: str
+class _RegisteredCapabilityFactory(_RegisteredFactory):
     requirements: tuple[AgentServiceRequirement, ...]
-    factory: CapabilityBuilder
-
-    def create(self, *, context: PluginActivationContext) -> BaseCapability[Any]:
-        return self.factory(context=context)
 
 
 class PluginRegistrar:
@@ -115,8 +93,8 @@ class PluginRegistrar:
         self._capabilities: dict[str, CapabilityFactory] = {}
 
     def register_service_provider_factory(self, *, id: str, factory: ServiceProviderBuilder) -> None:
-        registered = _RegisteredServiceProviderFactory(id=id, factory=factory)
-        self._register(self._providers, registered, kind='service provider')
+        registered = _RegisteredFactory(id=id, create=factory)
+        _register(self._providers, registered, kind='service provider')
 
     def register_service_configurator_factory(
         self,
@@ -125,8 +103,8 @@ class PluginRegistrar:
         provider_id: str,
         factory: ServiceConfiguratorBuilder,
     ) -> None:
-        registered = _RegisteredServiceConfiguratorFactory(id=id, provider_id=provider_id, factory=factory)
-        self._register(self._configurators, registered, kind='service configurator')
+        registered = _RegisteredServiceConfiguratorFactory(id=id, provider_id=provider_id, configure=factory)
+        _register(self._configurators, registered, kind='service configurator')
 
     def register_capability_factory(
         self,
@@ -135,8 +113,8 @@ class PluginRegistrar:
         requirements: Sequence[AgentServiceRequirement],
         factory: CapabilityBuilder,
     ) -> None:
-        registered = _RegisteredCapabilityFactory(id=id, requirements=tuple(requirements), factory=factory)
-        self._register(self._capabilities, registered, kind='capability')
+        registered = _RegisteredCapabilityFactory(id=id, requirements=tuple(requirements), create=factory)
+        _register(self._capabilities, registered, kind='capability')
 
     def select_service_factories(
         self,
@@ -154,11 +132,11 @@ class PluginRegistrar:
 
     def _add_factories(self, staged: PluginRegistrar) -> None:
         for provider in staged._providers.values():
-            self._register(self._providers, provider, kind='service provider')
+            _register(self._providers, provider, kind='service provider')
         for configurator in staged._configurators.values():
-            self._register(self._configurators, configurator, kind='service configurator')
+            _register(self._configurators, configurator, kind='service configurator')
         for capability in staged._capabilities.values():
-            self._register(self._capabilities, capability, kind='capability')
+            _register(self._capabilities, capability, kind='capability')
 
     @staticmethod
     def _select[Factory](
@@ -179,18 +157,6 @@ class PluginRegistrar:
             seen.add(identifier)
         return tuple(selected)
 
-    @staticmethod
-    def _register[Factory](
-        registry: dict[str, Factory],
-        factory: Factory,
-        *,
-        kind: str,
-    ) -> None:
-        identifier = cast(Any, factory).id
-        if not identifier or identifier in registry:
-            raise PluginError(f'Duplicate or empty {kind} ID: {identifier!r}')
-        registry[identifier] = factory
-
 
 @dataclass(frozen=True, slots=True)
 class PluginServiceFactories:
@@ -203,29 +169,24 @@ class PluginServiceFactories:
         providers: Sequence[AgentServiceProviderFactory] = (),
         configurators: Sequence[AgentServiceConfiguratorFactory] = (),
     ) -> None:
-        _validate_unique_ids(providers, kind='service provider')
-        _validate_unique_ids(configurators, kind='service configurator')
-
-        provider_ids = frozenset(provider.id for provider in providers)
+        provider_ids: dict[str, AgentServiceProviderFactory] = {}
+        for provider in providers:
+            _register(provider_ids, provider, kind='service provider')
+        configurator_ids: dict[str, AgentServiceConfiguratorFactory] = {}
         for configurator in configurators:
-            if configurator.provider_id in provider_ids:
-                continue
+            _register(configurator_ids, configurator, kind='service configurator')
 
-            message = f'Configurator {configurator.id!r} targets unavailable provider {configurator.provider_id!r}'
-            raise PluginError(message)
+        for configurator in configurators:
+            if configurator.provider_id not in provider_ids:
+                message = f'Configurator {configurator.id!r} targets unavailable provider {configurator.provider_id!r}'
+                raise PluginError(message)
 
         object.__setattr__(self, 'providers', tuple(providers))
         object.__setattr__(self, 'configurators', tuple(configurators))
 
 
-def _validate_unique_ids(
-    factories: Sequence[AgentServiceProviderFactory] | Sequence[AgentServiceConfiguratorFactory],
-    *,
-    kind: str,
-) -> None:
-    identifiers: set[str] = set()
-
-    for factory in factories:
-        if not factory.id or factory.id in identifiers:
-            raise PluginError(f'Duplicate or empty {kind} ID: {factory.id!r}')
-        identifiers.add(factory.id)
+def _register[Factory](registry: dict[str, Factory], factory: Factory, *, kind: str) -> None:
+    identifier = cast(Any, factory).id
+    if not identifier or identifier in registry:
+        raise PluginError(f'Duplicate or empty {kind} ID: {identifier!r}')
+    registry[identifier] = factory

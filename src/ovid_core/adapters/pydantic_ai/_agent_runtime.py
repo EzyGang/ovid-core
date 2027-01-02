@@ -117,10 +117,8 @@ class PydanticAIAgentRuntime[Deps, Output](AgentRuntime[Deps, Output]):
                     stream.record_failure(captured, normalized)
                 _raise_as(error, normalized)
 
-        if stream is None or not stream.complete:
-            return
-
-        await run.tracking.record(stream.result.usage)
+        if stream is not None and stream.complete:
+            await run.tracking.record(stream.result.usage)
 
 
 @contextmanager

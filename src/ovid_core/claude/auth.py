@@ -60,11 +60,10 @@ class ClaudeCodeLogin(CodeLogin[ClaudeTokens]):
     def __init__(self, *, auth: ClaudeAuth, expected_revision: int) -> None:
         pkce = PkceSecrets()
         redirect_uri = auth._config.manual_redirect_uri
-        self._submissions = CodeSubmissions(errors=CLAUDE_ERRORS)
         self.authorization_url = auth._build_authorization_url(redirect_uri, pkce)
         super().__init__(
             auth=auth,
-            source=self._submissions,
+            source=CodeSubmissions(errors=CLAUDE_ERRORS),
             redirect_uri=redirect_uri,
             pkce=pkce,
             name='code login',
@@ -78,10 +77,10 @@ class ClaudeCodeLogin(CodeLogin[ClaudeTokens]):
         if code is None:
             raise CLAUDE_ERRORS('code login needs an authorization code')
         if state is not None and not self._pkce.matches_state(state):
-            self._submissions.fail(CLAUDE_ERRORS.build_rejected_error('code login was rejected'))
+            self._source.fail(CLAUDE_ERRORS.build_rejected_error('code login was rejected'))
             return
 
-        await self._submissions.submit(code)
+        await self._source.submit(code)
 
 
 def _parse_pasted_code(value: str) -> tuple[str | None, str | None]:

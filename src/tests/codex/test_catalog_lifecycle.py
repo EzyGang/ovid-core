@@ -11,7 +11,6 @@ from ovid_core.errors import CodexAuthError, ErrorCode, ModelResolutionError
 from tests.support.helpers import fail_to_connect, make_codex_tokens
 
 
-@pytest.mark.asyncio
 async def test_provider_catalog_observes_replacement_and_disconnect() -> None:
     store = MemoryCodexTokenStore()
     first = make_codex_tokens()

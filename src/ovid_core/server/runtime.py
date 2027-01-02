@@ -12,8 +12,8 @@ from ovid_core.runs.commits import _RunEndSink
 from ovid_core.runs.coordinator import _stream_persisted
 from ovid_core.runs.history import _open_history
 from ovid_core.runtime.events import AgentEvent, RunCompletedEvent, RunDeferredEvent, RunFailedEvent
-from ovid_core.runtime.identifiers import ConversationId, RunId
-from ovid_core.server.active_runs import _ActiveRun, _ActiveRuns, _ConnectionOwner
+from ovid_core.runtime.identifiers import ConversationId
+from ovid_core.server.active_runs import _ActiveRun, _ActiveRuns
 from ovid_core.server.contracts import AgentRegistration, AuthorizationCallback, AuthorizationResult, RequestContext
 from ovid_core.server.conversation_tree import _ConversationTrees
 from ovid_core.server.conversations import _build_response_from_result, _build_stopped_partial, _load_stored_resume
@@ -24,7 +24,7 @@ from ovid_core.server.errors import (
     _UnknownAgentError,
 )
 from ovid_core.server.models import AgentRunRequest, AgentRunResponse, ServerConfig, ServerErrorResponse
-from ovid_core.server.registry import AgentRegistry, _get_agent_concurrency
+from ovid_core.server.registry import AgentRegistry
 from ovid_core.server.sessions import _ServerSessions
 
 
@@ -51,17 +51,13 @@ class _AgentServerRuntime:
         self._authorize = authorize
         self._config = config
         self._store = store
-        self._active_runs = _ActiveRuns()
+        self.runs = _ActiveRuns()
         self._global_limit = asyncio.Semaphore(config.max_concurrency)
         self._agent_limits: dict[str, asyncio.Semaphore] = {}
         self._sessions = _ServerSessions(timeout_seconds=config.session_hook_timeout_seconds)
         self.trees = _ConversationTrees(
-            store=store, runs=self._active_runs, sessions=self._sessions, authorized=self.check_authorization
+            store=store, runs=self.runs, sessions=self._sessions, authorized=self.check_authorization
         )
-
-    @property
-    def runs(self) -> _ActiveRuns:
-        return self._active_runs
 
     async def send_run_events(
         self,
@@ -86,12 +82,9 @@ class _AgentServerRuntime:
 
                 result = _build_response_from_result(stream.result, self.get_agent(agent_id).redactor)
 
-        except asyncio.CancelledError as error:
-            if not operation.cancelled:
+        except (Exception, asyncio.CancelledError) as error:
+            if isinstance(error, asyncio.CancelledError) and not operation.cancelled:
                 raise
-            await self._send_failure(error, last_event=last_event, operation=operation, send=send)
-            return
-        except Exception as error:
             await self._send_failure(error, last_event=last_event, operation=operation, send=send)
             return
         if completion is not None:
@@ -123,7 +116,7 @@ class _AgentServerRuntime:
         *,
         operation: _ActiveRun | None = None,
     ) -> AsyncGenerator[AgentStream[Any]]:
-        lifetime = self._active_runs.run(agent_id) if operation is None else nullcontext(operation)
+        lifetime = self.runs.run(agent_id) if operation is None else nullcontext(operation)
         async with lifetime as active:
             async with self.open_session(
                 agent_id,
@@ -135,16 +128,14 @@ class _AgentServerRuntime:
             ) as session:
                 continued = request.continue_pending
                 run = session.agent.stream(
-                    self._active_runs.get_continued_prompt(session.conversation_id) if continued else request.prompt,
+                    self.runs.get_continued_prompt(session.conversation_id) if continued else request.prompt,
                     resume=await _load_stored_resume(self._store, session.conversation_id, session.messages, request),
                     deps=session.deps,
                     messages=session.messages,
                     conversation_id=session.conversation_id,
                     run_id=active.run_id,
                     journal=session.journal,
-                    pending=None
-                    if continued
-                    else self._active_runs.get_pending_content(active, session.conversation_id),
+                    pending=None if continued else self.runs.get_pending_content(active, session.conversation_id),
                 )
                 async with _stream_persisted(
                     self._store,
@@ -172,9 +163,9 @@ class _AgentServerRuntime:
     ) -> AsyncGenerator[_AgentServerSession]:
         registration = self._get_registration(agent_id)
         if agent_id not in self._agent_limits:
-            self._agent_limits[agent_id] = asyncio.Semaphore(
-                _get_agent_concurrency(registration, self._config.max_concurrency)
-            )
+            server_limit = self._config.max_concurrency
+            agent_limit = registration.agent.diagnostics.policy.max_concurrency or server_limit
+            self._agent_limits[agent_id] = asyncio.Semaphore(min(agent_limit, server_limit))
 
         async with self._global_limit, self._agent_limits[agent_id]:
             async with asyncio.timeout(self._get_run_timeout(registration)) as deadline:
@@ -183,7 +174,7 @@ class _AgentServerRuntime:
                 _, authorization = await self.check_authorization(agent_id, context)
                 if operation is not None:
                     operation.authorization = authorization
-                    self._active_runs.admit(operation, conversation_id)
+                    self.runs.admit(operation, conversation_id)
                 opened = await _open_history(
                     self._store,
                     conversation_id,
@@ -223,14 +214,8 @@ class _AgentServerRuntime:
             raise _AuthorizationDeniedError
         return authorization.principal
 
-    async def cancel_owned(self, run_id: RunId, owner: _ConnectionOwner) -> None:
-        await self._active_runs.cancel_owned(run_id, owner)
-
-    async def disconnect(self, operation: _ActiveRun) -> None:
-        await self._active_runs.disconnect(operation)
-
     async def close(self) -> None:
-        await self._active_runs.close()
+        await self.runs.close()
         await self._sessions.close()
 
     def get_agent(self, agent_id: str) -> OvidAgent[Any, Any]:
