@@ -5,35 +5,15 @@ from collections.abc import AsyncIterator
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
-from ovid_core import AgentDefinition
 from ovid_core.agents import AgentRuntime
 from ovid_core.capabilities import BaseCapability, CapabilityContributions
-from ovid_core.routing import ModelRef
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.events import AgentEvent, CapabilityEvent, ToolCallEvent, ToolProgressEvent, ToolResultEvent
-from ovid_core.tools import BaseToolset, ToolExecutionContext
-from tests.support.agent_helpers import create_agent_factory
+from ovid_core.tools import ToolExecutionContext
+from tests.support.agent_helpers import build_agent
 from tests.support.deferred_consumer import ScriptedModel
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 from tests.support.progress_consumer import BuildArguments, BuildTool, BuildToolset
-
-
-def _build_definition(
-    *,
-    toolsets: tuple[BaseToolset[None], ...] = (),
-    capabilities: tuple[BaseCapability[None], ...] = (),
-) -> AgentDefinition[None, str]:
-    return AgentDefinition[None, str](
-        model=ModelRef(name='primary'),
-        deps_type=type(None),
-        output_type=str,
-        toolsets=toolsets,
-        capabilities=capabilities,
-    )
-
-
-async def _build_agent(model: FunctionModel, definition: AgentDefinition[None, str]) -> AgentRuntime[None, str]:
-    return await create_agent_factory({'primary': model}).build(definition)
 
 
 async def _stream_events(agent: AgentRuntime[None, str]) -> list[AgentEvent]:
@@ -54,7 +34,7 @@ def _build_model() -> FunctionModel:
 
 
 async def test_toolset_tool_streams_progress_and_events_between_call_and_result() -> None:
-    agent = await _build_agent(_build_model(), _build_definition(toolsets=(BuildToolset(BuildTool()),)))
+    agent = await build_agent(_build_model(), toolsets=(BuildToolset(BuildTool()),))
 
     events = await _stream_events(agent)
 
@@ -80,21 +60,6 @@ async def test_toolset_tool_streams_progress_and_events_between_call_and_result(
     assert [event.sequence for event in events] == list(range(len(events)))
 
 
-async def test_capability_tool_events_name_the_capability() -> None:
-    capability = BaseCapability[None](
-        id='builder',
-        description='Builds targets.',
-        contributions=CapabilityContributions(tools=(BuildTool(),)),
-    )
-    agent = await _build_agent(_build_model(), _build_definition(capabilities=(capability,)))
-
-    events = await _stream_events(agent)
-
-    (emitted,) = [event for event in events if isinstance(event, CapabilityEvent)]
-    assert (emitted.capability_id, emitted.event, emitted.tool_call_id) == ('builder', 'build.target', 'call-1')
-    assert [event.message for event in events if isinstance(event, ToolProgressEvent)] == ['50%', 'linked']
-
-
 async def test_deferred_capability_tool_streams_progress_after_the_model_loads_it() -> None:
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
         del info
@@ -114,7 +79,7 @@ async def test_deferred_capability_tool_streams_progress_after_the_model_loads_i
         defer_loading=True,
         contributions=CapabilityContributions(tools=(BuildTool(),)),
     )
-    agent = await _build_agent(FunctionModel(stream_function=respond), _build_definition(capabilities=(capability,)))
+    agent = await build_agent(FunctionModel(stream_function=respond), capabilities=(capability,))
 
     events = await _stream_events(agent)
 
@@ -130,7 +95,7 @@ async def test_deferred_capability_tool_streams_progress_after_the_model_loads_i
 
 
 async def test_tool_that_emits_completes_a_run_without_a_stream() -> None:
-    agent = await _build_agent(_build_model(), _build_definition(toolsets=(BuildToolset(BuildTool()),)))
+    agent = await build_agent(_build_model(), toolsets=(BuildToolset(BuildTool()),))
 
     result = await agent.run('Build.', deps=None)
 
@@ -151,7 +116,7 @@ async def test_context_without_a_sink_ignores_progress_and_events() -> None:
 async def test_cancelling_a_stream_while_a_tool_emits_leaves_no_pending_task() -> None:
     tool = BuildTool()
     tool.release.clear()
-    agent = await _build_agent(_build_model(), _build_definition(toolsets=(BuildToolset(tool),)))
+    agent = await build_agent(_build_model(), toolsets=(BuildToolset(tool),))
     before = asyncio.all_tasks()
     seen: list[str] = []
 

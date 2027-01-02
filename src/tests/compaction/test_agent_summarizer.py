@@ -7,7 +7,6 @@ from pydantic_ai.messages import CompactionPart as PydanticCompactionPart
 from pydantic_ai.models.test import TestModel
 from pytest_mock import MockerFixture
 
-from ovid_core import AgentDefinition
 from ovid_core.compaction import (
     AgentSummarizer,
     CompactionCapability,
@@ -28,12 +27,11 @@ from ovid_core.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ConversationId, DeferredRunResult, RunId, RunResult
 from ovid_core.runtime.events import CapabilityEvent
 from ovid_core.tools import DeferredToolRequest, DeferredToolRequests
 from ovid_core.usage import RequestUsage, Usage
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.summary_consumer import MainModel, SummaryModel, build_compacting_agent, build_exchanges
 
 
@@ -101,11 +99,7 @@ async def test_manual_compaction_rejects_a_summary_agent_that_defers_tool_calls(
         keep_recent_tokens=1,
     )
     capability = CompactionCapability[None](id='compaction', summarizer=summarizer, trigger_tokens=1)
-    agent = await create_agent_factory({'primary': TestModel()}).build(
-        AgentDefinition[None, str](
-            model=ModelRef(name='primary'), deps_type=type(None), output_type=str, capabilities=(capability,)
-        )
-    )
+    agent = await build_agent(TestModel(), capabilities=(capability,))
 
     with pytest.raises(SummaryDeferredError, match='summarizer deferred tool calls'):
         await agent.compact(build_exchanges(3))

@@ -28,11 +28,7 @@ class LoginCredentialBinding[Tokens: OAuthTokens](StoredCredentialBinding[Tokens
 
 
 class StoredAPIKeyBinding(StoredCredentialBinding[SecretStr]):
-    def __init__(self, store: CredentialStore[SecretStr]) -> None:
-        super().__init__(store)
-        self._api_key_store = store
-
     async def save_api_key(self, api_key: SecretStr) -> None:
         if not api_key.get_secret_value():
             raise ValueError('API key must not be empty')
-        await self._api_key_store.save(api_key)
+        await self._store.save(api_key)

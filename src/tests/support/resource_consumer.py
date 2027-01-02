@@ -206,7 +206,6 @@ def read_factory(
 def read_definition(
     *capabilities: BaseCapability[None],
     limits: ResourceLimits = ResourceLimits(),
-    resource_schemes: tuple[SchemeHandler, ...] = (),
     resource_prefer: Mapping[str, str] = MappingProxyType({}),
 ) -> AgentDefinition[None, str]:
     return AgentDefinition[None, str](
@@ -214,7 +213,6 @@ def read_definition(
         deps_type=type(None),
         output_type=str,
         capabilities=(*capabilities, ReadCapability[None](limits=limits)),
-        resource_schemes=resource_schemes,
         resource_prefer=resource_prefer,
     )
 
@@ -227,11 +225,8 @@ async def read_tool(
     *capabilities: BaseCapability[None],
     factory: AgentFactory | None = None,
     limits: ResourceLimits = ResourceLimits(),
-    resource_schemes: tuple[SchemeHandler, ...] = (),
     resource_prefer: Mapping[str, str] = MappingProxyType({}),
 ) -> BaseTool[None, Any, ToolResult]:
-    definition = read_definition(
-        *capabilities, limits=limits, resource_schemes=resource_schemes, resource_prefer=resource_prefer
-    )
+    definition = read_definition(*capabilities, limits=limits, resource_prefer=resource_prefer)
     prepared = await (factory or read_factory()).prepare(definition)
     return get_mounted_read(prepared).contributions.tools[0]

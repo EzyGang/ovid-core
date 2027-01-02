@@ -105,6 +105,5 @@ class ContextPruningCapability[Deps](BaseCapability[Deps]):
     contributions: CapabilityContributions[Deps] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-
         contributions = CapabilityContributions[Deps](resource_schemes=(PrunedResultSchemeHandler(self.originals),))
         object.__setattr__(self, 'contributions', contributions)

@@ -28,21 +28,19 @@ from pydantic_ai.settings import ThinkingLevel
 from pydantic_ai.usage import RequestUsage
 from pytest_mock import MockerFixture
 
-from ovid_core import AgentDefinition, AgentRunError, ModelStopError, OvidCoreError
+from ovid_core import AgentRunError, ModelStopError, OvidCoreError
 from ovid_core.capabilities import ProviderCapability, ThinkingCapabilityConfig
 from ovid_core.capabilities.base import BaseCapability
 from ovid_core.capabilities.history import HistoryProcessorCapability
 from ovid_core.compaction import CompactionCapability
 from ovid_core.messages.models import AgentMessage
-from ovid_core.routing import ModelRef
 from ovid_core.runtime.context import RunContext
 from ovid_core.runtime.events import AgentEvent, CapabilityEvent, RunFailedEvent
 from ovid_core.runtime.results import RunResult
 from tests.support.agent_consumer import AddTool, AgentDependencies, ConsumerToolset
-from tests.support.agent_helpers import build_agent, create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
-_DEFINITION = AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
 _FOLLOW_UP = 'Your last response reached the output token limit before it gave an answer or a tool call.'
 
 
@@ -95,7 +93,7 @@ async def test_a_stop_without_output_reports_only_short_provider_tokens(
         response.provider_details = provider_details
 
     mocker.patch.object(FunctionStreamedResponse, '_get_event_iterator', stop)
-    agent = await create_agent_factory({'primary': FunctionModel(stream_function=_think)}).build(_DEFINITION)
+    agent = await build_agent(FunctionModel(stream_function=_think))
     events: list[AgentEvent] = []
     with suppress(OvidCoreError):
         async with agent.stream('Hello.', deps=None) as stream:
@@ -196,7 +194,7 @@ async def test_a_second_length_stop_after_the_follow_up_ends_the_run(
         sent.append(messages)
         return ModelResponse(parts=list(parts), finish_reason='length')
 
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(_DEFINITION)
+    agent = await build_agent(FunctionModel(respond))
 
     with pytest.raises(ModelStopError) as stopped:
         await agent.run('Hello.', deps=None)
@@ -212,7 +210,7 @@ async def test_a_length_stop_with_text_ends_the_run_with_that_text() -> None:
         calls.append(info)
         return ModelResponse(parts=[ThinkingPart('Thinking.'), TextPart('Partial.')], finish_reason='length')
 
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(_DEFINITION)
+    agent = await build_agent(FunctionModel(respond))
 
     result = await agent.run('Hello.', deps=None)
 
@@ -225,7 +223,7 @@ async def test_an_unexpected_error_reports_only_its_class_name() -> None:
         del messages, info
         raise KeyError('secret key')
 
-    agent = await create_agent_factory({'primary': FunctionModel(fail)}).build(_DEFINITION)
+    agent = await build_agent(FunctionModel(fail))
 
     with pytest.raises(AgentRunError) as failed:
         await agent.run('Hello.', deps=None)

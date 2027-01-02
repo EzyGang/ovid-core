@@ -9,13 +9,12 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.profiles import ModelProfile
 from pytest_mock import MockerFixture
 
-import tests.support.integration_consumer as consumer
 from ovid_core import AgentConstructionError
 from ovid_core.adapters.pydantic_ai import adapt_integration_capability
 from ovid_core.capabilities import ProviderCapability, WebFetchCapabilityConfig, WebSearchCapabilityConfig
 from ovid_core.messages import ToolReturnPart
 from ovid_core.read import ReadCapability
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 type WebConfig = WebSearchCapabilityConfig | WebFetchCapabilityConfig
@@ -60,9 +59,7 @@ async def test_web_strategies_select_the_tools_that_the_model_sees(
         return ModelResponse(parts=(TextPart('done'),))
 
     capability = ProviderCapability[None](id=config.kind, config=config)
-    agent = await create_agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
-        consumer.build_integration_definition((capability,))
-    )
+    agent = await build_agent(FunctionModel(respond, profile=profile), capabilities=(capability,))
     await agent.run('Use the web.', deps=None)
 
     assert seen == [(function_tools, native_tools)]
@@ -93,8 +90,8 @@ async def test_web_fetch_strategies_select_the_native_tool_and_the_read_schemes(
         return ModelResponse(parts=(TextPart('done'),))
 
     capability = ProviderCapability[None](id='web_fetch', config=WebFetchCapabilityConfig(strategy=strategy))
-    agent = await create_agent_factory({'primary': FunctionModel(respond, profile=profile)}).build(
-        consumer.build_integration_definition((capability, ReadCapability[None]()))
+    agent = await build_agent(
+        FunctionModel(respond, profile=profile), capabilities=(capability, ReadCapability[None]())
     )
     await agent.run('Use the web.', deps=None)
 
@@ -112,9 +109,7 @@ async def test_local_web_reads_deny_private_addresses_and_blocked_domains_withou
 
     config = WebFetchCapabilityConfig(strategy='local', blocked_domains=('private.example',), read_tier='automatic')
     capability = ProviderCapability[None](id='web_fetch', config=config)
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(
-        consumer.build_integration_definition((capability, ReadCapability[None]()))
-    )
+    agent = await build_agent(FunctionModel(respond), capabilities=(capability, ReadCapability[None]()))
     result = await agent.run('Read the private addresses.', deps=None)
 
     returns = [part for message in result.messages for part in message.parts if isinstance(part, ToolReturnPart)]

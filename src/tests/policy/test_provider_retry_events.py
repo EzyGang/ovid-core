@@ -7,10 +7,12 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pytest_mock import MockerFixture
 
-from ovid_core import AgentDefinition, AgentRunPolicy, ProviderError, ProviderRetryPolicy
-from ovid_core.routing import ModelRef
+from ovid_core import AgentRunPolicy, ProviderError, ProviderRetryPolicy
 from ovid_core.runtime.events import AgentEvent, ProviderRetryEvent, RunFailedEvent
-from tests.support.agent_helpers import RETRY_SLEEP, create_agent_factory
+from tests.support.agent_helpers import RETRY_SLEEP, build_agent
+
+
+_POLICY = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=3, initial_delay_seconds=0.5))
 
 
 def _build_failing_model(failures: int) -> FunctionModel:
@@ -27,10 +29,7 @@ def _build_failing_model(failures: int) -> FunctionModel:
 
 
 async def _stream(model: FunctionModel, events: list[AgentEvent]) -> None:
-    policy = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=3, initial_delay_seconds=0.5))
-    agent = await create_agent_factory({'primary': model}).build(
-        AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str, policy=policy)
-    )
+    agent = await build_agent(model, policy=_POLICY)
     async with agent.stream('Hello.', deps=None) as stream:
         async for event in stream:
             events.append(event)
@@ -87,10 +86,7 @@ async def test_stream_reports_a_retry_while_its_wait_runs_and_stops_cleanly_duri
         await asyncio.Event().wait()
 
     mocker.patch(RETRY_SLEEP, new=mocker.AsyncMock(side_effect=wait_until_cancelled))
-    policy = AgentRunPolicy(provider_retry=ProviderRetryPolicy(max_attempts=3, initial_delay_seconds=0.5))
-    agent = await create_agent_factory({'primary': _build_failing_model(1)}).build(
-        AgentDefinition(model=ModelRef(name='primary'), deps_type=type(None), output_type=str, policy=policy)
-    )
+    agent = await build_agent(_build_failing_model(1), policy=_POLICY)
 
     async with agent.stream('Hello.', deps=None) as stream:
         async with asyncio.timeout(5):

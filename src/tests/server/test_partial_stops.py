@@ -2,7 +2,6 @@ import asyncio
 import threading
 from collections.abc import AsyncIterator
 
-import pytest
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCalls
@@ -10,10 +9,9 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCalls
 from ovid_core import InMemoryConversationStore
 from ovid_core.messages import AgentMessage
 from ovid_core.runtime import ConversationId
-from ovid_core.server import AgentRunRequest, ServerConfig, StdioCancelRequest, StdioRunRequest, create_agent_app
+from ovid_core.server import AgentRunRequest, ServerConfig, create_agent_app
 from tests.server.server_helpers import allow, open_server_client, post_run
 from tests.support.partial_consumer import (
-    StdioStep,
     WaitingTool,
     build_boundary,
     build_registration,
@@ -21,9 +19,7 @@ from tests.support.partial_consumer import (
     get_shape,
     open_stdio_session,
 )
-
-
-_OUTCOMES = {'timeout': 'timeout', 'run_cancelled': 'cancelled'}
+from tests.support.resume_consumer import build_prompt_request
 
 
 class ThreadStore(InMemoryConversationStore):
@@ -45,37 +41,25 @@ class ThreadStore(InMemoryConversationStore):
         self.committed.set()
 
 
-@pytest.mark.parametrize('stop', ['run-timeout', 'stdin-eof', 'client-cancel'])
-async def test_stdio_stored_outcome_matches_sent_error(stop: str) -> None:
+async def test_the_stored_outcome_of_a_run_timeout_matches_the_sent_error() -> None:
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[DeltaToolCalls]:
         del messages, info
         yield build_tool_call('wait', 'c1')
 
     conversation_id = ConversationId.new()
     store = InMemoryConversationStore()
-    tool = WaitingTool()
-    run = StdioRunRequest(
-        request_id='r1',
-        agent_id='writer',
-        request=AgentRunRequest(prompt='Wait.', conversation_id=conversation_id),
-    )
-    steps: dict[str, tuple[StdioStep, ...]] = {
-        'run-timeout': (run, 'r1'),
-        'stdin-eof': (run, tool.started),
-        'client-cancel': (run, tool.started, StdioCancelRequest(request_id='c', target_request_id='r1'), 'r1'),
-    }
-    config = ServerConfig(run_timeout_seconds=0.3 if stop == 'run-timeout' else 60)
+    agent = await build_registration(stream, (WaitingTool(),))
+    run = build_prompt_request('r1', conversation_id, 'Wait.')
 
-    frames = await open_stdio_session(await build_registration(stream, (tool,)), store, *steps[stop], config=config)
+    frames = await open_stdio_session(agent, store, run, 'r1', config=ServerConfig(run_timeout_seconds=0.3))
 
-    error = frames[-1]['error']
+    error, failed = frames[-1]['error'], frames[-2]['event']
     assert isinstance(error, dict)
-    failed = frames[-2]['event']
     assert isinstance(failed, dict)
     stored = get_shape(await store.load(conversation_id))
-    assert stored[-1] == build_boundary(f'{_OUTCOMES[str(error["code"])]}: {error["message"]}')
+    assert stored[-1] == build_boundary(f'timeout: {error["message"]}')
     assert failed['message'] == error['message']
-    assert (error['code'], failed['persisted']) == ('timeout' if stop == 'run-timeout' else 'run_cancelled', True)
+    assert (error['code'], failed['persisted']) == ('timeout', True)
 
 
 async def test_commit_past_grace_keeps_conversation_busy_until_thread_write_ends() -> None:

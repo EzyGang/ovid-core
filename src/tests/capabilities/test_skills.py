@@ -21,7 +21,7 @@ import tests.support.integration_consumer as consumer
 from ovid_core import AgentConstructionError, MessageCodec, SkillLibraryConfig, SkillsCapability
 from ovid_core.adapters.pydantic_ai import adapt_integration_capability
 from ovid_core.messages import CapabilityLoadCallPart, CapabilityLoadReturnPart
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 
 
 def write_skill(directory: Path, name: str, description: str, body: str) -> None:
@@ -155,8 +155,7 @@ async def test_skill_loading_round_trips_and_continues_from_normalized_history(t
         )
 
     model = FunctionModel(respond, model_name='skills')
-    definition = consumer.build_integration_definition((consumer.build_skills_capability(tmp_path),))
-    agent = await create_agent_factory({'primary': model}).build(definition)
+    agent = await build_agent(model, capabilities=(consumer.build_skills_capability(tmp_path),))
     first = await agent.run('Review this.', deps=None)
     codec = MessageCodec()
     history = tuple(codec.decode(codec.encode(message)) for message in first.messages)
@@ -185,7 +184,7 @@ async def test_skill_adapter_rejects_an_invalid_library(tmp_path: Path) -> None:
         id='missing-skills',
         config=SkillLibraryConfig(directories=(tmp_path / 'missing',)),
     )
-    agent = await create_agent_factory({'primary': TestModel()}).build(consumer.build_integration_definition((source,)))
+    agent = await build_agent(TestModel(), capabilities=(source,))
     with pytest.raises(AgentConstructionError, match='construction failed') as failure:
         await agent.run('Review this.', deps=None)
 

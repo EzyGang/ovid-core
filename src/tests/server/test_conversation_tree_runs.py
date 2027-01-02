@@ -1,23 +1,18 @@
 from datetime import UTC, datetime
 
 import pytest
+from pytest_mock import MockerFixture
 
 from ovid_core import InMemoryConversationStore
 from ovid_core.journal import RunStartedEntry
 from ovid_core.messages import AgentMessage, BinaryContent, TextContent, UserPromptPart
+from ovid_core.persistence import ConversationTreeStore
 from ovid_core.runtime import ConversationId, RunId
 from ovid_core.server import AgentRunRequest
 from ovid_core.server.errors import _DuplicateRequestError
 from ovid_core.tools import ToolEffect
 from tests.server.server_helpers import build_registration
-from tests.server.tree_helpers import (
-    CONTEXT,
-    TreeOnlyStore,
-    build_prompt_request,
-    build_tree_runtime,
-    load_entry_ids,
-    run,
-)
+from tests.server.tree_helpers import CONTEXT, build_prompt_request, build_tree_runtime, load_entry_ids, run
 from tests.support.deferred_consumer import RecordingTool, ScriptedModel, build_deferred_registration
 from tests.support.partial_consumer import get_shape
 
@@ -171,8 +166,8 @@ async def test_the_preview_of_a_prompt_with_an_image_shows_only_its_text() -> No
     assert [entry.preview for entry in listing.entries] == ['Describe @a.png']
 
 
-async def test_a_store_without_a_journal_reports_no_workspace_facts() -> None:
-    store = TreeOnlyStore()
+async def test_a_store_without_a_journal_reports_no_workspace_facts(mocker: MockerFixture) -> None:
+    store = mocker.Mock(spec=ConversationTreeStore, wraps=InMemoryConversationStore())
     runtime = build_tree_runtime(await build_registration(), store)
     conversation_id = ConversationId.new()
     await run(runtime, build_prompt_request('First.', conversation_id))

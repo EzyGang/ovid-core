@@ -139,8 +139,6 @@ class PydanticAIAGUIRun[Deps, Output]:
             await self._tracking.record(normalized.usage)
             normalized = normalized.model_copy(update={'messages': (*self._messages, *normalized.messages)})
             await on_complete(normalized)
-        except asyncio.CancelledError:
-            raise
         except Exception as error:
             raise AgentRunError('Agent run failed') from error
 

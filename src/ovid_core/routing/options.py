@@ -61,7 +61,6 @@ def build_model_selection_options(*, models: Iterable[KnownModel]) -> ModelSelec
             accepts_unlisted=True,
         )
         for provider in sorted(grouped)
-        if grouped[provider]
     )
     return ModelSelectionOptions(providers=providers, reasoning_efforts=_REASONING_EFFORTS)
 

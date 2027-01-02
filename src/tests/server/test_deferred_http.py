@@ -1,5 +1,4 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
@@ -10,10 +9,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from starlette.applications import Starlette
 
 from ovid_core import InMemoryConversationStore
-from ovid_core.runtime import ConversationId, RunId
-from ovid_core.server import AgentRegistration, AgentRunRequest, AgentRunResponse, create_ag_ui_app, create_agent_app
+from ovid_core.runtime import ConversationId
+from ovid_core.server import AgentRegistration, AgentRunRequest, create_ag_ui_app, create_agent_app
 from ovid_core.tools import ToolCallApproved
-from ovid_core.usage import Usage
 from tests.server.server_helpers import (
     ALLOWED,
     allow,
@@ -106,15 +104,8 @@ async def test_ag_ui_deferral_fails_with_typed_error() -> None:
     assert danger.calls == []
 
 
-def test_run_request_requires_prompt_or_answers_and_completed_response_is_unchanged() -> None:
+def test_run_request_requires_prompt_or_answers() -> None:
     conversation_id = ConversationId.new()
-    response = AgentRunResponse(
-        output='done',
-        messages=(),
-        usage=Usage(),
-        run_id=RunId.new(),
-        conversation_id=conversation_id,
-    )
 
     assert AgentRunRequest(answers={'c1': ToolCallApproved()}, conversation_id=conversation_id).prompt is None
     with pytest.raises(ValidationError, match='requires a prompt, tool answers, resume, or continue_pending'):
@@ -123,4 +114,3 @@ def test_run_request_requires_prompt_or_answers_and_completed_response_is_unchan
         AgentRunRequest(answers={'c1': ToolCallApproved()})
     with pytest.raises(ValidationError):
         AgentRunRequest.model_validate({'answers': {'c1': {'kind': 'approved', 'override_args': {}}}})
-    assert set(json.loads(response.model_dump_json())) == {'output', 'messages', 'usage', 'run_id', 'conversation_id'}

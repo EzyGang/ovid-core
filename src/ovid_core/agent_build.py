@@ -1,14 +1,15 @@
-from typing import TYPE_CHECKING, Literal
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field, PositiveInt
 
-from ovid_core.capabilities.base import AgentCapabilityDescriptor, AgentExtensionSource, BaseCapability
+from ovid_core.capabilities.base import AgentCapabilityDescriptor, AgentExtensionSource, CapabilityContributions
+from ovid_core.hooks.base import BaseToolHook
 from ovid_core.models import BaseModel
 from ovid_core.observability import ObservabilityConfig
 from ovid_core.policy import AgentRunPolicy
 from ovid_core.read.handlers import FormatHandler, SchemeHandler
 from ovid_core.routing.models import ModelRef, ModelRouteRef, NativeCompactionSupport, PromptCacheSupport, ResolvedModel
-from ovid_core.services import AgentServices
 from ovid_core.tools.models import AgentToolDescriptor, AgentToolsetDescriptor, ToolApproval
 
 
@@ -73,9 +74,11 @@ def build_agent_context[Deps, Output](
     app_schemes: tuple[SchemeHandler, ...],
     app_formats: tuple[FormatHandler, ...],
 ) -> AgentBuildContext:
-    capabilities = tuple(zip(definition.capabilities, sources, strict=True))
     approval = definition.tool_approval
-    descriptors = tuple(capability.build_descriptor(source=source) for capability, source in capabilities)
+    descriptors = tuple(
+        capability.build_descriptor(source=source)
+        for capability, source in zip(definition.capabilities, sources, strict=True)
+    )
     tools: list[AgentToolDescriptor] = []
     toolsets: list[AgentToolsetDescriptor] = []
     owners = ((capability.id, capability.contributions) for capability in definition.capabilities)
@@ -99,19 +102,19 @@ def build_agent_context[Deps, Output](
         capabilities=descriptors,
         tools=tuple(tools),
         toolsets=tuple(toolsets),
-        services=_collect_service_diagnostics(capabilities, definition.services),
+        services=_collect_service_diagnostics(definition),
         resource_schemes=tuple(sorted(schemes.union(*(descriptor.resource_schemes for descriptor in descriptors)))),
         content_formats=tuple(sorted(formats.union(*(descriptor.content_formats for descriptor in descriptors)))),
     )
 
 
-def _collect_service_diagnostics[Deps](
-    capabilities: tuple[tuple[BaseCapability[Deps], AgentExtensionSource], ...],
-    services: AgentServices,
+def _collect_service_diagnostics[Deps, Output](
+    definition: AgentDefinition[Deps, Output],
 ) -> tuple[AgentServiceDiagnostic, ...]:
+    services = definition.services
     requests = tuple(
         (capability.id, requirement.build_ref())
-        for capability, _ in capabilities
+        for capability in definition.capabilities
         for requirement in capability.requirements
     )
 
@@ -147,35 +150,12 @@ def build_diagnostics[Deps, Output](
     if definition.instructions:
         extensions.append(AgentExtensionProvenance(kind='instructions', id='caller', source='caller'))
 
-    capability_sources = {descriptor.id: descriptor.source for descriptor in context.capabilities}
-    for capability in definition.capabilities:
-        extensions.append(
-            AgentExtensionProvenance(
-                kind='capability',
-                id=capability.id,
-                source=capability_sources[capability.id],
-            )
-        )
+    for capability, descriptor in zip(definition.capabilities, context.capabilities, strict=True):
         contributions = capability.contributions
-        extensions.extend(
-            AgentExtensionProvenance(kind='tool', id=tool.id, source=capability.id) for tool in contributions.tools
-        )
-        extensions.extend(
-            AgentExtensionProvenance(kind='toolset', id=toolset.id, source=capability.id)
-            for toolset in contributions.toolsets
-        )
-        extensions.extend(
-            AgentExtensionProvenance(kind='hook', id=type(hook).__qualname__, source=capability.id)
-            for hook in (*contributions.hooks, *contributions.agent_hooks)
-        )
-
-    extensions.extend(AgentExtensionProvenance(kind='tool', id=tool.id, source='caller') for tool in definition.tools)
-    extensions.extend(
-        AgentExtensionProvenance(kind='toolset', id=toolset.id, source='caller') for toolset in definition.toolsets
-    )
-    extensions.extend(
-        AgentExtensionProvenance(kind='hook', id=type(hook).__qualname__, source='caller') for hook in definition.hooks
-    )
+        hooks = (*contributions.hooks, *contributions.agent_hooks)
+        extensions.append(AgentExtensionProvenance(kind='capability', id=capability.id, source=descriptor.source))
+        extensions.extend(_list_extensions(capability.id, contributions, hooks))
+    extensions.extend(_list_extensions('caller', definition, definition.hooks))
 
     return AgentConstructionDiagnostics(
         provider=resolved.provider,
@@ -190,3 +170,16 @@ def build_diagnostics[Deps, Output](
         extensions=tuple(extensions),
         services=context.services,
     )
+
+
+def _list_extensions[Deps](
+    source: str,
+    owner: CapabilityContributions[Deps] | AgentDefinition[Deps, Any],
+    hooks: tuple[BaseToolHook[Deps], ...],
+) -> Iterator[AgentExtensionProvenance]:
+    for tool in owner.tools:
+        yield AgentExtensionProvenance(kind='tool', id=tool.id, source=source)
+    for toolset in owner.toolsets:
+        yield AgentExtensionProvenance(kind='toolset', id=toolset.id, source=source)
+    for hook in hooks:
+        yield AgentExtensionProvenance(kind='hook', id=type(hook).__qualname__, source=source)

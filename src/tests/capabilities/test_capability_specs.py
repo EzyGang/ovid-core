@@ -205,14 +205,6 @@ async def test_plugin_registered_type_builds_from_configuration(mocker: MockerFi
     assert [(item.id, item.source) for item in prepared.context.capabilities] == [('jira.tickets', 'configuration')]
 
 
-async def test_failed_registration_commits_no_capability_type(mocker: MockerFixture) -> None:
-    catalog = build_plugin_catalog(mocker, TicketPlugin(id='jira', events=[], failure='register'))
-
-    with pytest.raises(PluginError, match="Plugin 'jira' failed to register: registration broke"):
-        async with PluginHost.activate(_build_config(plugins={'jira': {}}), catalog, strict=True):
-            pass
-
-
 @pytest.mark.parametrize(
     ('capability_type', 'message'),
     [

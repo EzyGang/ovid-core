@@ -47,11 +47,6 @@ class UnsupportedMediaTypeError(Exception):
 
 
 async def read_json_body(request: Request, *, max_body_bytes: int, timeout_seconds: float | None) -> bytes:
-    async with asyncio.timeout(timeout_seconds):
-        return await _read_json_body(request, max_body_bytes)
-
-
-async def _read_json_body(request: Request, max_body_bytes: int) -> bytes:
     if request.headers.get('content-type', '').partition(';')[0].strip().casefold() != 'application/json':
         raise UnsupportedMediaTypeError
 
@@ -62,12 +57,13 @@ async def _read_json_body(request: Request, max_body_bytes: int) -> bytes:
     chunks: list[bytes] = []
     size = 0
 
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > max_body_bytes:
-            raise BodyTooLargeError
+    async with asyncio.timeout(timeout_seconds):
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > max_body_bytes:
+                raise BodyTooLargeError
 
-        chunks.append(chunk)
+            chunks.append(chunk)
 
     return b''.join(chunks)
 
@@ -103,12 +99,7 @@ def _parse_content_length(value: str) -> int:
 
 def _build_error_response(error: Exception) -> Response:
     payload, status = _build_error_payload(error)
-
-    return Response(
-        content=payload.model_dump_json(),
-        status_code=status,
-        media_type='application/json',
-    )
+    return _build_model_response(payload, status=status)
 
 
 def _build_error_payload(error: Exception) -> tuple[ServerErrorResponse, HTTPStatus]:

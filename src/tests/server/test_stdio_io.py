@@ -10,7 +10,6 @@ from ovid_core import InMemoryConversationStore
 from ovid_core.runtime import ConversationId
 from ovid_core.server import (
     AgentRunRequest,
-    AuthorizationResult,
     ServerConfig,
     StdioCancelRequest,
     StdioCommandRequest,
@@ -19,8 +18,7 @@ from ovid_core.server import (
     allow_parent_process,
     create_stdio_server,
 )
-from ovid_core.server.stdio_connection import _StdioConnection
-from tests.server.server_helpers import build_registration
+from tests.server.server_helpers import build_connection, build_registration
 from tests.support.stdio_frames import encode_request
 
 
@@ -42,7 +40,7 @@ async def test_stdio_launcher_uses_bounded_binary_streams(mocker: MockerFixture)
     stdout.buffer.flush.assert_called_once_with()
 
 
-async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_moving(mocker: MockerFixture) -> None:
+async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_moving() -> None:
     frames: list[dict[str, Any]] = []
     fail = True
 
@@ -53,19 +51,9 @@ async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_movi
             raise OSError('private write failure')
         frames.append(json.loads(payload))
 
-    authorize = mocker.AsyncMock(return_value=AuthorizationResult(allowed=True))
-    server = create_stdio_server(agents=(), authorize=authorize)
+    server = create_stdio_server(agents=(), authorize=allow_parent_process)
     async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
-        connection = _StdioConnection(
-            agents=(),
-            commands={},
-            builtins={},
-            authorize=authorize,
-            config=ServerConfig(),
-            runtime=server._runtime,
-            writer=write,
-            tasks=tasks,
-        )
+        connection = build_connection(server._runtime, write, tasks)
         await connection.receive(encode_request(StdioCommandRequest(request_id='failed', command_id='missing')))
         await connection.receive(encode_request(StdioCommandRequest(request_id='later', command_id='missing')))
 
@@ -75,10 +63,7 @@ async def test_stdio_failed_error_write_keeps_dispatch_correlated_and_queue_movi
 
 
 @pytest.mark.parametrize('terminal', [False, True])
-async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
-    mocker: MockerFixture,
-    terminal: bool,
-) -> None:
+async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(terminal: bool) -> None:
     blocked = asyncio.Event()
     release = asyncio.Event()
     frames: list[dict[str, Any]] = []
@@ -95,21 +80,11 @@ async def test_stdio_cancel_preserves_inflight_frame_and_durable_completion(
         frames.append(frame)
 
     registration = await build_registration()
-    authorize = mocker.AsyncMock(return_value=AuthorizationResult(allowed=True))
     store = InMemoryConversationStore()
     conversation_id = ConversationId.new()
-    server = create_stdio_server(agents=(registration,), authorize=authorize, store=store)
+    server = create_stdio_server(agents=(registration,), authorize=allow_parent_process, store=store)
     async with asyncio.timeout(3), asyncio.TaskGroup() as tasks:
-        connection = _StdioConnection(
-            agents=(registration,),
-            commands={},
-            builtins={},
-            authorize=authorize,
-            config=ServerConfig(),
-            runtime=server._runtime,
-            writer=write,
-            tasks=tasks,
-        )
+        connection = build_connection(server._runtime, write, tasks)
         await connection.receive(
             encode_request(
                 StdioRunRequest(

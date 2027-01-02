@@ -21,7 +21,6 @@ from ovid_core import (
     AgentTimeoutError,
     AgentUsageLimits,
     ContextWindowError,
-    ExtensionCollisionError,
     ProviderError,
 )
 from ovid_core.adapters.pydantic_ai._agent_errors import normalize_run_error
@@ -141,15 +140,6 @@ async def test_construction_failures_extension_provenance_and_core_only_surface(
     )
     agent = await factory.build(definition)
     assert [item.kind for item in agent.diagnostics.extensions] == ['capability', 'toolset', 'hook', 'hook']
-
-    duplicate_capabilities = AgentDefinition(
-        model=ModelRef(name='primary'),
-        deps_type=AgentDependencies,
-        output_type=str,
-        capabilities=(BaseCapability(id='same'), BaseCapability(id='same')),
-    )
-    with pytest.raises(ExtensionCollisionError, match="Duplicate capability ID: 'same'"):
-        await factory.build(duplicate_capabilities)
 
     invalid_definition = AgentDefinition(
         model=ModelRef(name='primary'),

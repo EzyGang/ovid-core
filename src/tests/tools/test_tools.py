@@ -1,11 +1,8 @@
 from dataclasses import replace
-from uuid import uuid4
 
 import pytest
-from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturn
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
 from ovid_core import AgentRetryPolicy, AgentRunPolicy, ExtensionCollisionError, ToolExecutionError
@@ -14,7 +11,7 @@ from ovid_core.adapters.pydantic_ai.extensions import adapt_agent_extensions
 from ovid_core.capabilities import BaseCapability, CapabilityContributions, CapabilityModelSettings
 from ovid_core.tools import ToolApproval, ToolExecutionContext, ToolPresentation, ToolResult
 from tests.support.agent_consumer import AddArguments, AddTool, AgentDependencies, RecordingHook, TrackingToolset
-from tests.support.agent_helpers import build_agent
+from tests.support.agent_helpers import build_agent, build_upstream_context
 
 
 class InspectedAddTool(AddTool):
@@ -47,25 +44,6 @@ class PinnedAddTool(AddTool):
 
     async def execute(self, context: ToolExecutionContext[AgentDependencies], arguments: AddArguments) -> ToolResult:
         return ToolResult(content=self.value)
-
-
-def build_upstream_context(
-    *,
-    approved: bool = False,
-    approval_metadata: object = None,
-    usage: RunUsage | None = None,
-) -> PydanticRunContext[AgentDependencies]:
-    return PydanticRunContext(
-        deps=AgentDependencies(prefix='sum'),
-        model=TestModel(),
-        usage=usage or RunUsage(),
-        tool_call_id='call-1',
-        tool_name='add',
-        tool_call_approved=approved,
-        tool_call_metadata=approval_metadata,
-        run_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-    )
 
 
 async def test_toolset_adapter_propagates_identity_usage_approval_and_lifecycle() -> None:
@@ -222,6 +200,14 @@ def test_extension_ids_collide_deterministically() -> None:
         ((BaseCapability(id='same'), BaseCapability(id='same')), (), "Duplicate capability ID: 'same'"),
         ((BaseCapability(id=''),), (), 'Capability IDs must not be empty'),
         ((duplicate_tools,), (), "Duplicate tool ID 'add' from capability 'one' and capability 'one'"),
+        (
+            tuple(
+                BaseCapability(id=capability_id, contributions=CapabilityContributions(tools=(tool,)))
+                for capability_id in ('one', 'two')
+            ),
+            (),
+            "Duplicate tool ID 'add' from capability 'one' and capability 'two'",
+        ),
         (
             (toolset_owner,),
             (TrackingToolset(()),),

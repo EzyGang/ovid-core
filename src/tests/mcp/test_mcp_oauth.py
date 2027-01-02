@@ -1,7 +1,6 @@
 import asyncio
 import socket
 import time
-from collections.abc import AsyncIterator
 
 import httpx2
 import pytest
@@ -23,16 +22,10 @@ from ovid_core.mcp import (
 from ovid_core.mcp.oauth import MCPTokenStorage
 from ovid_core.mcp.sign_in import create_mcp_sign_in_session
 from ovid_core.oauth import MemoryTokenStore
-from tests.mcp.oauth_server import FakeOAuthServer, serve_fake_oauth_server
+from tests.mcp.oauth_server import FakeOAuthServer
 
 
 _RESOLVER = EnvironmentCredentialResolver({'MCP_CLIENT_SECRET': 'configured-secret', 'MCP_API_KEY': 'api-key'})
-
-
-@pytest.fixture
-async def fake() -> AsyncIterator[FakeOAuthServer]:
-    async with serve_fake_oauth_server() as server:
-        yield server
 
 
 def build_config(fake: FakeOAuthServer, server_id: str = 'remote') -> MCPServerConfig:

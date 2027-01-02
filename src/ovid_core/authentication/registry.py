@@ -69,17 +69,15 @@ class ProviderDefinition:
 
 class ProviderRegistry:
     def __init__(self, definitions: Sequence[ProviderDefinition]) -> None:
-        mapped = {definition.id: definition for definition in definitions}
-        if not mapped:
+        self._by_id = {definition.id: definition for definition in definitions}
+        if not self._by_id:
             raise ValueError('at least one provider definition is required')
-        if len(mapped) != len(definitions):
+        if len(self._by_id) != len(definitions):
             raise ValueError('provider definition ids must be unique')
-        self._definitions = tuple(definitions)
-        self._by_id = mapped
 
     @property
     def definitions(self) -> tuple[ProviderDefinition, ...]:
-        return self._definitions
+        return tuple(self._by_id.values())
 
     def get_provider(self, provider_id: str) -> ProviderDefinition:
         try:
@@ -91,10 +89,10 @@ class ProviderRegistry:
         self,
         active: Mapping[str, AuthenticationState] | None = None,
     ) -> AuthenticationStatus:
-        states = await asyncio.gather(*(definition.get_state() for definition in self._definitions))
+        states = await asyncio.gather(*(definition.get_state() for definition in self.definitions))
         active_states = active or {}
         providers = []
-        for definition, default_state in zip(self._definitions, states, strict=True):
+        for definition, default_state in zip(self.definitions, states, strict=True):
             state = active_states.get(definition.id, default_state)
             providers.append(
                 ProviderAuthentication(
@@ -112,9 +110,9 @@ class ProviderRegistry:
         )
 
     async def get_model_options(self) -> ModelSelectionOptions:
-        connected = await asyncio.gather(*(definition.is_connected() for definition in self._definitions))
+        connected = await asyncio.gather(*(definition.is_connected() for definition in self.definitions))
         definitions = tuple(
-            definition for definition, is_connected in zip(self._definitions, connected, strict=True) if is_connected
+            definition for definition, is_connected in zip(self.definitions, connected, strict=True) if is_connected
         )
         if not definitions:
             raise AuthenticationError('No model provider is connected')

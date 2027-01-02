@@ -1,7 +1,9 @@
 import asyncio
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -96,18 +98,7 @@ class SkillSchemeHandler:
 def _list_other_files(name: str, root: Path) -> str:
     """List at most 50 other regular files of a skill folder, and stop the walk after the 51st file."""
     cap = 50
-    found: list[str] = []
-    for current, directories, files in os.walk(root):
-        directories.sort()
-        for file in sorted(files):
-            path = Path(current) / file
-            if path == root / 'SKILL.md' or not path.is_file() or not path.resolve().is_relative_to(root):
-                continue
-            found.append(path.relative_to(root).as_posix())
-            if len(found) > cap:
-                break
-        if len(found) > cap:
-            break
+    found = list(islice(_find_other_files(root), cap + 1))
     if not found:
         return ''
 
@@ -117,6 +108,15 @@ def _list_other_files(name: str, root: Path) -> str:
         lines.append(f'The folder has more than {cap} other files.')
 
     return '\n'.join((*lines, ''))
+
+
+def _find_other_files(root: Path) -> Iterator[str]:
+    for current, directories, files in os.walk(root):
+        directories.sort()
+        for file in sorted(files):
+            path = Path(current) / file
+            if path != root / 'SKILL.md' and path.is_file() and path.resolve().is_relative_to(root):
+                yield path.relative_to(root).as_posix()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

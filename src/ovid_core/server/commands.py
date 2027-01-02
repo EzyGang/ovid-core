@@ -107,24 +107,6 @@ def build_command_handler[Arguments: BaseModel, Result: BaseModel](
     return handle_command
 
 
-class _CommandHandler[Result: BaseModel]:
-    def __init__(self, callback: CommandCallback[Result], timeout_seconds: float | None) -> None:
-        self._callback = callback
-        self._timeout_seconds = timeout_seconds
-
-    async def __call__(
-        self,
-        context: RequestContext,
-        authorization: AuthorizationResult,
-        arguments: JsonValue,
-        /,
-    ) -> JsonValue:
-        async with asyncio.timeout(self._timeout_seconds):
-            result = await self._callback(context, authorization, arguments)
-
-        return result.model_dump(mode='json')
-
-
 def register_command[Result: BaseModel](
     *,
     command_id: str,
@@ -140,10 +122,19 @@ def register_command[Result: BaseModel](
     With `request_timeout=False`, the limit of the server covers only the authorization of the command.
     A `concurrent` command starts at once, also while a run of the same conversation is active.
     """
+
+    async def handle_command(
+        context: RequestContext, authorization: AuthorizationResult, arguments: JsonValue, /
+    ) -> JsonValue:
+        async with asyncio.timeout(timeout_seconds):
+            result = await handler(context, authorization, arguments)
+
+        return result.model_dump(mode='json')
+
     return CommandRegistration(
         id=command_id,
         description=description,
-        handler=_CommandHandler(handler, timeout_seconds),
+        handler=handle_command,
         concurrent=concurrent,
         request_timeout=request_timeout,
     )

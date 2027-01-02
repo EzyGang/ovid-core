@@ -9,7 +9,6 @@ from ovid_core.codex import CodexAuth, CodexOAuthConfig, MemoryCodexTokenStore
 from tests.support.helpers import build_codex_token_response, create_oauth_client, make_codex_tokens, parse_json_body
 
 
-@pytest.mark.asyncio
 async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
     requests: list[httpx2.Request] = []
     polls = 0
@@ -54,7 +53,6 @@ async def test_device_login_polls_exchanges_and_persists_tokens() -> None:
     assert b'code-secret' in requests[-1].content
 
 
-@pytest.mark.asyncio
 async def test_browser_login_validates_state_exchanges_and_persists_tokens() -> None:
     requests: list[httpx2.Request] = []
 
@@ -98,7 +96,6 @@ async def test_browser_login_validates_state_exchanges_and_persists_tokens() -> 
     assert b'http%3A%2F%2Flocalhost%3A' in requests[0].content
 
 
-@pytest.mark.asyncio
 async def test_login_attempts_can_be_cancelled_and_do_not_overlap() -> None:
     def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):
@@ -129,7 +126,6 @@ async def test_login_attempts_can_be_cancelled_and_do_not_overlap() -> None:
         await pending.cancel()
 
 
-@pytest.mark.asyncio
 async def test_auth_context_owns_default_client_and_rejects_invalid_lifecycle() -> None:
     auth = CodexAuth.create_ephemeral(config=CodexOAuthConfig(callback_ports=(0,)))
     assert auth.config.callback_ports == (0,)

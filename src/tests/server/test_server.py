@@ -16,6 +16,7 @@ from ovid_core.server import AgentRunRequest, AuthorizationResult, RequestContex
 from ovid_core.server.runtime import _AgentServerRuntime
 from ovid_core.tools import DeferredToolResume
 from tests.server.server_helpers import allow, build_registration, open_server_client
+from tests.server.tree_helpers import run
 from tests.support.agent_consumer import AgentDependencies
 
 
@@ -164,11 +165,10 @@ async def test_server_runtime_limits_concurrency() -> None:
         store=None,
     )
 
-    context = RequestContext(method='POST', path='/run', request_id='request')
     request = AgentRunRequest(prompt='Write.')
-    first = asyncio.create_task(_consume(runtime, 'writer', request, context))
+    first = asyncio.create_task(run(runtime, request))
     await entered.wait()
-    second = asyncio.create_task(_consume(runtime, 'writer', request, context))
+    second = asyncio.create_task(run(runtime, request))
     await asyncio.sleep(0)
 
     assert calls == 1
@@ -176,17 +176,6 @@ async def test_server_runtime_limits_concurrency() -> None:
     release.set()
     await first
     await second
-
-
-async def _consume(
-    runtime: _AgentServerRuntime,
-    agent_id: str,
-    request: AgentRunRequest,
-    context: RequestContext,
-) -> None:
-    async with runtime.stream(agent_id, request, context) as stream:
-        async for _ in stream:
-            pass
 
 
 async def test_server_delivers_persisted_result_without_optional_completion_event(mocker: MockerFixture) -> None:

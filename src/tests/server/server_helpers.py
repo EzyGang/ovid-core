@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,13 +11,34 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import AgentRunPolicy
 from ovid_core.redaction import SecretRedactor
-from ovid_core.server import AgentRegistration, AgentRunRequest, AuthorizationResult, RequestContext
+from ovid_core.server import (
+    AgentRegistration,
+    AgentRunRequest,
+    AuthorizationResult,
+    RequestContext,
+    ServerConfig,
+    allow_parent_process,
+)
 from ovid_core.server.contracts import ASGIApplication
+from ovid_core.server.runtime import _AgentServerRuntime
+from ovid_core.server.stdio_connection import _StdioConnection, _StdioWrite
 from tests.support.agent_consumer import AgentDependencies, build_text_definition
 from tests.support.agent_helpers import create_agent_factory
 
 
 ALLOWED = {'Authorization': 'Bearer allowed'}
+
+
+def build_connection(runtime: _AgentServerRuntime, writer: _StdioWrite, tasks: asyncio.TaskGroup) -> _StdioConnection:
+    return _StdioConnection(
+        commands={},
+        builtins={},
+        authorize=allow_parent_process,
+        config=ServerConfig(),
+        runtime=runtime,
+        writer=writer,
+        tasks=tasks,
+    )
 
 
 @asynccontextmanager

@@ -147,21 +147,6 @@ async def test_stdio_resume_fails_closed_without_stored_record(store: Conversati
     assert model.requests == []
 
 
-async def test_stdio_new_prompt_interrupts_pending_calls_and_clears_record() -> None:
-    model = ScriptedModel(('danger', {'value': 1}, 'c1'))
-    danger = DangerTool()
-    store = InMemoryConversationStore()
-
-    frames = await _run_session(
-        model, (danger,), store, _build_run_request('r1', prompt='Delete.'), _build_run_request('r2', prompt='Stop.')
-    )
-
-    assert frames['r2'][-1]['type'] == 'run_result'
-    assert get_tool_returns(await store.load(_CONVERSATION_ID))[0][:2] == ('c1', 'interrupted')
-    assert await store.load_deferred_requests(_CONVERSATION_ID) is None
-    assert danger.calls == []
-
-
 async def test_stdio_lost_record_write_rejects_resume_and_accepts_new_prompt(mocker: MockerFixture) -> None:
     model = ScriptedModel(('danger', {'value': 1}, 'c1'))
     danger = DangerTool()

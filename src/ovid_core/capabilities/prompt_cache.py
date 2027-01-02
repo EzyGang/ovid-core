@@ -25,13 +25,8 @@ class AnthropicPromptCacheCapability[Deps](BaseCapability[Deps]):
     contributions: CapabilityContributions[Deps] = field(default=CapabilityContributions(), init=False, repr=False)
 
     def __post_init__(self) -> None:
-        prefix = self.route
-        values = {
-            f'{prefix}_cache_tool_definitions': self.ttl,
-            f'{prefix}_cache_instructions': self.ttl,
-            f'{prefix}_cache_messages': self.ttl,
-        }
-        settings = CapabilityModelSettings(values=values)
+        places = ('tool_definitions', 'instructions', 'messages')
+        settings = CapabilityModelSettings(values={f'{self.route}_cache_{place}': self.ttl for place in places})
         object.__setattr__(self, 'contributions', CapabilityContributions[Deps](model_settings=settings))
 
 

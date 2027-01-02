@@ -30,23 +30,17 @@ class ModelRouter:
         )
 
     def _select_model_ids(self, selector: ModelSelector) -> tuple[str, ...]:
-        if isinstance(selector, ModelRef):
-            return (self._resolve_name(selector.name),)
-
+        names = _get_requested_names(selector)
         if isinstance(selector, ModelRouteRef):
             route = self._config.routes.get(selector.name)
             if route is None:
                 raise ModelResolutionError(f'model route {selector.name!r} is not configured')
+            names = route.models
 
-            return tuple(self._resolve_name(name) for name in route.models)
-
-        return tuple(self._resolve_name(item.name) for item in selector.models)
-
-    def _resolve_name(self, name: str) -> str:
         try:
-            return self._aliases[name]
-        except KeyError:
-            raise ModelResolutionError(f'model {name!r} is not configured') from None
+            return tuple(self._aliases[name] for name in names)
+        except KeyError as error:
+            raise ModelResolutionError(f'model {error.args[0]!r} is not configured') from None
 
     async def _construct_model(self, model_id: str) -> ModelHandle:
         cached = self._handles.get(model_id)

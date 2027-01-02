@@ -109,6 +109,7 @@ async def test_journal_stores_requests_with_their_instruction_records_once(
     assert get_shape(stored) == get_shape(plain.messages)
     assert _get_recorded_instructions(stored) == _get_recorded_instructions(plain.messages)
     assert journaled_views == plain_views
+    assert store.events[-1] == 'run_ended'
     assert any('instruction-baseline' in kinds for kinds in _get_recorded_instructions(stored)) == bool(capabilities)
     assert [run.outcome for run in (await store.load_journal(_CONVERSATION_ID)).runs] == [
         {'completed': 'completed', 'partial': 'failed', 'deferred': 'deferred'}[case],

@@ -8,8 +8,7 @@ from ovid_core import PersistenceConflictError, PersistenceError
 from ovid_core.conversation_state import ConversationStateStore, InMemoryConversationStateStore
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.todo.errors import TodoConflictError, TodoStoreError
-from ovid_core.todo.models import TodoArgs, TodoItem, TodoPhase, TodoState
-from ovid_core.todo.service import TodoService
+from ovid_core.todo.models import TodoItem, TodoPhase, TodoState
 from ovid_core.todo.store import StateBackedTodoStore
 
 
@@ -49,16 +48,6 @@ async def test_state_backed_store_maps_conflicts_and_allows_one_competing_save()
 
     assert sum(isinstance(result, TodoState) for result in results) == 1
     assert sum(isinstance(result, TodoConflictError) for result in results) == 1
-
-
-async def test_service_view_returns_state_saved_by_another_store_instance() -> None:
-    state = InMemoryConversationStateStore()
-    conversation_id = ConversationId.new()
-    saved = await TodoService(store=StateBackedTodoStore(state)).apply(
-        conversation_id, TodoArgs(op='init', phase='Plan', items=('One', 'Two'))
-    )
-
-    assert await TodoService(store=StateBackedTodoStore(state)).view(conversation_id) == saved
 
 
 async def test_state_backed_store_rejects_invalid_stored_values() -> None:

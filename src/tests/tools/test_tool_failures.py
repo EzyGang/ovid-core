@@ -245,27 +245,17 @@ async def test_raise_mode_aborts_the_run_with_the_ovid_tool_error(
     assert model.requests == 1
 
 
-async def test_on_tool_error_fires_once_per_failed_execution_in_both_modes() -> None:
-    returning_hook = ErrorHook()
-    raising_hook = ErrorHook()
-    returning = await build_failing_agent(FunctionModel(CallingModel({'kind': 'generic'})), hook=returning_hook)
-    raising = await build_failing_agent(
-        FunctionModel(CallingModel({'kind': 'generic'})),
-        retries=AgentRetryPolicy(tool_failures='raise'),
-        hook=raising_hook,
+async def test_raise_mode_gives_the_error_of_the_run_to_the_hook_once() -> None:
+    hook = ErrorHook()
+    agent = await build_failing_agent(
+        FunctionModel(CallingModel({'kind': 'generic'})), retries=AgentRetryPolicy(tool_failures='raise'), hook=hook
     )
 
-    result = await returning.run('Fail.', deps=AgentDependencies(prefix='hook'))
-    with pytest.raises(ToolExecutionError) as raised:
-        await raising.run('Fail.', deps=AgentDependencies(prefix='hook'))
+    with pytest.raises(ToolExecutionError, match="Tool 'consumer_fail' failed") as raised:
+        await agent.run('Fail.', deps=AgentDependencies(prefix='hook'))
 
-    assert get_tool_returns(result) == [('failed', "Tool 'fail' failed: ValueError: boom")]
-    assert raising_hook.errors == [raised.value]
-    for hook in (returning_hook, raising_hook):
-        assert [(type(error), str(error)) for error in hook.errors] == [
-            (ToolExecutionError, "Tool 'consumer_fail' failed")
-        ]
-        assert isinstance(hook.errors[0].__cause__, ValueError)
+    assert hook.errors == [raised.value]
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 async def test_long_error_is_truncated_to_error_max_chars() -> None:

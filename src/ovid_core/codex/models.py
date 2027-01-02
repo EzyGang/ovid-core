@@ -52,12 +52,6 @@ class _DeviceTokenResponse(BaseModel):
     code_verifier: str = Field(min_length=1)
 
 
-class _OAuthTokenResponse(BaseModel):
-    id_token: SecretStr
-    access_token: SecretStr
-    refresh_token: SecretStr
-
-
 class _RefreshResponse(BaseModel):
     id_token: SecretStr | None = None
     access_token: SecretStr | None = None

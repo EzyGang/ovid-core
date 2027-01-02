@@ -16,12 +16,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ovid_core import MessageCodec
 from ovid_core.adapters.pydantic_ai import convert_message_from_pydantic, convert_message_to_pydantic
-from ovid_core.agents import AgentDefinition
 from ovid_core.messages import ToolReturnPart
-from ovid_core.routing import ModelRef
 from ovid_core.runtime import ToolResultEvent
 from ovid_core.tools import ToolResult
-from tests.support.agent_helpers import create_agent_factory
+from tests.support.agent_helpers import build_agent
 from tests.support.helpers import CONVERSATION_ID, RUN_ID
 from tests.support.tool_result_consumer import run_tool
 
@@ -106,8 +104,7 @@ async def test_every_upstream_tool_return_metadata_value_round_trips_and_continu
         codec.decode(codec.encode(message.model_copy(update={'run_id': RUN_ID, 'conversation_id': CONVERSATION_ID})))
         for message in history
     )
-    definition = AgentDefinition[None, str](model=ModelRef(name='primary'), deps_type=type(None), output_type=str)
-    agent = await create_agent_factory({'primary': FunctionModel(respond)}).build(definition)
+    agent = await build_agent(FunctionModel(respond))
 
     result = await agent.run('Continue.', deps=None, messages=history)
 

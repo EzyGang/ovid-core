@@ -15,7 +15,7 @@ from pydantic_ai.messages import UserPromptPart as PydanticUserPromptPart
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RequestUsage as PydanticRequestUsage
 
-from ovid_core import ProviderError
+from ovid_core import MessageCodec, ProviderError
 from ovid_core.adapters.pydantic_ai import (
     convert_message_from_pydantic,
     convert_message_to_pydantic,
@@ -101,12 +101,16 @@ def test_normalized_message_role_invariants() -> None:
     ),
     ids=('request', 'response'),
 )
-def test_message_adapter_round_trip(
+def test_message_round_trips_through_the_adapter_and_the_codec(
     upstream: ModelRequest | ModelResponse, part_types: tuple[type[MessagePart], ...]
 ) -> None:
+    codec = MessageCodec()
     normalized = convert_message_from_pydantic(upstream)
+    payload = codec.encode(normalized)
+    decoded = codec.decode(payload)
 
-    assert convert_message_from_pydantic(convert_message_to_pydantic(normalized)) == normalized
+    assert b'"version"' not in payload
+    assert convert_message_from_pydantic(convert_message_to_pydantic(decoded)) == normalized
     assert tuple(type(part) for part in normalized.parts) == part_types
 
 

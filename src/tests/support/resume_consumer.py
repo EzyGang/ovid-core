@@ -11,6 +11,7 @@ from ovid_core.tools import ToolEffect, ToolExecutionContext
 from ovid_core.usage import RequestUsage
 from tests.support.agent_consumer import AgentDependencies
 from tests.support.deferred_consumer import RecordingTool
+from tests.support.journal_consumer import build_run_request
 
 
 UNKNOWN = (
@@ -86,19 +87,11 @@ async def create_crashed_store(
 
 
 def build_resume_request(request_id: str, conversation_id: ConversationId) -> StdioRunRequest:
-    return StdioRunRequest(
-        request_id=request_id,
-        agent_id='writer',
-        request=AgentRunRequest(resume=True, conversation_id=conversation_id),
-    )
+    return build_run_request(request_id, AgentRunRequest(resume=True, conversation_id=conversation_id))
 
 
 def build_prompt_request(request_id: str, conversation_id: ConversationId, prompt: str) -> StdioRunRequest:
-    return StdioRunRequest(
-        request_id=request_id,
-        agent_id='writer',
-        request=AgentRunRequest(prompt=prompt, conversation_id=conversation_id),
-    )
+    return build_run_request(request_id, AgentRunRequest(prompt=prompt, conversation_id=conversation_id))
 
 
 def get_outcomes(frames: list[dict[str, JsonValue]]) -> list[JsonValue]:

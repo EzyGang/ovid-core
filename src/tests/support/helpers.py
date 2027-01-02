@@ -43,8 +43,8 @@ def make_codex_tokens(*, expired: bool = False, suffix: str = 'old') -> CodexTok
     )
 
 
-def build_codex_token_response() -> httpx2.Response:
-    tokens = make_codex_tokens()
+def build_codex_token_response(tokens: CodexTokens | None = None) -> httpx2.Response:
+    tokens = tokens or make_codex_tokens()
 
     return httpx2.Response(
         200,
@@ -54,6 +54,36 @@ def build_codex_token_response() -> httpx2.Response:
             'refresh_token': tokens.refresh_token.get_secret_value(),
         },
     )
+
+
+def build_codex_stream_response(text: str) -> httpx2.Response:
+    response = {
+        'id': 'resp_1',
+        'created_at': time.time(),
+        'model': 'gpt-5-codex',
+        'object': 'response',
+        'output': [],
+        'parallel_tool_calls': True,
+        'tool_choice': 'auto',
+        'tools': [],
+        'status': 'completed',
+    }
+    events = (
+        {'type': 'response.created', 'sequence_number': 0, 'response': response},
+        {
+            'type': 'response.output_text.delta',
+            'sequence_number': 1,
+            'item_id': 'message_1',
+            'output_index': 0,
+            'content_index': 0,
+            'delta': text,
+            'logprobs': [],
+        },
+        {'type': 'response.completed', 'sequence_number': 2, 'response': response},
+    )
+    content = ''.join(f'data: {json.dumps(event)}\n\n' for event in events)
+
+    return httpx2.Response(200, text=content, headers={'content-type': 'text/event-stream'})
 
 
 def make_claude_tokens(

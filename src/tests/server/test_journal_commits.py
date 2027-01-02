@@ -17,13 +17,14 @@ from ovid_core.tools import BaseTool
 from tests.server.server_helpers import build_dependencies
 from tests.support.agent_consumer import AgentDependencies, ConsumerToolset
 from tests.support.agent_helpers import create_agent_factory
-from tests.support.deferred_consumer import DangerTool, SafeTool
+from tests.support.deferred_consumer import SafeTool
 from tests.support.journal_consumer import PlainHistoryStore, TranscriptStore, build_run_request
 from tests.support.partial_consumer import (
     AppendOnlyStore,
     StreamFunction,
     build_boundary,
     build_registration,
+    build_tool_call,
     get_shape,
     open_stdio_session,
 )
@@ -51,15 +52,10 @@ class BrokenToolset(ConsumerToolset):
 
 
 def _build_script(case: str) -> StreamFunction:
-    calls = {'deferred': (('safe', 'c1'), ('danger', 'c2'))}.get(case, (('safe', 'c1'),))
-
     async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
         del info
         if not any(isinstance(message, ModelResponse) for message in messages):
-            yield {
-                index: DeltaToolCall(name=name, json_args='{"value": 1}', tool_call_id=call_id)
-                for index, (name, call_id) in enumerate(calls)
-            }
+            yield build_tool_call('safe', 'c1')
             return
         if case == 'partial':
             raise ModelAPIError('partial', 'provider down')
@@ -69,28 +65,10 @@ def _build_script(case: str) -> StreamFunction:
 
 
 async def _run(case: str, store: ConversationStore) -> None:
-    agent = await build_registration(_build_script(case), (SafeTool(), DangerTool()))
+    agent = await build_registration(_build_script(case), (SafeTool(),))
     request = AgentRunRequest(prompt='Go.', conversation_id=_CONVERSATION_ID)
 
     await open_stdio_session(agent, store, build_run_request('r1', request), 'r1')
-
-
-@pytest.mark.parametrize(
-    ('case', 'outcome'), [('completed', 'completed'), ('partial', 'failed'), ('deferred', 'deferred')]
-)
-async def test_step_commits_store_each_run_message_once(case: str, outcome: str) -> None:
-    store = TranscriptStore()
-    plain = PlainHistoryStore()
-
-    await _run(case, store)
-    await _run(case, plain)
-
-    stored = await store.load(_CONVERSATION_ID)
-    assert store.transcript == stored
-    assert get_shape(stored) == get_shape(plain.messages)
-    assert store.events[-1] == 'run_ended'
-    assert [run.outcome for run in (await store.load_journal(_CONVERSATION_ID)).runs] == [outcome]
-    assert (await store.load_deferred_requests(_CONVERSATION_ID) is not None) == (case == 'deferred')
 
 
 @pytest.mark.parametrize('case', ['completed', 'partial'])

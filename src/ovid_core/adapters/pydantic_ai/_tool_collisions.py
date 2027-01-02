@@ -62,13 +62,8 @@ class OvidToolCollisionsCapability[Deps](AbstractCapability[Deps]):
 
 def _combine_toolsets[Deps](
     adapters: tuple[PydanticAIToolsetAdapter[Deps], ...],
-) -> AbstractToolset[Deps] | None:
-    if not adapters:
-        return None
-    if len(adapters) == 1:
-        return adapters[0]
-
-    return _CollisionCheckedToolset(adapters)
+) -> tuple[AbstractToolset[Deps], ...]:
+    return adapters if len(adapters) < 2 else (_CollisionCheckedToolset(adapters),)
 
 
 def _describe_tool_source(tool: ToolsetTool[Any]) -> str:

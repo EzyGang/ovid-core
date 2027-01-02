@@ -1,7 +1,7 @@
-import json
 from collections.abc import AsyncGenerator
 
 import httpx2
+from pydantic import JsonValue
 
 from ovid_core.adapters.pydantic_ai._subscription import build_json_error_response, read_error_response, scrub_text
 from ovid_core.codex.auth import CodexAuth
@@ -32,8 +32,8 @@ class _RedactingTransport(httpx2.AsyncBaseTransport):
         if response.status_code < 400:
             return response
 
-        content, headers = await read_error_response(response)
-        body = _sanitize_body(content, status_code=response.status_code)
+        payload, headers = await read_error_response(response)
+        body = _sanitize_body(payload, status_code=response.status_code)
 
         return build_json_error_response(body, status_code=response.status_code, headers=headers, request=request)
 
@@ -41,11 +41,7 @@ class _RedactingTransport(httpx2.AsyncBaseTransport):
         await self._wrapped.aclose()
 
 
-def _sanitize_body(content: bytes, *, status_code: int) -> _CodexErrorBody:
-    try:
-        payload = json.loads(content)
-    except ValueError:
-        payload = None
+def _sanitize_body(payload: JsonValue, *, status_code: int) -> _CodexErrorBody:
     error = payload.get('error') if isinstance(payload, dict) else None
     if isinstance(error, str):
         error = {'message': error}

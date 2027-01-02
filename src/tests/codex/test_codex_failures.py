@@ -16,7 +16,6 @@ def build_device_start_response() -> httpx2.Response:
     return httpx2.Response(200, json={'device_auth_id': 'secret-device', 'user_code': 'CODE', 'interval': 0.001})
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('response', 'message'),
     [
@@ -37,7 +36,6 @@ async def test_device_start_failures_are_safe(response: httpx2.Response, message
     assert 'invalid' not in repr(captured.value)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize('token_response', [httpx2.Response(500), httpx2.Response(200, content=b'invalid')])
 async def test_device_token_exchange_failures_are_safe(token_response: httpx2.Response) -> None:
     def handle_request(request: httpx2.Request) -> httpx2.Response:
@@ -58,7 +56,6 @@ async def test_device_token_exchange_failures_are_safe(token_response: httpx2.Re
     assert 'secret-code' not in repr(captured.value)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize('poll_response', [httpx2.Response(500), httpx2.Response(200, content=b'invalid')])
 async def test_device_poll_failures_are_safe(poll_response: httpx2.Response) -> None:
     def handle_request(request: httpx2.Request) -> httpx2.Response:
@@ -71,7 +68,6 @@ async def test_device_poll_failures_are_safe(poll_response: httpx2.Response) -> 
     assert 'secret-device' not in repr(captured.value)
 
 
-@pytest.mark.asyncio
 async def test_device_login_timeout_bounds_stalled_requests() -> None:
     async def handle_request(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith('/deviceauth/usercode'):
@@ -90,7 +86,6 @@ async def test_device_login_timeout_bounds_stalled_requests() -> None:
             await login.wait()
 
 
-@pytest.mark.asyncio
 async def test_device_start_timeout_is_explicit() -> None:
     async def handle_request(request: httpx2.Request) -> httpx2.Response:
         await asyncio.Event().wait()
@@ -105,7 +100,6 @@ async def test_device_start_timeout_is_explicit() -> None:
             await auth.start_device_login()
 
 
-@pytest.mark.asyncio
 async def test_partial_refresh_preserves_omitted_rotating_tokens() -> None:
     original = make_codex_tokens(expired=True)
     new_access = make_codex_tokens(suffix='new').access_token
@@ -143,7 +137,6 @@ def test_account_claim_validation_is_safe(tokens: CodexTokens) -> None:
         get_codex_account_id(tokens)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     'access_token', ['bad', 'header.a.signature', make_jwt({'sub': 'user'}), make_jwt({'exp': True})]
 )
@@ -181,7 +174,6 @@ def test_codex_request_authentication_preserves_responses_payloads() -> None:
     assert prepared.headers['chatgpt-account-id'] == get_codex_account_id(tokens)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('status_code', 'content'),
     [

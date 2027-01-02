@@ -1,12 +1,22 @@
 from collections.abc import Callable
+from uuid import uuid4
 
+from pydantic_ai import RunContext as PydanticRunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
-from ovid_core import AgentDefinition, AgentFactory, AgentRunPolicy, DefaultAgentCompiler, OvidAgent
+from ovid_core import (
+    AgentDefinition,
+    AgentFactory,
+    AgentRunPolicy,
+    DefaultAgentCompiler,
+    ObservabilityConfig,
+    OvidAgent,
+)
 from ovid_core.capabilities import BaseCapability
 from ovid_core.capabilities.base import InstructionSource
 from ovid_core.config import ModelConfig, OvidConfig
@@ -16,6 +26,7 @@ from ovid_core.oauth import TokenStore
 from ovid_core.redaction import SecretRedactor
 from ovid_core.routing import ModelCapabilities, ModelHandle, ModelRef, ModelRuntime
 from ovid_core.tools import BaseToolset
+from tests.support.agent_consumer import AgentDependencies
 
 
 RETRY_SLEEP = 'pydantic_ai.capabilities.retry_on_model_errors._agent_graph_sleep'
@@ -89,6 +100,7 @@ async def build_agent[Deps](
     toolsets: tuple[BaseToolset[Deps], ...] = (),
     hooks: tuple[BaseToolHook[Deps], ...] = (),
     policy: AgentRunPolicy = AgentRunPolicy(),
+    observability: ObservabilityConfig = ObservabilityConfig(),
     redactor: SecretRedactor | None = None,
 ) -> OvidAgent[Deps, str]:
     """Build an agent with a text output that runs on one model."""
@@ -101,6 +113,7 @@ async def build_agent[Deps](
         toolsets=toolsets,
         hooks=hooks,
         policy=policy,
+        observability=observability,
         redactor=redactor,
     )
 
@@ -112,4 +125,23 @@ def create_structured_test_model() -> TestModel:
         call_tools=['add'],
         custom_output_args={'value': 'done'},
         model_name='working',
+    )
+
+
+def build_upstream_context(
+    *,
+    approved: bool = False,
+    approval_metadata: object = None,
+    usage: RunUsage | None = None,
+) -> PydanticRunContext[AgentDependencies]:
+    return PydanticRunContext(
+        deps=AgentDependencies(prefix='sum'),
+        model=TestModel(),
+        usage=usage or RunUsage(),
+        tool_call_id='call-1',
+        tool_name='add',
+        tool_call_approved=approved,
+        tool_call_metadata=approval_metadata,
+        run_id=str(uuid4()),
+        conversation_id=str(uuid4()),
     )

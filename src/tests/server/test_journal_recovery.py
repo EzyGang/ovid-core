@@ -23,17 +23,10 @@ from tests.support.partial_consumer import (
     get_shape,
     open_stdio_session,
 )
+from tests.support.resume_consumer import UNKNOWN, build_prompt_request
 
 
 _CONVERSATION_ID = ConversationId.new()
-_UNKNOWN = (
-    '[Recovery: {} may have executed before the process stopped; its effect is UNKNOWN. '
-    'Inspect current state before retrying.]'
-)
-
-
-def _build_prompt_request(prompt: str) -> AgentRunRequest:
-    return AgentRunRequest(prompt=prompt, conversation_id=_CONVERSATION_ID)
 
 
 async def test_write_intent_without_settle_gets_one_unknown_result_on_first_load_only() -> None:
@@ -42,13 +35,13 @@ async def test_write_intent_without_settle_gets_one_unknown_result_on_first_load
     model = ScriptedModel(('write', {'value': 1}, 'c1'), ('danger', {'value': 2}, 'c2'))
     agent = await build_deferred_registration(model, (tool, DangerTool()))
 
-    await open_stdio_session(agent, store, build_run_request('r1', _build_prompt_request('Write.')), 'r1')
+    await open_stdio_session(agent, store, build_prompt_request('r1', _CONVERSATION_ID, 'Write.'), 'r1')
     disk = tool.snapshot
     assert disk is not None
     stopped = await disk.load_journal(_CONVERSATION_ID)
-    await open_stdio_session(agent, disk, build_run_request('r2', _build_prompt_request('Again.')), 'r2')
+    await open_stdio_session(agent, disk, build_prompt_request('r2', _CONVERSATION_ID, 'Again.'), 'r2')
     recovered = await disk.load(_CONVERSATION_ID)
-    await open_stdio_session(agent, disk, build_run_request('r3', _build_prompt_request('More.')), 'r3')
+    await open_stdio_session(agent, disk, build_prompt_request('r3', _CONVERSATION_ID, 'More.'), 'r3')
 
     journal = await disk.load_journal(_CONVERSATION_ID)
     assert [(call.tool_call_id, call.status) for call in stopped.tool_calls] == [('c1', 'started')]
@@ -60,7 +53,7 @@ async def test_write_intent_without_settle_gets_one_unknown_result_on_first_load
         ('request', 'complete', ('user_prompt:Again.',)),
         ('response', 'complete', ('text:done',)),
     ]
-    expected = [('c1', _UNKNOWN.format('write')), ('c2', '[Recovery: danger did not run.]')]
+    expected = [('c1', UNKNOWN.format('write')), ('c2', '[Recovery: danger did not run.]')]
     assert get_recovery_returns(recovered) == get_recovery_returns(await disk.load(_CONVERSATION_ID)) == expected
     assert [run.outcome for run in journal.runs] == ['lost', 'completed', 'completed']
     assert 'UNKNOWN' in str(model.requests[1])
@@ -72,10 +65,10 @@ async def test_read_only_intent_without_settle_is_closed_as_not_run() -> None:
     tool = ReadSnapshotTool(store)
     agent = await build_deferred_registration(ScriptedModel(('look', {'value': 1}, 'c1')), (tool,))
 
-    await open_stdio_session(agent, store, build_run_request('r1', _build_prompt_request('Look.')), 'r1')
+    await open_stdio_session(agent, store, build_prompt_request('r1', _CONVERSATION_ID, 'Look.'), 'r1')
     disk = tool.snapshot
     assert disk is not None
-    await open_stdio_session(agent, disk, build_run_request('r2', _build_prompt_request('Again.')), 'r2')
+    await open_stdio_session(agent, disk, build_prompt_request('r2', _CONVERSATION_ID, 'Again.'), 'r2')
 
     assert get_recovery_returns(await disk.load(_CONVERSATION_ID)) == [('c1', '[Recovery: look did not run.]')]
     assert [run.outcome for run in (await disk.load_journal(_CONVERSATION_ID)).runs] == ['lost', 'completed']
@@ -86,7 +79,7 @@ async def test_pending_deferred_call_is_not_closed_as_orphan_and_resumes() -> No
     danger = DangerTool()
     agent = await build_deferred_registration(ScriptedModel(('danger', {'value': 1}, 'c1')), (danger,))
 
-    await open_stdio_session(agent, store, build_run_request('r1', _build_prompt_request('Delete.')), 'r1')
+    await open_stdio_session(agent, store, build_prompt_request('r1', _CONVERSATION_ID, 'Delete.'), 'r1')
     disk = store.snapshot
     assert disk is not None
     stopped = await disk.load_journal(_CONVERSATION_ID)
@@ -113,7 +106,7 @@ async def test_call_lost_while_its_approved_resume_runs_is_closed_as_unknown() -
     await open_stdio_session(
         agent,
         store,
-        build_run_request('r1', _build_prompt_request('Delete.')),
+        build_prompt_request('r1', _CONVERSATION_ID, 'Delete.'),
         'r1',
         build_run_request('r2', answers),
         'r2',
@@ -125,13 +118,13 @@ async def test_call_lost_while_its_approved_resume_runs_is_closed_as_unknown() -
         disk,
         build_run_request('r3', answers),
         'r3',
-        build_run_request('r4', _build_prompt_request('Next.')),
+        build_prompt_request('r4', _CONVERSATION_ID, 'Next.'),
         'r4',
     )
 
     errors = [frame['error'] for frame in frames if frame['type'] == 'error']
     assert [error['code'] for error in errors if isinstance(error, dict)] == ['invalid_tool_answers']
-    assert get_recovery_returns(await disk.load(_CONVERSATION_ID)) == [('c1', _UNKNOWN.format('danger'))]
+    assert get_recovery_returns(await disk.load(_CONVERSATION_ID)) == [('c1', UNKNOWN.format('danger'))]
     assert await disk.load_deferred_requests(_CONVERSATION_ID) is None
     assert [run.outcome for run in (await disk.load_journal(_CONVERSATION_ID)).runs] == [
         'deferred',
@@ -154,10 +147,10 @@ async def test_run_closed_by_partial_commit_is_not_recovered_again() -> None:
     cancel = StdioCancelRequest(request_id='cancel', target_request_id='r1')
 
     await open_stdio_session(
-        agent, store, build_run_request('r1', _build_prompt_request('Wait.')), tool.started, cancel, 'r1'
+        agent, store, build_prompt_request('r1', _CONVERSATION_ID, 'Wait.'), tool.started, cancel, 'r1'
     )
     closed = await store.load_journal(_CONVERSATION_ID)
-    await open_stdio_session(agent, store, build_run_request('r2', _build_prompt_request('Again.')), 'r2')
+    await open_stdio_session(agent, store, build_prompt_request('r2', _CONVERSATION_ID, 'Again.'), 'r2')
 
     journal = await store.load_journal(_CONVERSATION_ID)
     assert [(call.tool_call_id, call.status, call.outcome) for call in closed.tool_calls] == [

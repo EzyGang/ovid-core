@@ -1,11 +1,9 @@
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Sequence
 from functools import partial
 from http import HTTPStatus
 from typing import Any
 
-from pydantic import BaseModel as PydanticModel
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
@@ -68,12 +66,11 @@ def create_starlette_app(
             ),
             *_build_tree_routes(runtime, config),
         ],
-        lifespan=partial(
-            _run_lifespan,
-            runtime=runtime,
+        lifespan=lambda _: _run_server_lifespan(
             startup=startup,
             shutdown=shutdown,
             shutdown_grace_seconds=config.shutdown_grace_seconds,
+            close=runtime.close,
         ),
     )
     _apply_cors(app, config.allowed_origins)
@@ -135,24 +132,6 @@ async def _stream(request: Request, *, runtime: _AgentServerRuntime, config: Ser
     )
 
 
-@asynccontextmanager
-async def _run_lifespan(
-    _: Starlette,
-    *,
-    runtime: _AgentServerRuntime,
-    startup: LifecycleCallback | None,
-    shutdown: LifecycleCallback | None,
-    shutdown_grace_seconds: int,
-) -> AsyncGenerator[None]:
-    async with _run_server_lifespan(
-        startup=startup,
-        shutdown=shutdown,
-        shutdown_grace_seconds=shutdown_grace_seconds,
-        close=runtime.close,
-    ):
-        yield
-
-
 async def _stream_events(
     *,
     runtime: _AgentServerRuntime,
@@ -183,7 +162,7 @@ async def _stream_events(
                 yield frame
         finally:
             disconnected.set()
-            await runtime.disconnect(operation)
+            await runtime.runs.disconnect(operation)
 
 
 async def _queue_frame(
@@ -199,8 +178,4 @@ async def _queue_frame(
         payload = ServerErrorSSEEvent.model_validate(event, from_attributes=True)
     else:
         payload = event
-    await queue.put(_encode_sse(payload.kind, payload))
-
-
-def _encode_sse(kind: str, payload: PydanticModel) -> str:
-    return f'event: {kind}\ndata: {payload.model_dump_json()}\n\n'
+    await queue.put(f'event: {payload.kind}\ndata: {payload.model_dump_json()}\n\n')

@@ -1,3 +1,5 @@
+from pydantic import JsonValue
+
 from ovid_core.compaction.pruning import PrunedResult, PrunedResultStore
 from ovid_core.runtime.identifiers import ConversationId
 from ovid_core.testing.stores._suite import StoreSuite, expect
@@ -31,7 +33,5 @@ class PrunedResultStoreSuite(StoreSuite[PrunedResultStore]):
             expect(kept, _build_result('call-1', 'text'), 'An original is durable when put returns.')
 
 
-def _build_result(tool_call_id: str, content: str | dict[str, list[int | str]]) -> PrunedResult:
-    return PrunedResult.model_validate(
-        {'tool_call_id': tool_call_id, 'tool_name': 'read', 'content': content, 'metadata': {'path': 'a.py'}}
-    )
+def _build_result(tool_call_id: str, content: JsonValue) -> PrunedResult:
+    return PrunedResult(tool_call_id=tool_call_id, tool_name='read', content=content, metadata={'path': 'a.py'})

@@ -50,9 +50,7 @@ class CodexSubscriptionModelFactory:
         self._instruction_lock = asyncio.Lock()
 
     async def load_provider_options(self) -> ModelProviderOption:
-        auth = _CodexHttpxAuth(self._auth)
-        transport = _RedactingTransport(self._backend_transport or httpx2.AsyncHTTPTransport())
-        async with httpx2.AsyncClient(auth=auth, transport=transport) as http_client:
+        async with self._create_http_client() as http_client:
             catalog = await self._load_catalog(http_client=http_client)
 
         model_names = sorted(set(catalog.get_model_names()))
@@ -61,14 +59,11 @@ class CodexSubscriptionModelFactory:
 
         return build_subscription_provider_option(_PROVIDER, model_names)
 
-    async def _get_model_details(
-        self,
-        *,
-        http_client: httpx2.AsyncClient,
-        model_name: str,
-    ) -> tuple[str, int | None]:
-        catalog = await self._load_catalog(http_client=http_client)
-        return catalog.get_instructions(model_name), catalog.get_context_window(model_name)
+    def _create_http_client(self) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(
+            auth=_CodexHttpxAuth(self._auth),
+            transport=_RedactingTransport(self._backend_transport or httpx2.AsyncHTTPTransport()),
+        )
 
     async def _load_catalog(self, *, http_client: httpx2.AsyncClient) -> CodexInstructionCatalog:
         async with self._instruction_lock:
@@ -90,13 +85,8 @@ class CodexSubscriptionModelFactory:
         http_client: httpx2.AsyncClient | None = None
         try:
             _validate_settings(config.settings)
-            auth = _CodexHttpxAuth(self._auth)
-            transport = _RedactingTransport(self._backend_transport or httpx2.AsyncHTTPTransport())
-            http_client = httpx2.AsyncClient(auth=auth, transport=transport)
-            base_instructions, context_window = await self._get_model_details(
-                http_client=http_client,
-                model_name=config.model,
-            )
+            http_client = self._create_http_client()
+            catalog = await self._load_catalog(http_client=http_client)
             provider = OpenAIProvider(
                 openai_client=AsyncOpenAI(
                     base_url=self._config.backend_url,
@@ -110,7 +100,7 @@ class CodexSubscriptionModelFactory:
                 provider=provider,
                 profile=_build_codex_profile(config.model),
                 settings=_build_stateless_settings(cast(ModelSettings, config.settings)),
-                base_instructions=base_instructions,
+                base_instructions=catalog.get_instructions(config.model),
             )
 
             return ModelHandle(
@@ -118,7 +108,7 @@ class CodexSubscriptionModelFactory:
                 model_name=runtime.model_name,
                 capabilities=get_model_capabilities(runtime, image_input=config.image_input),
                 runtime=runtime,
-                context_window=context_window,
+                context_window=catalog.get_context_window(config.model),
             )
         except BaseException as error:
             if http_client is not None:
@@ -172,8 +162,7 @@ class _CodexResponsesModel(ClientClosingModel, OpenAIResponsesModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        settings = _build_stateless_settings(model_settings)
-        async with super().request_stream(messages, settings, model_request_parameters) as stream:
+        async with self.request_stream(messages, model_settings, model_request_parameters) as stream:
             async for _event in stream:
                 pass
 

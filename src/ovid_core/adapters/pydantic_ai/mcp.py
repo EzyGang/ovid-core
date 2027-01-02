@@ -156,7 +156,4 @@ def _filter_and_namespace(
 
 
 def _resolve_values(plain: dict[str, str], credentials: tuple[tuple[str, Any], ...]) -> dict[str, str] | None:
-    values = dict(plain)
-    values.update((name, secret.get_secret_value()) for name, secret in credentials)
-
-    return values or None
+    return {**plain, **{name: secret.get_secret_value() for name, secret in credentials}} or None

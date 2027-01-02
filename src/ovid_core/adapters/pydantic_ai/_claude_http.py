@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
+from pydantic import JsonValue
 
 from ovid_core.adapters.pydantic_ai._subscription import build_json_error_response, read_error_response, scrub_text
 from ovid_core.claude.auth import ClaudeAuth
@@ -151,8 +152,8 @@ def _strip_tool_names(block: dict[str, Any]) -> None:
 
 
 async def _redact_response(response: httpx2.Response, *, request: httpx2.Request) -> httpx2.Response:
-    content, headers = await read_error_response(response)
-    body = _sanitize_body(content, status_code=response.status_code)
+    payload, headers = await read_error_response(response)
+    body = _sanitize_body(payload, status_code=response.status_code)
     reset = headers.get(_LIMIT_RESET, '')
     if response.status_code == 429 and reset.isdigit():
         body = _build_subscription_limit_body(window=headers.get(_LIMIT_WINDOW, 'unknown'), reset=int(reset))
@@ -162,11 +163,7 @@ async def _redact_response(response: httpx2.Response, *, request: httpx2.Request
     return build_json_error_response(body, status_code=response.status_code, headers=headers, request=request)
 
 
-def _sanitize_body(content: bytes, *, status_code: int) -> _ClaudeErrorBody:
-    try:
-        payload = json.loads(content)
-    except ValueError:
-        payload = None
+def _sanitize_body(payload: JsonValue, *, status_code: int) -> _ClaudeErrorBody:
     match payload:
         case {'error': {'type': str() as error_type, 'message': str() as message}}:
             code = get_error_code(payload)

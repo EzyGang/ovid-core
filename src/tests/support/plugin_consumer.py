@@ -39,11 +39,10 @@ class RecordingPlugin:
     failure: Literal['register', 'startup', 'shutdown'] | None = None
     version: str = '1.0.0'
     api_version: Literal[1] = 1
-    tool_id: str | None = None
 
     def register(self, registrar: ScopedPluginRegistrar) -> None | Awaitable[None]:
         tool = AddTool()
-        tool.id = self.tool_id or f'{self.id}.math.add'
+        tool.id = f'{self.id}.math.add'
         tool.presentation = ToolPresentation(wire_name='add')
         contributions = CapabilityContributions[AgentDependencies](tools=(tool,))
         registrar.register_capability(
