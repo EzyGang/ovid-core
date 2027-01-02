@@ -1,6 +1,7 @@
 from importlib.metadata import Distribution, EntryPoint, entry_points, version
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import Specifier, SpecifierSet
 from packaging.utils import canonicalize_name
 
 from ovid_core.errors import PluginError
@@ -60,7 +61,14 @@ def _check_ovid_core_compatibility(distribution: Distribution, *, core_version: 
     )
     if specifier is None:
         return None, None
-    if specifier.contains(core_version, prereleases=True):
+
+    # Released plugins have a maximum version, and they still work. The plugin API version tells when they do not.
+    accepted = SpecifierSet(
+        Specifier(f'>={item.version}') if item.operator == '~=' else item
+        for item in specifier
+        if item.operator not in {'<', '<='}
+    )
+    if accepted.contains(core_version, prereleases=True):
         return str(specifier), None
     return str(specifier), f'Plugin requires ovid-core{specifier}, but ovid-core {core_version} is installed'
 

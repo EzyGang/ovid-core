@@ -150,7 +150,7 @@ Each `PluginCatalogEntry` contains these fields:
 | `version` | `str` | The version of that distribution. |
 | `entry_point` | `str` | The entry-point value, for example `acme_ovid_tools.plugin:plugin`. |
 | `requires_ovid_core` | `str \| None` | The version specifier of the `ovid-core` requirement. It is `None` without a requirement or with a requirement that is not valid. |
-| `compatible` | `bool` | `True` when the installed `ovid-core` version satisfies the requirement. |
+| `compatible` | `bool` | `True` when the installed `ovid-core` version satisfies the requirement without its maximum version. |
 | `reason` | `str \| None` | A readable explanation when the entry is incompatible. |
 
 ## Version gate
@@ -162,6 +162,8 @@ The check uses these rules:
 - A requirement with an environment marker that does not apply is ignored.
 - Extras on the `ovid-core` requirement do not change the check.
 - A distribution without an `ovid-core` requirement is compatible.
+- A maximum version, such as `<0.4`, is ignored. `~=0.3.1` counts as `>=0.3.1`. The `api_version` of the plugin tells whether Ovid Core supports it.
+- A package installer still applies the maximum version, so do not declare one.
 - A distribution with a requirement that is not valid is incompatible. Discovery continues with the other plugins.
 
 Discovery raises `PluginError` with `phase='discover'` in these conditions:

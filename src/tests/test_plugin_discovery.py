@@ -87,14 +87,27 @@ def test_discovery_lists_plugin_without_import_and_loads_it(site: Path) -> None:
     assert registrar.commit(PluginRegistrar()).capability_ids == ('acme.demo.capability',)
 
 
-def test_incompatible_plugin_is_listed_with_reason_and_never_imported(site: Path) -> None:
-    install_plugin(site, distribution='acme-future', module='acme_future', requires=('ovid-core>=9',))
+@pytest.mark.parametrize('limit', ['>=0.1,<0.2', '<=0.2', '~=0.1.0'])
+def test_a_maximum_version_does_not_stop_a_plugin(site: Path, limit: str) -> None:
+    install_plugin(site, distribution='acme-demo', module='acme_demo', requires=(f'ovid-core{limit}',))
+
+    entry = discover_plugins().get('acme.demo')
+
+    assert entry is not None
+    assert (entry.compatible, entry.reason) == (True, None)
+
+
+@pytest.mark.parametrize('minimum', ['>=9', '>=9,<10', '~=9.0'])
+def test_incompatible_plugin_is_listed_with_reason_and_never_imported(site: Path, minimum: str) -> None:
+    install_plugin(site, distribution='acme-future', module='acme_future', requires=(f'ovid-core{minimum}',))
 
     entry = discover_plugins().get('acme.demo')
 
     assert entry is not None
     assert not entry.compatible
-    assert entry.reason == f'Plugin requires ovid-core>=9, but ovid-core {version("ovid-core")} is installed'
+    assert entry.reason == (
+        f'Plugin requires ovid-core{entry.requires_ovid_core}, but ovid-core {version("ovid-core")} is installed'
+    )
     with pytest.raises(PluginError, match='cannot load') as error:
         load_plugin(entry)
     assert (error.value.plugin_id, error.value.phase) == ('acme.demo', 'load')
