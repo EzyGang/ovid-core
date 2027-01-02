@@ -191,8 +191,8 @@ fn write_text(py: Python<'_>, workspace: &Bound<'_, PyAny>, path: &str, text: St
     let workspace = BorrowedWorkspace::from_py(workspace)?;
     let path = normalize_relative(path).map_err(|error| PyValueError::new_err(error.to_string()))?;
     py.detach(move || {
-        let _lock = workspace.write_lock()?;
-        fs::write(Path::new(workspace.root()?).join(&path), text)?;
+        let _lock = workspace.acquire_write_lock()?;
+        fs::write(Path::new(workspace.get_root()?).join(&path), text)?;
         let change = workspace.mark_file_changed(&path)?;
         Ok((path, change.generation, change.revision))
     })
@@ -201,8 +201,8 @@ fn write_text(py: Python<'_>, workspace: &Bound<'_, PyAny>, path: &str, text: St
 
 Use these rules for a write:
 
-1. Release the Python lock with `Python::detach` before you call `write_lock()`.
-2. Keep the guard from `write_lock()` while you write. The lock is released when the guard is dropped.
+1. Release the Python lock with `Python::detach` before you call `acquire_write_lock()`.
+2. Keep the guard from `acquire_write_lock()` while you write. The lock is released when the guard is dropped.
 3. Call `mark_file_changed(path)` after each write of a workspace file.
 4. Publish the change event in Python after the Rust function returns.
 

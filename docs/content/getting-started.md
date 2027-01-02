@@ -20,7 +20,7 @@ Construct `OvidConfig` from the application-produced data:
 from ovid_core.config import OvidConfig
 
 config = OvidConfig.model_validate(
-    {'models': {'primary': {'provider': 'openai', 'model': 'gpt-5'}}}
+    {'models': {'primary': {'provider': 'openai', 'model': 'gpt-6.1-sol'}}}
 )
 ```
 
@@ -108,7 +108,7 @@ from ovid_core.routing import ModelRef
 
 async def main() -> None:
     config = OvidConfig.model_validate(
-        {'models': {'primary': {'provider': 'openai', 'model': 'gpt-5'}}}
+        {'models': {'primary': {'provider': 'openai', 'model': 'gpt-6.1-sol'}}}
     )
     factory = AgentFactory(config=config)
     agent = await factory.build(
@@ -191,8 +191,8 @@ Add every selectable model to the final configuration before factory constructio
 config = OvidConfig.model_validate(
     {
         'models': {
-            'primary': {'provider': 'openai', 'model': 'gpt-5'},
-            'fast': {'provider': 'openai', 'model': 'gpt-5-mini'},
+            'primary': {'provider': 'openai', 'model': 'gpt-6.1-sol'},
+            'fast': {'provider': 'openai', 'model': 'gpt-6-luna'},
         }
     }
 )
@@ -238,8 +238,8 @@ Define the ordered route in the final configuration:
 config = OvidConfig.model_validate(
     {
         'models': {
-            'primary': {'provider': 'openai', 'model': 'gpt-5'},
-            'backup': {'provider': 'anthropic', 'model': 'claude-sonnet-4-5'},
+            'primary': {'provider': 'openai', 'model': 'gpt-6.1-sol'},
+            'backup': {'provider': 'anthropic', 'model': 'claude-sonnet-5-5'},
         },
         'routes': {'resilient': {'models': ['primary', 'backup']}},
     }
@@ -269,7 +269,7 @@ Include MCP definitions in the final configuration:
 ```python
 config = OvidConfig.model_validate(
     {
-        'models': {'primary': {'provider': 'openai', 'model': 'gpt-5'}},
+        'models': {'primary': {'provider': 'openai', 'model': 'gpt-6.1-sol'}},
         'mcp_servers': [
             {
                 'id': 'project-tools',

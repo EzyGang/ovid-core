@@ -612,6 +612,7 @@ reports = await workspace.recover()
 
 The first journalled edit creates the state directory with `blobs/` and `mutations/`.
 Without `state_dir`, the session does not journal edits, and `recover()` returns an empty tuple.
+`WorkspaceSessionBuilder.create_native()` takes the same argument.
 Command process records use `processes/` in the same state directory. See [Reap orphaned processes](command.md#reap-orphaned-processes).
 
 Before the first file changes, each Hashline and patch edit does these steps:
@@ -724,7 +725,7 @@ FFF retains one view for the index lifetime.
 Content results include its revision.
 
 A custom files provider also implements `read_bytes(WorkspaceBytesReadRequest)`, which [Content formats](#content-formats) describes.
-`WORKSPACE_SERVICE_KEY.api_version` is `10`, and the native API of `_native.get_runtime_info()` is `28`.
+`WORKSPACE_SERVICE_KEY.api_version` is `10`. [Versioning](extend.md#versioning) describes when it changes.
 
 FFF rejects later calls after the provider revision changes.
 View-backed AST proposals revalidate the revision and current files.

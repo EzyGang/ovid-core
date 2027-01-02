@@ -1,6 +1,6 @@
 # Errors
 
-Import the general core error hierarchy from `ovid_core.errors`, Relay-specific errors from `ovid_core.relay`, and Todo-specific errors from `ovid_core.todo.errors`.
+Import the general core error hierarchy from `ovid_core.errors`, and each domain error from its package: `ovid_core.relay`, `ovid_core.todo.errors`, `ovid_core.read`, `ovid_core.mcp`, and `ovid_core.child_runs`.
 
 Errors contain source-safe messages. Adapters remove provider response bodies, credentials, headers, signed URLs, and protocol values when necessary.
 
@@ -17,6 +17,10 @@ OvidCoreError
 │       │   └── ClaudeLoginRejectedError
 │       └── ProviderLoginError
 ├── ProviderError
+├── ResourceReadError
+├── MCPServerUnavailableError
+├── MCPSignInRequiredError
+├── BackgroundChildError
 ├── PersistenceError
 │   ├── PersistenceConflictError
 │   └── TodoStoreError
@@ -29,6 +33,7 @@ OvidCoreError
 │   ├── AgentTimeoutError (also TimeoutError)
 │   ├── ModelStopError
 │   ├── UsageLimitError
+│   │   └── ContextWindowError
 │   ├── RunNotActiveError
 │   ├── SummaryDeferredError
 │   └── AgentRunInputError
@@ -72,6 +77,10 @@ OvidCoreError
 | `ClaudeLoginRejectedError` | A Claude login with a wrong `state` or an authorization error. The flow session reports it as `rejected`. |
 | `ProviderLoginError` | `ProviderRegistry.get_model_options()` when every connected provider refused its login, or when a provider cannot be reached. The message contains only provider labels and fixed text, so the server sends it with the code `authentication_error`. |
 | `ProviderError` | Provider request failures after retries, and invalid or unsupported provider messages, usage, and results. Server code `provider_error`. |
+| `ResourceReadError` | An expected failure of a resource handler. It sets `kind`, and the `read` tool gives the model diagnostic text. [Read resources](../guides/read-resources.md#errors) lists the kinds. |
+| `MCPServerUnavailableError` | An MCP server that does not start or whose connection ended. It sets `server_id` and `reason`. |
+| `MCPSignInRequiredError` | An MCP server that needs an OAuth sign-in. It sets `server_id`. |
+| `BackgroundChildError` | An operation on a background child of another conversation, an unknown child, or a child in the wrong state. |
 | `PersistenceError` | Invalid or unsupported persisted message records. |
 | `PersistenceConflictError` | A conversation state save with an expected revision that does not match the stored revision. |
 | `ModelResolutionError` | Unknown selectors, alias collisions, provider construction, Codex catalog, or incompatible model settings. |
@@ -83,6 +92,7 @@ OvidCoreError
 | `AgentTimeoutError` | Whole-run timeout. Catch this error as `AgentRunError` or built-in `TimeoutError`. |
 | `ModelStopError` | A model response that ended without output that the run can use, for example at the output token limit or at a provider content filter. Its code is `model_stopped`, and its server error code is `agent_run_failed`. |
 | `UsageLimitError` | Preflight or post-update aggregate usage limit violation. |
+| `ContextWindowError` | A request that does not fit in the context window of the model. |
 | `AgentRunInputError` | A run with neither a prompt nor resume input, or a prompt together with `InterruptedRunResume`. Steering content without an item. |
 | `CompactionUnavailableError` | `OvidAgent.compact` for an agent without a `CompactionCapability`. |
 | `RunNotActiveError` | `AgentStream.steer` or `AgentStream.follow_up` after the run ended. Server code `run_not_active`. |

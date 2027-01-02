@@ -23,7 +23,7 @@ async with CodexAuth.create_persistent() as auth:
     factory = CodexSubscriptionModelFactory(auth=auth)
     handle = await factory.build(model_id='codex', config=model_config)
 
-    async with handle._runtime:
+    async with handle.runtime:
         result = await agent.run('Complete the task')
 ```
 

@@ -339,7 +339,7 @@ With an active run, the server returns `conversation_busy`.
 ### Approvals
 
 A background child that ends deferred moves to the state `deferred`, and the service emits `child_run.deferred`.
-The application answers the whole batch with `answer(child_conversation_id, approved=...)`.
+The application answers the whole batch with `answer(parent_conversation_id, child_conversation_id, approved=...)`.
 An approval resumes the child with every pending approval approved.
 A denial resumes the child with every pending approval denied, and the child continues.
 A pending call of kind `external` or `question` gets the failed answer of a foreground child.

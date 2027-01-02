@@ -59,6 +59,10 @@ result = await discover_named_files(
 ```
 
 The walk obeys the ignore rules of the repository, and it skips hidden folders and folder links.
+It looks for the name directly in each folder, so an ignore rule for the file does not hide it.
+A file in an ignored folder stays hidden.
+`exclude_directories` names more folders to skip, and its default is empty.
+`DEVELOPMENT_DIRECTORY_EXCLUSIONS` contains common build folders and cache folders.
 The request limits the depth, the number of results, and the run time.
 `result.completion` tells whether a limit stopped the walk.
 

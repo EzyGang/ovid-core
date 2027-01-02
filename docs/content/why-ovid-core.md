@@ -28,7 +28,7 @@ This direct configuration has few parts:
 ```python
 from pydantic_ai import Agent
 
-agent = Agent('openai:gpt-5', output_type=str)
+agent = Agent('openai:gpt-6.1-sol', output_type=str)
 result = await agent.run('Summarize this change')
 ```
 

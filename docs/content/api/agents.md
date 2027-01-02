@@ -701,7 +701,7 @@ from ovid_core.text_agent import build_text_agent
 
 agent = await build_text_agent(
     'title',
-    model=ModelConfig(provider='openai', model='gpt-5.6-mini', settings={'max_tokens': 200}),
+    model=ModelConfig(provider='openai', model='gpt-6-luna', settings={'max_tokens': 200}),
     instructions='Write a title of at most seven words for the text.',
     model_factory=model_factory,
     policy=AgentRunPolicy(limits=AgentUsageLimits(requests=1), timeout_seconds=60),
@@ -758,8 +758,9 @@ Import diagnostic models from `ovid_core.agent_build` or the high-level `ovid_co
 - `selected_model`: canonical primary model ID.
 - `fallback_order`: canonical attempt order.
 - `context_window`: discovered maximum context tokens, or `None` when metadata is unavailable.
-- `policy`, `observability`: effective definition values.
+- `policy`, `observability`, `tool_approval`: effective definition values.
 - `extensions`: ordered `AgentExtensionProvenance` entries.
+- `services`: one `AgentServiceDiagnostic` for each bound service.
 
 Each provenance entry contains these values:
 

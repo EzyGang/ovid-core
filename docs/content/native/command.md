@@ -2,7 +2,7 @@
 
 `ovid_native.command` runs shell commands from the workspace root. A foreground command returns one bounded result. A command job runs in the background, and the application reads its output while the job runs.
 
-The command domain is trusted host execution. A command can read and change paths outside the workspace. It is not a sandbox. The application owns the approval policy.
+The command domain is trusted host execution. A command can read and change paths outside the workspace. It is not a sandbox. The application owns the approval policy, the environment defaults for programs without a user, and the presentation of a result.
 
 This page describes the calls of an application. [Shell tools and background commands](shell.md) describes the tools for a model.
 
@@ -31,6 +31,7 @@ async def build(root: Path) -> None:
 A request has these limits:
 
 - `cwd` must resolve to an existing directory. The directory can be outside the workspace root.
+- `env` and `env_remove` change the environment. See [Set the environment](#set-the-environment).
 - `timeout_seconds` is between 1 and 3600 seconds.
 - `max_output_bytes` limits the output that the result keeps.
 - `owner_tag` is an optional opaque text of 1 to 128 characters. The process records keep it. See [Reap orphaned processes](#reap-orphaned-processes).
@@ -59,6 +60,31 @@ The command returns when its shell ends and its output closes. A process outside
 - `output_open` is `True` when a process still held the output at the return. The result then does not contain the output that the process writes later.
 - `output_open` is `False` when the output closed before the return.
 
+Commands run at the same time, in one session or in different sessions.
+
+### Set the environment
+
+Commands and jobs inherit the environment of the host process.
+
+- `env` adds variables, or replaces inherited ones.
+- `env_remove` names the variables that the command does not inherit. On Windows, the names compare without case.
+- A name in `env` and in `env_remove` gets the value of `env`.
+
+### Limits of the process scope
+
+The end of a scope stops only its own processes. Other processes of the host continue to run. The scope does not contain these parts of a command:
+
+- On Unix, a process that calls `setsid` or `setpgid` leaves the scope.
+- On Windows, a process that another service starts is outside the scope. Examples are a process from WMI or from the Task Scheduler.
+- A builtin of the shell runs inside the host process, so the scope cannot stop it.
+
+### Recursion
+
+A command that recurses without an end stops with an error such as `f: recursion too deep`. This applies to a function, to `eval`, and to a trap.
+
+- A simple function can call itself 1,000 times. The variable `FUNCNEST` sets a lower limit.
+- A command runs at most 256 shell tasks at the same time. Each level of a recursion in a pipeline or in `$(...)` needs one more task, so such a recursion stops earlier.
+
 ## Start a command job
 
 `NativeWorkspaceSession.command_jobs` starts and controls command jobs. The `WorkspaceOperation.COMMAND_JOBS` operation enables it. Native sessions enable the operation by default.
@@ -77,6 +103,7 @@ started = await jobs.start(WorkspaceCommandJobRequest(command='python -m http.se
 | `command` | required | The command text |
 | `cwd` | workspace root | An existing directory, inside or outside the workspace root |
 | `env` | empty | Variables that replace or add to the host environment |
+| `env_remove` | empty | Variables of the host environment that the job does not inherit |
 | `timeout_seconds` | `None` | Stops the job after 1 to 86400 seconds. `None` sets no limit |
 | `pty` | `False` | Runs the job on a pseudoterminal |
 | `cols`, `rows` | 120, 40 | The terminal size for a PTY job |
@@ -172,7 +199,7 @@ A word with more than one expansion has the value that is last in the table. Wit
 `parse_command` raises these errors:
 
 - `CommandSyntaxError` means that the shell rejects the text.
-- `CommandParseLimitError` means that the text is too long or nested too deeply. The shell can still run such a text.
+- `CommandParseLimitError` means that the text is too long or nested too deeply. The shell can still run such a text, for example subshells with more than 300 levels.
 
 The result does not show a command that only the run can show. Examples are the value of a variable that `eval` runs, or the content of a script file.
 
@@ -265,7 +292,7 @@ On Unix, POSIX does not reuse a process group ID while the group has a member. A
 
 The report never holds the command text. `CommandEngine.reap_orphans()` does the same for an engine that the application makes.
 
-Reaping is explicit. An application that wants processes to outlive a crashed host does not call `reap_orphans()`. Ovid Code calls it once at open, after `recover()`. It logs a report that is not empty as a warning. Its `bash` tool sends the tool call ID as `owner_tag`.
+Reaping is explicit. An application that wants processes to outlive a crashed host does not call `reap_orphans()`. Call it after [`recover()`](files.md#recover-interrupted-edits), and log a report that is not empty. A tool can send its tool call ID as `owner_tag`, so the report names the call.
 
 ### Stop processes with the host
 

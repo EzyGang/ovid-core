@@ -1,17 +1,21 @@
 [project]
 name = "ovid-core"
 version = "0.4.1"
-description = "Shared compatibility, configuration, runtime, and extension layer for Ovid applications"
+description = "Typed building blocks for AI agents in Python applications, based on Pydantic AI"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-keywords = ["ai-agents", "pydantic-ai", "agent-framework", "typed", "asyncio"]
+keywords = ["ai-agents", "agent-framework", "llm", "pydantic-ai", "mcp", "ag-ui", "typed", "asyncio"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Framework :: Pydantic :: 2",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
 authors = [
@@ -47,12 +51,12 @@ web-fetch = [
 web-search = [
     "pydantic-ai-slim[duckduckgo]>=2.81.0,<2.82.0",
 ]
+
 [project.urls]
-Documentation = "https://github.com/EzyGang/ovid-core/tree/main/docs/content"
+Changelog = "https://github.com/EzyGang/ovid-core/releases"
+Documentation = "https://ovid.ezygang.digital/core/"
 Issues = "https://github.com/EzyGang/ovid-core/issues"
 Repository = "https://github.com/EzyGang/ovid-core"
-
-
 
 [build-system]
 requires = ["uv_build>=0.11.16,<0.14.0"]
