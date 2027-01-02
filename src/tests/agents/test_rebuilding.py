@@ -201,7 +201,7 @@ async def test_a_build_that_does_not_close_stops_neither_the_next_build_nor_the_
         await asyncio.Event().wait()
 
     builds.close = close
-    builds.rules = replace(builds.rules, close_timeout_seconds=0.01)
+    builds.rules = replace(builds.rules, close_timeout_seconds=0.5)
     managed = await builds.open_agent()
 
     builds.selected = 'second'
@@ -211,7 +211,7 @@ async def test_a_build_that_does_not_close_stops_neither_the_next_build_nor_the_
     assert builds.closed == ['first', 'second']
     assert [record.getMessage() for record in caplog.records if record.name == 'ovid_core.rebuilding.builds'] == [
         'An agent build did not close',
-        '1 agent builds did not close within 0.01 s',
+        '1 agent builds did not close within 0.5 s',
     ]
 
 

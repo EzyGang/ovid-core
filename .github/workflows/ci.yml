@@ -44,10 +44,18 @@ jobs:
         run: uv run task vulture
       - name: Check duplicates, complexity and file length
         run: uv run task aposlop
+      - name: Check workflows
+        run: |
+          uvx --from actionlint-py==1.7.12.25 actionlint
+          uvx zizmor==1.34.0 .github
       - name: Build documentation
-        run: uv run task docs-build
+        run: |
+          uv --directory docs sync --locked
+          uv run task docs-build
       - name: Build distributions
         run: uv build
+      - name: Import the package from the wheel
+        run: uv run --isolated --no-project --with dist/*.whl python -c 'import ovid_core'
 
   tests:
     name: Tests (${{ matrix.os }})

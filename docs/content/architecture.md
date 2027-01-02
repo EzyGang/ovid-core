@@ -157,7 +157,7 @@ Application code uses Ovid domain values. It does not require upstream runtime o
 
 | Package | Function |
 | --- | --- |
-| `config` | Final configuration, migrations, file loading, and source-safe issues |
+| `config` | Final configuration, validation, and schema migrations |
 | `credentials` | Secret references, resolver interfaces, and the names of the secret variables of each provider |
 | `redaction` | Replacement of known secret values in texts |
 | `routing` | Model handles, selectors, routes, aliases, and fallback order |
@@ -197,8 +197,8 @@ Configuration stores the provider and model as separate values:
 config = OvidConfig.model_validate(
     {
         'models': {
-            'fast': {'provider': 'openai', 'model': 'gpt-5-mini'},
-            'deep': {'provider': 'anthropic', 'model': 'claude-sonnet-4-5'},
+            'fast': {'provider': 'openai', 'model': 'gpt-6-luna'},
+            'deep': {'provider': 'anthropic', 'model': 'claude-sonnet-5-5'},
         },
         'routes': {'primary': {'models': ['deep', 'fast']}},
     }

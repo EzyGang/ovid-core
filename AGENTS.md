@@ -51,18 +51,22 @@ The repository follows this layout:
 ```text
 src/
 ├── ovid_core/
-│   ├── <domain>/                  Domain models, protocols, and behavior
+│   ├── <domain>/                 Domain models, protocols, and behavior
 │   ├── adapters/
 │   │   ├── pydantic_ai/          Pydantic AI compatibility boundary
 │   │   └── starlette/            Starlette delivery code
 │   ├── server/                   Transport-neutral server contracts
-│   ├── agents.py                 Agent construction and runtime facade
-│   ├── models.py                 Shared Pydantic model bases
+│   ├── testing/                  Scripted model, stdio client, and store suites for applications
+│   ├── *.py                      Contracts that several domains use, for example agents and errors
 │   └── __init__.py               Deliberate high-level public exports
 └── tests/
     ├── <domain>/                 Domain tests
+    ├── documentation/            Tests of the code blocks in README.md and docs/content
+    ├── support/                  Shared test helpers, and type checks of the public API
     └── test_*.py                 Cross-domain contract tests
-docs/content/                     User documentation
+docs/
+├── content/                      User documentation of ovid-core and ovid-native
+└── zensical.toml                 Navigation and settings of the documentation site
 vulture/whitelist.txt             Intentional public code reported as unused
 pyproject.toml                    Package, task, lint, type, and test settings
 uv.lock                           Generated dependency lock
@@ -75,6 +79,7 @@ src/ovid_core/relay/
 ├── models.py
 ├── contracts.py
 ├── connection.py
+├── memory.py
 ├── capability.py
 ├── tools.py
 └── errors.py
@@ -88,30 +93,31 @@ Generated files belong in `.venv/`, `dist/`, coverage output, or caches. Do not 
 
 Run commands from the repository root:
 
-```bash
-uv sync
-uv build
-uv run task ruff
-uv run task ruff-lint
-uv run task ty-lint
-uv run task vulture
-uv run task tests
-uv run task docs-build
-```
-
-Use `uv run task docs-run` to serve the documentation locally.
+| Command | Effect |
+| --- | --- |
+| `uv sync` | Install the locked dependencies |
+| `uv run task ruff` | Format the code and apply the lint fixes |
+| `uv run task checks` | Run the static quality gates: Ruff lint, ty, Vulture, and Aposlop |
+| `uv run task tests` | Run all tests with the coverage check |
+| `uv run pytest --no-cov <path>` | Run some tests without the coverage check |
+| `uv run task docs-build` | Build the documentation in strict mode |
+| `uv run task docs-run` | Serve the documentation locally |
+| `uv build` | Build the wheel and the source distribution |
 
 uv generates `uv.lock`.
 Update it with uv after changing dependencies.
 Never edit it by hand.
 
-Release changes go on an `rc/<version>` branch, including the `version` bump in `pyproject.toml`.
-After the `version` bump, run `uv run python -m tests.support.plugin_api_description` on that branch.
-The command writes `src/tests/plugin_api_v1.json`, the stored description of the plugin API, again for the released version.
-Before you commit the file, check its diff.
-New members can appear, but a member that disappears is a break of the plugin API.
-The owner tags `v<version>` on that branch and runs the manual "Build and Publish" workflow on the tag, which publishes to PyPI.
-Then the `rc/<version>` branch merges into `main`.
+A push to `main` that changes `docs/**` runs the "Documentation artifact" workflow. It attaches the built site to the GitHub release `documentation-site`, and https://ovid.ezygang.digital/core/ serves that archive.
+
+## Release process
+
+1. Put the release changes on an `rc/<version>` branch, including the `version` bump in `pyproject.toml`.
+2. Run `uv run python -m tests.support.plugin_api_description` on that branch after the bump. The command writes `src/tests/plugin_api_v1.json`, the stored description of the plugin API, again for the released version.
+3. Check the diff of that file before you commit it. New members can appear, but a member that disappears is a break of the plugin API.
+4. The owner tags `v<version>` on that branch and creates the GitHub release of the tag. Its notes are the changelog.
+5. The owner runs the manual "Build and Publish" workflow on the tag. It publishes to PyPI and attaches the files to the GitHub release.
+6. Merge the `rc/<version>` branch into `main`.
 
 ## Python rules
 
@@ -220,11 +226,9 @@ Use the `mocker: MockerFixture` fixture for every double, patch, spy, or environ
 Before reporting work complete, run:
 
 ```bash
-uv run task ty-lint
 uv run ruff format --check ./src/ovid_core ./src/tests
 uv run ruff check ./src/ovid_core ./src/tests
-uv run task vulture
-uv run task aposlop
+uv run task checks
 uv run task tests
 uv run task docs-build
 uv build
@@ -232,20 +236,27 @@ uv build
 
 The Python integration layer requires 100% branch coverage. Do not weaken checks or thresholds. If a repository problem blocks a check, report the exact blocker.
 
-`uv run task checks` runs the static quality gates.
-Keep production duplicate, complexity, and file-length findings at zero without adding unreviewed ignores or weakening the policy.
+### Aposlop
 
-# Output
+Aposlop finds duplicate code, high complexity, and long files. `uv run task checks` includes it, and `uv run task aposlop` runs it alone.
+
+- The task runs `uvx aposlop@latest`, so local runs and CI always use the newest release, even when an older Aposlop is installed as a uv tool.
+- Inspect the findings with `uvx aposlop@latest . --format json`.
+- Keep production duplicate, complexity, and file-length findings at zero without adding unreviewed ignores or weakening the policy.
+- The skills in `.agents/skills/aposlop*` describe how to change code, change tests, and resolve a finding.
+
+## Output
 
 Use ASD-STE100 Issue 9 as the writing guide.
 
-- Use one term for one meaning.
+- Use one term for one meaning. Keep API names and necessary technical nouns exact.
 - Use active voice unless the actor is unknown.
 - Limit descriptive sentences to 25 words.
 - Limit procedural sentences to 20 words and one instruction.
 - Write each complete sentence on one Markdown line. Do not wrap a sentence manually.
 - Use a vertical list when one sentence contains many items or actions.
 - Give information in a general-to-specific order.
+- Keep examples small and make each prerequisite explicit.
 - Do not use contractions or semicolons.
 - Use no more than six sentences in one paragraph.
 - Write for readers who do not know this conversation.

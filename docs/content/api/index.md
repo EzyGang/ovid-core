@@ -8,7 +8,7 @@ Use the [guides](../getting-started.md) for task-oriented integration.
 | Area | Modules | Reference |
 | --- | --- | --- |
 | Shared immutable Pydantic bases | `ovid_core.models` | [Models and configuration](configuration.md) |
-| Configuration models, validation, loading, migrations | `ovid_core.config.models`, `.loading`, `.errors` | [Models and configuration](configuration.md) |
+| Configuration models, validation, and migrations | `ovid_core.config.models`, `.migration` | [Models and configuration](configuration.md) |
 | Serializable credential references and resolution | `ovid_core.credentials.models`, `.resolvers` | [Credentials](credentials.md) |
 | Provider authentication definitions, flows, registry, and sign-in sessions | `ovid_core.authentication` | [Credentials](credentials.md#provider-authentication-registry) |
 | Model selectors, handles, factories, and routing | `ovid_core.routing.models`, `.factory`, `.router` | [Routing and agents](agents.md) |

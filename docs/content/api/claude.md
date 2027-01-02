@@ -199,7 +199,7 @@ factory = ClaudeSubscriptionModelFactory(
     fallback=DefaultModelFactory(),
     identity=ClaudeCodeIdentity(install_id=stored_install_id),
 )
-handle = await factory.build(model_id='claude', config=ModelConfig(provider='claude-subscription', model='claude-sonnet-5'))
+handle = await factory.build(model_id='claude', config=ModelConfig(provider='claude-subscription', model='claude-sonnet-5-5'))
 ```
 
 Use `provider='claude-subscription'` in `ModelConfig`.

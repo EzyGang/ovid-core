@@ -1,6 +1,9 @@
 [project]
 site_name = "Ovid Core Documentation"
 site_description = "Concepts, guides, architecture, and public API documentation for building typed agent applications with Ovid Core."
+site_url = "https://ovid.ezygang.digital/core/"
+repo_url = "https://github.com/EzyGang/ovid-core"
+repo_name = "EzyGang/ovid-core"
 docs_dir = "content"
 site_dir = "site"
 

@@ -50,13 +50,13 @@ config = OvidConfig.model_validate(
         'models': {
             'fast': {
                 'provider': 'openai',
-                'model': 'gpt-5-mini',
+                'model': 'gpt-6-luna',
                 'aliases': ['default'],
                 'concurrency_limit': 8,
             },
             'deep': {
                 'provider': 'anthropic',
-                'model': 'claude-sonnet-4-5',
+                'model': 'claude-sonnet-5-5',
             },
         },
         'routes': {'answering': {'models': ['deep', 'fast']}},

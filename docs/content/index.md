@@ -69,7 +69,7 @@ Construct the final configuration from application-produced data:
 
 ```python
 config = OvidConfig.model_validate(
-    {'models': {'primary': {'provider': 'openai', 'model': 'gpt-5'}}}
+    {'models': {'primary': {'provider': 'openai', 'model': 'gpt-6.1-sol'}}}
 )
 factory = AgentFactory(config=config)
 agent = await factory.build(

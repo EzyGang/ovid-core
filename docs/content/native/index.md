@@ -223,6 +223,8 @@ Use `HASHLINE_EXAMPLES` from `ovid_native.files.hashline` to put the Hashline sy
 
 `WorkspaceSessionBuilder.create_native(root=..., ast_limits=AstLimits(...))` creates native defaults.
 The AST limits control search and proposal retention.
+`create_native` also accepts `state_dir`, for [recoverable edits](files.md#recover-interrupted-edits), and `enabled_operations`.
+Without them, the session has no journal and enables the default native operations.
 `with_native_ast(limits=...)` applies the same immutable limits to view-backed AST.
 Provider selectors cover files, observations, search, AST, FFF, and stable local views.
 

@@ -1,268 +1,383 @@
-<h1 align="center">Ovid Core</h1>
-
 <p align="center">
-  Typed building blocks for Python agent applications.
+<a href="https://ovid.ezygang.digital/core/">
+    <img src="https://raw.githubusercontent.com/EzyGang/ovid-core/main/docs/images/header.svg" alt="Ovid Core: typed building blocks for AI agents in Python">
+</a>
 </p>
-
 <p align="center">
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.14%2B-blue" alt="Python 3.14 or newer"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/version-0.4.1-indigo" alt="Version 0.4.1"></a>
-  <a href="https://github.com/EzyGang/ovid-core/actions/workflows/ci.yml"><img src="https://github.com/EzyGang/ovid-core/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+<a href="https://github.com/EzyGang/ovid-core/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+<a href="https://pypi.org/project/ovid-core/"><img src="https://img.shields.io/pypi/v/ovid-core" alt="Version on PyPI"></a>
+<a href="https://pypi.org/project/ovid-core/"><img src="https://img.shields.io/pypi/dm/ovid-core" alt="Downloads from PyPI"></a>
+<a href="https://pypi.org/project/ovid-core/"><img src="https://img.shields.io/pypi/pyversions/ovid-core.svg?color=%2334D058" alt="Supported Python versions"></a>
+<a href="https://github.com/EzyGang/ovid-core/actions/workflows/ci.yml"><img src="https://github.com/EzyGang/ovid-core/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
 </p>
 
 ---
 
-Ovid Core uses [Pydantic AI](https://ai.pydantic.dev/) for model calls, the agent loop, tools, structured output, streaming, and provider support.
+**Ovid Core** is a typed Python library for applications that contain AI agents. You define an agent once, and then use it in a script, a worker, a web service, or a desktop application.
 
-Ovid Core adds stable types for application code. These types cover configuration, messages, results, usage, tools, storage, and transports. Ovid Core does not replace or fork Pydantic AI.
+[Pydantic AI](https://ai.pydantic.dev/) runs the model calls and the agent loop.
+Ovid Core adds the parts that an application needs around it: **model routes**, **permissions**, **storage**, **child agents** and **servers**.
 
-Installing the package does not start a server or add tools to an agent. Your application enables each optional feature.
+**Documentation**: https://ovid.ezygang.digital/core/  
+**Source Code**: https://github.com/EzyGang/ovid-core  
+**Complete Example**: [Build a coding agent](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/build-a-coding-agent.md), from an empty folder to a complete agent
 
-**Documentation:** [docs/content/index.md](docs/content/index.md)  
-**Source:** https://github.com/EzyGang/ovid-core  
-**Native tools:** https://github.com/EzyGang/ovid-native
+> The project is alpha software. Before version 1.0, a minor release can change the public API.
 
 ---
 
-## Contents
+## Table of Contents
 
-- [When to use Ovid Core](#when-to-use-ovid-core)
+- [Why Ovid Core?](#why-ovid-core)
 - [Installation](#installation)
-- [Quick start](#quick-start)
-- [Features](#features)
-- [Pydantic AI capabilities](#pydantic-ai-capabilities)
-- [Server support](#server-support)
-- [Application ownership](#application-ownership)
-- [Development](#development)
+- [Quick Start](#quick-start)
+- [Core Features](#core-features)
+  - [Agents and Model Routes](#agents-and-model-routes)
+  - [Tools and Approvals](#tools-and-approvals)
+  - [Permissions](#permissions)
+  - [Conversation Storage](#conversation-storage)
+  - [Child Agents](#child-agents)
+  - [Servers](#servers)
+  - [Plugins](#plugins)
+  - [Tests without a Provider](#tests-without-a-provider)
+- [More Features](#more-features)
+- [API Quick Reference](#api-quick-reference)
+- [Ovid Packages](#ovid-packages)
+- [Status and Support](#status-and-support)
 - [Contributing](#contributing)
 - [License](#license)
 
-## When to use Ovid Core
+---
 
-Use Pydantic AI directly when one small process owns the agent and upstream types can stay in that process.
+## Why Ovid Core?
 
-Use Ovid Core when an agent is a shared application component. Workers, services, databases, command-line programs, and user interfaces can use the same agent definition and data contracts.
+Pydantic AI is a good choice for a small agent in one process, and you can use it directly.
+Use Ovid Core when several parts of an application share an agent, for example a service, a database and a user interface.
 
-```mermaid
-graph LR
-    APP[Application] --> CORE[Ovid Core contracts]
-    CORE --> PAI[Pydantic AI]
-    PAI --> PROVIDER[Model provider]
-```
+**🧩 One Definition** — The same agent runs in a script, behind HTTP, or as a child of another agent.
 
-| Need | Direct Pydantic AI | Ovid Core |
+**🔀 Models from Configuration** — Your code uses a name. The configuration selects the provider, the model and the fallbacks.
+
+**📦 Stable Data** — Messages, events and results are immutable models. You can store them and send them to other processes.
+
+**🛡️ Control over Tools** — Approval modes, rules and restricted folders decide which tool calls run.
+
+**🔌 Opt-in by Design** — The library starts no server and gives no tool to an agent by itself. Your application enables each part.
+
+**✅ Typed and Tested** — The package has type annotations, and the CI enforces 100 % branch coverage.
+
+| Feature | What it solves | Pydantic AI alone |
 | --- | --- | --- |
-| Model selection | Model string or provider object | Names, aliases, routes, and fallbacks |
-| Messages and results | Pydantic AI runtime values | Frozen Ovid models |
-| Tools | Pydantic AI tools and toolsets | Typed tools, approval modes and rules, timeouts, and hooks |
-| Usage limits | One upstream run | One budget across parent and child agents |
-| Storage | Upstream messages or custom conversion | Normalized messages and a versioned codec |
-| Transports | Application-built transport | Optional HTTP, SSE, stdio, and AG-UI adapters |
-| Upstream changes | Update each caller | Update the Ovid adapter boundary |
+| **Model routes** | Change a model or add a fallback without a code change | A model string or a provider object |
+| **Messages and results** | Give other parts of the application a stable format | Pydantic AI runtime values |
+| **Tool control** | Decide with modes, rules, restricted folders and hooks | Approval for each tool |
+| **Usage limits** | Share one budget between an agent and its child agents | One run |
+| **Storage** | Keep conversations with store protocols, a codec and a test suite for your store | Your own conversion |
+| **Servers** | Serve an agent over HTTP, SSE, stdio or AG-UI | Your own server |
 
-This layer adds structure and another dependency. Do not use it for a small script that does not need shared contracts. Use it when agent data crosses a process, storage, transport, or team boundary.
+Your application keeps the decisions about authentication, secrets, databases, deployment and network policy.
 
-Read [Why Ovid Core](docs/content/why-ovid-core.md) for a longer comparison.
+[Full comparison →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/why-ovid-core.md)
+
+---
 
 ## Installation
 
-Ovid Core requires Python 3.14 or newer.
-
-With uv:
-
-```bash
-uv add ovid-core
-```
-
-With pip:
+Ovid Core needs Python 3.14 or newer and runs on Linux, macOS and Windows.
 
 ```bash
 pip install ovid-core
+# or
+uv add ovid-core
+# or
+poetry add ovid-core
 ```
 
-Add native HTTP and SSE support only when needed:
+The base package includes the clients of the common model providers, such as OpenAI, Anthropic and Google.
+Add an extra for each optional part, for example `uv add 'ovid-core[server]'`:
 
-```bash
-uv add 'ovid-core[server]'
-```
+| Extra | Adds |
+| --- | --- |
+| `ovid-core[server]` | The HTTP and SSE server |
+| `ovid-core[server-ag-ui]` | The AG-UI server |
+| `ovid-core[web-search]` | A local web search |
+| `ovid-core[web-fetch]` | A local web fetch |
+| `ovid-core[images]` | The image reader of the `read` tool |
 
-Add AG-UI support with:
+---
 
-```bash
-uv add 'ovid-core[server-ag-ui]'
-```
+## Quick Start
 
-Add the local web search or the local web fetch with:
-
-```bash
-uv add 'ovid-core[web-search]'
-uv add 'ovid-core[web-fetch]'
-```
-
-## Quick start
-
-The application constructs one final `OvidConfig`. It can parse TOML, JSON, YAML, or another source before validation.
-
-Set the provider key:
-
-```bash
-export OPENAI_API_KEY='...'
-```
-
-On Windows PowerShell:
-
-```powershell
-$env:OPENAI_API_KEY = '...'
-```
-
-Create and run an agent:
+First set the API key of your model provider, for OpenAI with `export OPENAI_API_KEY='...'`.
+On Windows PowerShell, use `$env:OPENAI_API_KEY = '...'`.
+Then save this program as `quickstart.py`. It gives an agent one tool and asks a question:
 
 ```python
 import asyncio
 
-from ovid_core import AgentDefinition, AgentFactory
-from ovid_core.config import OvidConfig
+from ovid_core import AgentDefinition, AgentFactory, BaseModel
+from ovid_core.config import ModelConfig, OvidConfig
 from ovid_core.routing import ModelRef
+from ovid_core.runtime import RunResult
+from ovid_core.tools import BaseTool, ToolExecutionContext, ToolResult
+
+
+class WeatherArgs(BaseModel):
+    city: str
+
+
+class WeatherTool(BaseTool[None, WeatherArgs, ToolResult]):
+    id = 'get_weather'
+    description = 'Get the weather of a city.'
+    args_type = WeatherArgs
+    result_type = ToolResult
+
+    async def execute(self, context: ToolExecutionContext[None], arguments: WeatherArgs) -> ToolResult:
+        return ToolResult(content=f'{arguments.city}: rain, 12 degrees')
+
+
+config = OvidConfig(models={'primary': ModelConfig(provider='openai', model='gpt-6.1-sol')})
+factory = AgentFactory(config=config)
+definition = AgentDefinition[None, str](
+    model=ModelRef(name='primary'),
+    deps_type=type(None),
+    output_type=str,
+    instructions=('Answer in one sentence.',),
+    tools=(WeatherTool(),),
+)
 
 
 async def main() -> None:
-    config = OvidConfig.model_validate(
-        {'models': {'primary': {'provider': 'openai', 'model': 'gpt-5'}}}
-    )
-    factory = AgentFactory(config=config)
-    agent = await factory.build(
-        AgentDefinition[None, str](
-            model=ModelRef(name='primary'),
-            deps_type=type(None),
-            output_type=str,
-            instructions=('Answer clearly. Do not invent facts.',),
-        )
-    )
+    agent = await factory.build(definition)
+    result = await agent.run('Do I need an umbrella in Oslo?', deps=None)
 
-    result = await agent.run('What is 2 + 2?', deps=None)
-
+    # A run that waits for an approval returns a DeferredRunResult.
+    assert isinstance(result, RunResult)
     print(result.output)
-    print(result.usage)
-    print(result.run_id)
+    print(result.usage.total_tokens)
 
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())
 ```
 
-The result uses Ovid types. It contains the validated output, messages, usage, run ID, and conversation ID.
+Run it with `uv run python quickstart.py`. To use another provider, change `provider` and `model`, and set the key of that provider.
 
-Read the [getting started guide](docs/content/getting-started.md) for provider keys, routes, streaming, and errors.
+📖 **[Getting started →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/getting-started.md)**  
+📖 **[API Reference →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/index.md)**
 
-## Features
+---
 
-### Configuration and model routes
+## Core Features
 
-Give models local names such as `primary` or `fast`. Agent definitions use those names instead of provider strings. Routes can try another model after an eligible provider failure.
+The examples in this section continue the quick start, in this order.
+Put the imports, the classes and the functions at the top of the file, and the other lines at the end of `main`.
 
-### Typed agent definitions
+### Agents and Model Routes
 
-`AgentDefinition[Deps, Output]` sets the model, dependencies, output, instructions, extensions, and run policy. Definitions are immutable.
-
-### Normalized runtime data
-
-Runs return Ovid-owned messages, events, results, usage values, and identifiers. Application code does not need provider response types.
-
-### Tools and capabilities
-
-Add only the tools an agent needs. Capabilities can add instructions, tools, toolsets, model settings, and service requirements. Duplicate IDs are errors.
-
-Each tool supplies a default approval value.
-Set `AgentDefinition.tool_approval` when the application must override that value for all Ovid tools.
-Set `AgentDefinition.permissions` for approval modes, rules and restricted folders. See [Control permissions](docs/content/guides/control-permissions.md).
-
-### Usage and policy
-
-Apply request, token, and tool-call limits to one run or a nested workflow. Run policy also controls retries, timeouts, concurrency, and end behavior.
-
-### Relay and Todo
-
-Relay gives application-owned agents a typed message channel. Todo stores phased work state through a replaceable backend. It emits a `todo.state` event after each change and can add an opt-in plan reminder to each model request. Applications must enable each capability.
-
-### Storage and transports
-
-Use the conversation store protocol with your database. Optional adapters expose registered agents over HTTP, SSE, stdio, or AG-UI.
-
-## Pydantic AI capabilities
-
-A normal Ovid agent can also use a Pydantic AI or Pydantic AI Harness capability:
+An agent has typed dependencies and a typed output, here a `bool`. A Pydantic model works too. A route names several models. When a model fails, the request can move to the next one.
 
 ```python
-from pydantic_ai_harness.planning import Planning
+from ovid_core.config import RouteConfig
+from ovid_core.routing import ModelRouteRef
 
-from ovid_core.adapters.pydantic_ai import wrap_pydantic_ai_capability
-from ovid_native.search import SearchCapability
-
-
-capabilities = (
-    SearchCapability[AppDependencies](),
-    wrap_pydantic_ai_capability(Planning()),
+main_model = ModelConfig(provider='anthropic', model='claude-sonnet-5-5')
+models = {'main': main_model, 'backup': config.models['primary']}
+routes = {'answering': RouteConfig(models=('main', 'backup'))}
+checker = await AgentFactory(config=OvidConfig(models=models, routes=routes)).build(
+    AgentDefinition[None, bool](
+        model=ModelRouteRef(name='answering'), deps_type=type(None), output_type=bool, tools=(WeatherTool(),)
+    )
 )
+needs_umbrella = await checker.run('Do I need an umbrella in Oslo?', deps=None)
 ```
 
-The adapter passes the same capability instance to Pydantic AI. Upstream instructions, tools, ordering, deferred loading, run state, and lifecycle hooks keep their normal behavior. A deferred capability needs an explicit ID.
+[Full agent guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/build-an-agent.md)
 
-Upstream tools remain Pydantic AI tools. They do not gain Ovid approvals, Ovid result validation, service binding, or Ovid timeouts. Ovid tool hooks and the permission policy apply to them. Test any capability that changes models, messages, events, or durable execution through Ovid's public run and stream APIs.
+### Tools and Approvals
 
-Use Ovid capability types when you need the complete Ovid contract. See [Tools and capabilities](docs/content/api/extensions.md#pydantic-ai-capability-passthrough) for the boundary details.
+A tool has typed arguments, a timeout and an approval setting. A run that needs an approval stops and returns the open calls, so the user can answer later.
 
-## Server support
+```python
+from dataclasses import replace
 
-Ovid Core can expose registered agents, but it is not a full web framework. The application still owns:
+from ovid_core.runtime import DeferredRunResult
+from ovid_core.tools import ToolApproval, ToolCallApproved
 
-- authentication and authorization
-- database setup and data retention
-- TLS and network policy
-- dependency construction
-- deployment and process control
-- telemetry export
-
-Read [Embed and expose agents](docs/content/guides/embed-agents.md) before adding a transport.
-
-## Application ownership
-
-Ovid Core does not discover configuration files, load application secrets, choose every tool, or create global services. The application passes one final configuration and selects each capability.
-
-Install [ovid-native](https://github.com/EzyGang/ovid-native) for Rust-backed workspace tools. Ovid Core does not depend on it.
-[Build a coding agent](docs/content/guides/build-a-coding-agent.md) uses both packages, from an empty folder to a complete agent.
-
-## Development
-
-Clone the repository, then run:
-
-```bash
-uv sync
-uv run task ruff
-uv run task ty-lint
-uv run task vulture
-uv run task tests
-uv run task docs-build
-uv build
+careful = await factory.build(replace(definition, tool_approval=ToolApproval(required=True)))
+result = await careful.run('Do I need an umbrella in Oslo?', deps=None)
+while isinstance(result, DeferredRunResult):
+    for call in result.requests.calls:
+        print('Approved:', call.tool_name, call.arguments)
+    resume = result.requests.resume({call.tool_call_id: ToolCallApproved() for call in result.requests.calls})
+    result = await careful.run(None, resume=resume, deps=None, messages=result.history or result.messages)
 ```
 
-Serve the documentation locally with:
+[Full tool guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/extend-an-agent.md)
 
-```bash
-uv run task docs-run
+### Permissions
+
+A policy decides for each tool call: it runs, the user answers it, or it is denied. A policy prevents accidents and is not a sandbox.
+
+```python
+from pathlib import Path
+
+from ovid_core.permissions import PermissionPolicy, PermissionRule
+
+rules = (PermissionRule(tool='get_weather', verdict='allow'), PermissionRule(path='*.lock', verdict='deny'))
+policy = PermissionPolicy(workspace=Path.cwd(), mode='ask', rules=rules, restricted_folders=('~/.ssh',))
+guarded = await factory.build(replace(definition, permissions=policy))
 ```
 
-Ovid Core requires 100% branch coverage for its Python integration layer.
+[Full permission guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/control-permissions.md)
+
+### Conversation Storage
+
+A store keeps the messages of a conversation. `InMemoryConversationStore` is for tests and small tools. The guide shows a SQLite store with branches and recovery after a crash.
+
+```python
+from ovid_core import InMemoryConversationStore
+from ovid_core.runtime import ConversationId
+
+store = InMemoryConversationStore()
+conversation_id = ConversationId.new()
+first = await agent.run('I live in Oslo.', deps=None, conversation_id=conversation_id)
+await store.append(conversation_id, first.messages)
+history = await store.load(conversation_id)
+second = await agent.run('Where do I live?', deps=None, conversation_id=conversation_id, messages=history)
+```
+
+[Full storage guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/persistence.md)
+
+### Child Agents
+
+`ChildRunCapability` gives an agent the tool `task`, which starts a child agent in its own conversation. Child agents can also work in the background.
+
+```python
+from ovid_core.child_runs import ChildProfile, ChildRunCapability
+
+weather = ChildProfile(name='weather', description='Answers questions about the weather.', agent=agent)
+children = ChildRunCapability[None](profiles=(weather,), store_for=lambda _: store)
+planner = await factory.build(replace(definition, tools=(), capabilities=(children,)))
+```
+
+[Full child agent guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/child_runs.md)
+
+### Servers
+
+One registration serves an agent over HTTP with SSE, AG-UI, or stdio. This example needs `ovid-core[server]` and a token in the variable `WEATHER_TOKEN`.
+
+```python
+import os
+
+from ovid_core.server import AgentRegistration, AuthorizationResult, RequestContext, create_agent_app
+
+
+async def authorize(context: RequestContext, agent_id: str) -> AuthorizationResult:
+    allowed = context.get_header('authorization') == f'Bearer {os.environ["WEATHER_TOKEN"]}'
+    return AuthorizationResult(allowed=allowed, principal='owner')
+
+
+registration = AgentRegistration(id='weather', description='Answers weather questions.', agent=agent)
+app = create_agent_app(agents=(registration,), authorize=authorize, store=store)
+```
+
+`app` is an ASGI application, and `ovid_core.server.serve` runs it with Uvicorn.
+
+[Full server guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/embed-agents.md)
+
+### Plugins
+
+A plugin is a Python package that adds tools, skills or file formats. A plugin runs only when the configuration names it. This example uses `ovid-ext-documents`, which reads PDF and Office files.
+
+```python
+from ovid_core.config import PluginConfig
+from ovid_core.plugins import PluginHost, discover_plugins
+
+extended = OvidConfig(models=config.models, plugins={'documents': PluginConfig()})
+async with PluginHost.activate(extended, discover_plugins()) as plugins:
+    extended_factory = AgentFactory(config=extended, content_formats=plugins.content_formats)
+```
+
+[Full plugin guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/plugins.md)
+
+### Tests without a Provider
+
+`ScriptedModel` answers each model request with the next step of your script. A test needs no network and no API key.
+
+```python
+from ovid_core.testing import ScriptedModel
+
+model = ScriptedModel(('get_weather', {'city': 'Oslo'}), 'Yes, it rains.')
+tested = await AgentFactory(config=config, model_factory=model).build(definition)
+answer = await tested.run('Do I need an umbrella in Oslo?', deps=None)
+```
+
+[Full test guide →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/test-an-agent.md)
+
+---
+
+## More Features
+
+| Feature | Guide |
+| --- | --- |
+| Hooks, Agent Skills, MCP servers and dynamic instructions | [Extend an agent](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/extend-an-agent.md) |
+| One `read` tool for files, URLs and your own resources | [Read resources](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/read-resources.md) |
+| Python scripts that call the tools of an agent | [Run tools from code](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/code-mode.md) |
+| Messages between agents | [Use Relay](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/use-relay.md) |
+| A task list with phases | [Track work with Todo](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/use-todos.md) |
+| Summaries and pruning for long conversations | [Compaction](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/compaction.md) |
+| OpenTelemetry traces | [Observe agents](https://github.com/EzyGang/ovid-core/blob/main/docs/content/guides/observability.md) |
+| Capabilities of Pydantic AI and Pydantic AI Harness in an Ovid agent | [Capability passthrough](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/extensions.md#pydantic-ai-capability-passthrough) |
+
+---
+
+## API Quick Reference
+
+| Name | Module | Purpose |
+| --- | --- | --- |
+| `OvidConfig` | `ovid_core.config` | Models, routes, MCP servers, plugins and limits |
+| `AgentDefinition[Deps, Output]` | `ovid_core` | Model, types, instructions, tools, capabilities and policy of an agent |
+| `AgentFactory(config=...)` | `ovid_core` | Build agents with `await factory.build(definition)` |
+| `agent.run(prompt, deps=...)` | `ovid_core` | Run an agent and return a `RunResult` or a `DeferredRunResult` |
+| `agent.stream(prompt, deps=...)` | `ovid_core` | Run an agent and read its typed events |
+| `BaseTool[Deps, Args, Result]` | `ovid_core.tools` | One tool with typed arguments |
+| `PermissionPolicy` | `ovid_core.permissions` | Approval mode, rules and restricted folders |
+| `ConversationStore` | `ovid_core` | The protocol for your own store |
+| `ChildRunCapability` | `ovid_core.child_runs` | Child agents through the tool `task` |
+| `create_agent_app`, `create_ag_ui_app`, `create_stdio_server` | `ovid_core.server` | The servers |
+| `PluginHost` | `ovid_core.plugins` | Load the plugins of the configuration |
+| `ScriptedModel` | `ovid_core.testing` | A model for tests |
+
+[Full API reference →](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/index.md)
+
+---
+
+## Ovid Packages
+
+| Package | Content | Needs |
+| --- | --- | --- |
+| [`ovid-core`](https://github.com/EzyGang/ovid-core) | Agents, models, tools, permissions, storage and servers | Python 3.14 |
+| [`ovid-native`](https://github.com/EzyGang/ovid-native) | File, search, shell and undo tools, written in Rust | `ovid-core` with the same minor version |
+| [`ovid-extensions`](https://github.com/EzyGang/ovid-extensions) | Plugins: `documents`, `lsp` and `github` | `ovid-core` 0.3.1 or newer |
+
+`ovid-core` works alone. The other packages are optional.
+
+## Status and Support
+
+The project is alpha software.
+Pin the minor version in your project, and read the [release notes](https://github.com/EzyGang/ovid-core/releases) before an update.
+A plugin uses the [plugin API v1](https://github.com/EzyGang/ovid-core/blob/main/docs/content/api/plugins.md#plugin-api-v1), which stays compatible across releases.
+
+- Ask a question or report a bug in the [issues](https://github.com/EzyGang/ovid-core/issues).
+- Report a vulnerability in private, as the [security policy](https://github.com/EzyGang/ovid-core/blob/main/SECURITY.md) describes.
 
 ## Contributing
 
-1. Open an issue for a large change or new public contract.
-2. Create a branch from `main`.
-3. Add tests for changed behavior.
-4. Run the development checks.
-5. Open a pull request that explains the reason for the change.
-
-Keep provider runtime types inside adapters. Keep application policy in the application. See [AGENTS.md](AGENTS.md) for all repository rules.
+To contribute, first discuss a large change in the [issues](https://github.com/EzyGang/ovid-core/issues), and then open a pull request.
+[CONTRIBUTING.md](https://github.com/EzyGang/ovid-core/blob/main/CONTRIBUTING.md) describes the setup and the checks.
+The [code of conduct](https://github.com/EzyGang/ovid-core/blob/main/CODE_OF_CONDUCT.md) applies to all contributions.
 
 ## License
 
-Ovid Core is licensed under the [MIT License](LICENSE).
+This project has the MIT License. See the [LICENSE](https://github.com/EzyGang/ovid-core/blob/main/LICENSE) file for details.
